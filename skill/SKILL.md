@@ -73,7 +73,7 @@ segments:
   subs: [[214.0, 214.8, "成功了！", "We did it!"]]   # [src_t0, src_t1, Chinese, English]; "" allowed
   captions: [{style: Title, text: "Line 1\\N{\\fs32}Line 2", at: 0.3, dur: 3.6, fade: [500, 400]}]
   # optional: max_out, anchor (start on a bar), bars (exactly N bars), speed, gain_db, mute, hold (freeze s),
-  #           fit: blur|crop (orientation mismatch), grade (preset or raw filter), quiet_music (duck music to quiet_db)
+  #           fit: blur|black|crop (orientation mismatch; prefer a matching-orientation shot when one exists), grade (preset or raw filter), quiet_music (duck music to quiet_db)
 ```
 Caption styles: Sub, SubEN, Title, Day, Genre, Quote, Credits, End. Full reference: `<repo>/README.md` → "cut.yaml".
 Dialogue `subs` come from the transcript words (`edit/transcripts/<stem>.json`); fix mis-heard words by hand.
