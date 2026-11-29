@@ -85,6 +85,12 @@ def music_grid(cfg: dict, edit_dir: Path) -> tuple[float, list[float], list[floa
     m0 = b["downbeats"][0] if m.get("start", "first_downbeat") == "first_downbeat" else float(m["start"])
     beats = [t - m0 for t in b["beats"] if t >= m0]
     down = [t - m0 for t in b["downbeats"] if t >= m0]
+    # the renderer loops the song (cross-fade back to its start) when the film is longer: extend the grid
+    L = float(b["duration"]) - m0 - float(m.get("loop_crossfade", 3.0))
+    for _ in range(2):
+        beats += [x + L for x in beats if x + L > beats[-1]]
+        down += [x + L for x in down if x + L > down[-1]]
+        L *= 2
     return m0, beats, down
 
 
@@ -96,7 +102,7 @@ def nearest(grid: list[float], t: float, lo: float, hi: float) -> float | None:
 # ---------------------------------------------------------------- planning
 
 
-def plan(cut: dict, cfg: dict, edit_dir: Path) -> dict:
+def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "master.ass") -> dict:
     vdir = C.videos_dir(cfg, edit_dir)
     files = index_sources(vdir)
     fps = Fraction(str(cfg["output"]["fps"]))
@@ -196,8 +202,10 @@ def plan(cut: dict, cfg: dict, edit_dir: Path) -> dict:
         captions.append({"start": round(t0, 3), "end": round(t1, 3), "style": c.get("style", "Sub"),
                          "text": c["text"], "fade": list(c.get("fade", [300, 300]))})
 
-    # music
+    # music (cut.yaml may override project music settings, e.g. end_at / fade_out for this version)
     music = None
+    if cut.get("music"):
+        cfg = {**cfg, "music": {**cfg["music"], **cut["music"]}}
     if cfg["music"].get("file"):
         m = cfg["music"]
         quiet = []
@@ -208,6 +216,10 @@ def plan(cut: dict, cfg: dict, edit_dir: Path) -> dict:
         music = {"file": m["file"], "start": round(m0, 3), "gain_db": float(m["bed_db"]),
                  "duck_db": float(m["duck_db"]), "attack": float(m["attack"]), "release": float(m["release"]),
                  "fade_in": float(m["fade_in"]), "fade_out": float(m["fade_out"]), "quiet": quiet}
+        if m.get("end_at") is not None:
+            # music fully faded out at this output time (negative = seconds before the end of the film)
+            ea = float(m["end_at"])
+            music["end_at"] = round(off + ea if ea < 0 else ea, 3)
     else:
         for r in ranges:
             r.pop("_quiet", None)
@@ -218,7 +230,7 @@ def plan(cut: dict, cfg: dict, edit_dir: Path) -> dict:
         "ranges": ranges,
         "grade": grades.get(default_grade, ""),
         "overlays": [],
-        "subtitles": "master.ass",
+        "subtitles": subtitles_name,
         "captions": captions,
         "total_duration_s": round(off, 3),
     }
@@ -284,15 +296,19 @@ def check(edl: dict, cfg: dict) -> list[str]:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localcut plan", description="cut.yaml → edl.json (frame-exact, music-synced)")
     ap.add_argument("--edit-dir", type=Path, default=Path("."), help="project edit dir (default: .)")
-    ap.add_argument("--cut", type=Path, default=None, help="cut file (default: <edit>/cut.yaml)")
+    ap.add_argument("--cut", type=Path, default=None,
+                    help="cut file (default: <edit>/cut.yaml). cut_<name>.yaml → edl_<name>.json, master_<name>.ass")
     ap.add_argument("-o", "--output", type=Path, default=None, help="default: <edit>/edl.json")
     args = ap.parse_args(argv)
     edit = args.edit_dir.resolve()
     cfg = C.load(edit)
     C.activate_tools(cfg)
-    cut = yaml.safe_load((args.cut or edit / "cut.yaml").read_text())
-    edl = plan(cut, cfg, edit)
-    out = args.output or edit / "edl.json"
+    cut_path = args.cut or edit / "cut.yaml"
+    cut = yaml.safe_load(cut_path.read_text())
+    # versions: cut_long.yaml → edl_long.json + master_long.ass (cut.yaml → edl.json + master.ass)
+    suffix = cut_path.stem[3:] if cut_path.stem.startswith("cut") else f"_{cut_path.stem}"
+    out = args.output or edit / f"edl{suffix}.json"
+    edl = plan(cut, cfg, edit, subtitles_name=f"master{suffix}.ass")
     out.write_text(json.dumps(edl, indent=1, ensure_ascii=False))
     t = edl["total_duration_s"]
     print(f"{len(edl['ranges'])} segments, {int(t // 60)}:{t % 60:04.1f} → {out}")

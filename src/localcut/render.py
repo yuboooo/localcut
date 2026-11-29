@@ -939,8 +939,20 @@ def mix_music(video_in: Path, edl: dict, edit_dir: Path, out_path: Path) -> None
         ["ffmpeg", "-v", "error", "-ss", f"{float(m.get('start', 0)):.3f}", "-t", f"{total:.3f}",
          "-i", str(music), "-f", "f32le", "-ac", "2", "-ar", str(sr), "-"],
         capture_output=True, check=True).stdout
+    if not raw:
+        raise SystemExit(f"could not decode music: {music}")
     y = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).copy()
     n = int(total * sr)
+    if len(y) < n and m.get("loop", True):
+        # film longer than the song: cross-fade back to an earlier bar and keep going
+        loop_at = float(m.get("loop_from", 0.0))          # output time to jump back to (0 = song start)
+        xf = int(float(m.get("loop_crossfade", 3.0)) * sr)
+        src = y.copy()
+        seg = src[int(loop_at * sr):]
+        while len(y) < n and len(seg) > xf:
+            ramp = np.linspace(0, 1, xf, dtype=np.float32)[:, None]
+            tail = y[-xf:] * (1 - ramp) + seg[:xf] * ramp
+            y = np.vstack([y[:-xf], tail, seg[xf:]])
     if len(y) < n:
         y = np.vstack([y, np.zeros((n - len(y), 2), np.float32)])
     y = y[:n]
@@ -968,7 +980,8 @@ def mix_music(video_in: Path, edl: dict, edit_dir: Path, out_path: Path) -> None
     gain_db = np.convolve(np.pad(gain_db, (win, win), mode="edge"), np.ones(2 * win + 1) / (2 * win + 1), "valid")[:k]
     g = 10 ** (gain_db / 20)
     fi, fo = float(m.get("fade_in", 0.5)), float(m.get("fade_out", 3.0))
-    g *= np.clip(t / max(fi, 1e-3), 0, 1) * np.clip((total - t) / max(fo, 1e-3), 0, 1)
+    end = float(m["end_at"]) if m.get("end_at") is not None else total
+    g *= np.clip(t / max(fi, 1e-3), 0, 1) * np.clip((min(end, total) - t) / max(fo, 1e-3), 0, 1)
     env = np.interp(np.arange(n) / sr, t, g).astype(np.float32)
     y *= env[:, None]
 

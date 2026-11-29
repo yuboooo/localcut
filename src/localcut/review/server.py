@@ -150,14 +150,23 @@ def create_app(edit: Path | None = None) -> Starlette:
             raise HTTPException(409, "no project selected")
         return S["edit"]
 
+    def version_edl(name: str) -> Path:
+        """draft_long.mp4 / final_long.mp4 → edl_long.json; draft.mp4 / final.mp4 → edl.json."""
+        stem = Path(name).stem
+        for pre in ("draft", "final"):
+            if stem.startswith(pre):
+                cand = E() / f"edl{stem[len(pre):].replace('_nomusic', '')}.json"
+                if cand.exists():
+                    return cand
+        return E() / "edl.json"
+
     def render_list() -> list[dict]:
-        cur = _read_json(E() / "edl.json", {}).get("ranges")
         out = []
         for n, p in _renders(E()).items():
             snap = _snapshot(p)
             info = _render_info(p)
             if snap.exists():
-                outdated = _read_json(snap, {}).get("ranges") != cur
+                outdated = _read_json(snap, {}).get("ranges") != _read_json(version_edl(n), {}).get("ranges")
             else:
                 outdated = None                      # unknown: rendered before snapshots existed
             big = (info.get("height") or 0) > 1080 or (p.stat().st_size > 1.5e9)
