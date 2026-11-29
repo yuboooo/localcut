@@ -250,7 +250,7 @@ segments:
   in: 1.0
   out: 8.2
   type: fixed
-  fit: blur                      # vertical clip in a 16:9 timeline: blurred fill
+  fit: blur                      # vertical clip in a 16:9 timeline: blur | black (bars) | crop
   gain_db: 14                    # boosted ambience gets a limiter automatically
   quiet_music: true              # hold the music bed down (e.g. to hear wildlife)
 ```

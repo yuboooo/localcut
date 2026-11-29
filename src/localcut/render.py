@@ -333,6 +333,7 @@ def extract_segment(
                 orientation with a blurred, darkened copy of itself behind it
                 (vertical phone clips in a 16:9 video, or vice versa).
                 "crop": scale to cover the canvas and centre-crop.
+                "black": centred on a black background (pillarbox / letterbox).
 
     `-ss` before `-i` for fast accurate seeking. Scale to 1080p from 4K.
     Portrait sources (height > width) are scaled by height to preserve orientation.
@@ -356,9 +357,13 @@ def extract_segment(
         vf_parts.append(TONEMAP_CHAIN)
     if speed != 1.0:
         vf_parts.append(f"setpts=PTS/{speed:.6f}")
-    if fit in ("blur", "crop") and canvas:
+    if fit in ("blur", "crop", "black") and canvas:
         cw, ch = canvas
-        if fit == "crop":
+        if fit == "black":
+            # pad AFTER the grade, or a lifting grade (night) turns the bars grey
+            vf_parts.append(f"scale=-2:{ch}:force_original_aspect_ratio=decrease")
+            post_grade_pad = f"pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
+        elif fit == "crop":
             vf_parts.append(f"scale={cw}:{ch}:force_original_aspect_ratio=increase,crop={cw}:{ch}")
         else:
             vf_parts.append(
@@ -370,6 +375,8 @@ def extract_segment(
         vf_parts.append(scale)
     if grade_filter:
         vf_parts.append(grade_filter)
+    if fit == "black" and canvas:
+        vf_parts.append(post_grade_pad)
     out_dur = duration / speed + hold_end
     if hold_end > 0:
         vf_parts.append(f"tpad=stop_mode=clone:stop_duration={hold_end:.3f}")
