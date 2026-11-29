@@ -85,6 +85,31 @@ def _renders(edit: Path) -> dict[str, Path]:
     return out
 
 
+_probe_cache: dict = {}
+
+
+def _render_info(p: Path) -> dict:
+    """Cheap, cached video facts for a render (size class decides browser vs QuickTime playback)."""
+    key = (str(p), p.stat().st_mtime)
+    if key not in _probe_cache:
+        import subprocess as sp
+        out = sp.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                      "stream=codec_name,width,height,r_frame_rate:format=duration", "-of", "json", str(p)],
+                     capture_output=True, text=True).stdout
+        try:
+            j = json.loads(out)
+            v = j["streams"][0]
+            _probe_cache[key] = {"codec": v.get("codec_name"), "width": v.get("width"), "height": v.get("height"),
+                                 "fps": v.get("r_frame_rate"), "duration": float(j["format"]["duration"])}
+        except (KeyError, IndexError, ValueError, json.JSONDecodeError):
+            _probe_cache[key] = {}
+    return _probe_cache[key]
+
+
+def _snapshot(p: Path) -> Path:
+    return p.with_suffix(".edl.json")
+
+
 def _images(edit: Path) -> dict[str, Path]:
     """Relative id → path for images under edit/verify and edit/scenes (top level of each subfolder)."""
     out = {}
@@ -125,6 +150,28 @@ def create_app(edit: Path | None = None) -> Starlette:
             raise HTTPException(409, "no project selected")
         return S["edit"]
 
+    def render_list() -> list[dict]:
+        cur = _read_json(E() / "edl.json", {}).get("ranges")
+        out = []
+        for n, p in _renders(E()).items():
+            snap = _snapshot(p)
+            info = _render_info(p)
+            if snap.exists():
+                outdated = _read_json(snap, {}).get("ranges") != cur
+            else:
+                outdated = None                      # unknown: rendered before snapshots existed
+            big = (info.get("height") or 0) > 1080 or (p.stat().st_size > 1.5e9)
+            out.append({"name": n, "size": p.stat().st_size, "mtime": p.stat().st_mtime, "snapshot": snap.exists(),
+                        "outdated": outdated, "big": big, **info})
+        out.sort(key=lambda r: -r["mtime"])
+        return out
+
+    def edl_for(render: str) -> dict | None:
+        p = _renders(E()).get(render) if render else None
+        if p is not None and _snapshot(p).exists():
+            return _read_json(_snapshot(p), None)
+        return _read_json(E() / "edl.json", None)
+
     async def project(request: Request):
         cfg = C.load(E() if (E() / "project.toml").exists() else None)
         edl = _read_json(E() / "edl.json", None)
@@ -133,15 +180,17 @@ def create_app(edit: Path | None = None) -> Starlette:
             "edit_dir": str(E()),
             "styles": cfg.get("_styles_loaded", []),
             "output": cfg.get("output", {}),
-            "renders": [{"name": n, "size": p.stat().st_size, "mtime": p.stat().st_mtime}
-                        for n, p in _renders(E()).items()],
+            "renders": render_list(),
             "has_edl": edl is not None,
             "segments": len(edl["ranges"]) if edl else 0,
             "duration": edl.get("total_duration_s") if edl else None,
         })
 
     async def edl(request: Request):
-        e = _read_json(E() / "edl.json", None)
+        render = request.query_params.get("render", "")
+        if render and render not in _renders(E()):
+            raise HTTPException(404)
+        e = edl_for(render)
         if e is None:
             raise HTTPException(404, "no edl.json — run `localcut plan`")
         segs = []
@@ -155,7 +204,8 @@ def create_app(edit: Path | None = None) -> Starlette:
         caps = [{"start": c["start"], "end": c["end"], "style": c["style"],
                  "text": c["text"].split("\\N")[0].split("{")[0]} for c in e.get("captions", [])]
         return JSONResponse({"segments": segs, "captions": caps, "total": e.get("total_duration_s"),
-                             "music": (e.get("music") or {}).get("file")})
+                             "music": (e.get("music") or {}).get("file"),
+                             "source": "snapshot" if render and _snapshot(_renders(E())[render]).exists() else "current"})
 
     async def verify(request: Request):
         name = request.path_params["render"]
@@ -203,7 +253,7 @@ def create_app(edit: Path | None = None) -> Starlette:
         render = str(body.get("render", ""))
         if render and render not in _renders(E()):
             raise HTTPException(400, "unknown render")
-        e = _read_json(E() / "edl.json", {"ranges": []})
+        e = edl_for(render) or {"ranges": []}
         seg = None
         for i, r in enumerate(e["ranges"]):
             d = (r["end"] - r["start"]) / r.get("speed", 1.0) + r.get("hold_end", 0.0)
@@ -266,6 +316,17 @@ def create_app(edit: Path | None = None) -> Starlette:
         if p is None:
             raise HTTPException(404)
         return FileResponse(p)
+
+    async def open_render(request: Request):
+        """Open a render in QuickTime Player on this Mac (smooth playback for 4K / HEVC masters)."""
+        _same_origin(request)
+        body = await request.json()
+        p = _renders(E()).get(str(body.get("name", "")))
+        if p is None:
+            raise HTTPException(404)
+        import subprocess as sp
+        sp.Popen(["open", "-a", "QuickTime Player", str(p)])
+        return JSONResponse({"ok": True})
 
     async def index(request: Request):
         return FileResponse(STATIC / "index.html", media_type="text/html")
@@ -446,6 +507,7 @@ def create_app(edit: Path | None = None) -> Starlette:
         Route("/api/review", review_get, methods=["GET"]),
         Route("/api/review", review_set, methods=["POST"]),
         Route("/media/render/{name}", media_render),
+        Route("/api/open-render", open_render, methods=["POST"]),
         Route("/media/image/{rel:path}", media_image),
         Mount("/static", StaticFiles(directory=STATIC), name="static"),
     ]

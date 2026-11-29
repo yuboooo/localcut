@@ -64,7 +64,7 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 
 ## Project, packaging and quality
 
-- [ ] **P1 · CI** (GitHub Actions on macOS arm64): unit tests, `node --check`, lint.
+- [x] **P1 · CI** (GitHub Actions on macOS arm64): unit tests, `node --check`. (lint still to add)
 - [ ] **P1 · Versioning and CHANGELOG**; tagged releases.
 - [ ] **P2 · Real-footage regression fixture**: a small, license-clean multi-clip project with expected
       verify results.

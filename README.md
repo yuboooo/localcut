@@ -377,6 +377,11 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 See [TODO.md](TODO.md) — audio understanding (the agent cannot listen yet), transcription timing, review-app
 editing, pipeline speed-ups, more platform styles, CI and packaging. Contributions welcome.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) — dev setup, ground rules (local-first, never touch footage, loopback-only
+review app), and how to propose a platform style. Good starting points: [TODO.md](TODO.md).
+
 ## License
 
 MIT (see `LICENSE`). Portions derived from video-use © 2026 Browser Use, MIT — see `docs/LICENSE.video-use.txt`.

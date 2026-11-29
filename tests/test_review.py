@@ -39,6 +39,19 @@ class Review(unittest.TestCase):
         segs = self.c.get("/api/edl").json()["segments"]
         self.assertEqual(segs[1]["dur"], 2.0)           # 4 s at 2x
 
+    def test_render_snapshot_cut_sheet_and_outdated(self):
+        old = {"ranges": [{"source": "a", "start": 0.0, "end": 9.0, "_t": 0.0, "beat": "old cut", "subs": []}],
+               "captions": [], "total_duration_s": 9.0}
+        (self.edit / "draft_old.mp4").write_bytes(b"\x00" * 10)
+        (self.edit / "draft_old.edl.json").write_text(json.dumps(old))
+        (self.edit / "draft.edl.json").write_text(json.dumps(EDL))
+        renders = {r["name"]: r for r in self.c.get("/api/project").json()["renders"]}
+        self.assertTrue(renders["draft_old.mp4"]["outdated"])
+        self.assertFalse(renders["draft.mp4"]["outdated"])
+        segs = self.c.get("/api/edl", params={"render": "draft_old.mp4"}).json()["segments"]
+        self.assertEqual([s["label"] for s in segs], ["old cut"])          # sheet matches the render
+        self.assertEqual(self.c.get("/api/edl", params={"render": "../x"}).status_code, 404)
+
     def test_video_supports_range(self):
         r = self.c.get("/media/render/draft.mp4", headers={"Range": "bytes=0-99"})
         self.assertEqual(r.status_code, 206)
