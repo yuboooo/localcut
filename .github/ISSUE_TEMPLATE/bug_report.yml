@@ -1,0 +1,21 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Please don't attach private footage. A synthetic clip or a description of the source format is enough."
+  - type: textarea
+    id: what
+    attributes: {label: What happened?, description: "What you ran, what you expected, what you got."}
+    validations: {required: true}
+  - type: textarea
+    id: doctor
+    attributes: {label: "`localcut doctor` output", render: text}
+    validations: {required: true}
+  - type: textarea
+    id: logs
+    attributes: {label: Command output / verify report, render: text}
+  - type: input
+    id: mac
+    attributes: {label: Mac model and macOS version, placeholder: "e.g. MacBook Air M2, macOS 15.x"}

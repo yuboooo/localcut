@@ -1096,6 +1096,8 @@ def main(argv: list[str] | None = None) -> None:
         apply_loudnorm_two_pass(tmp_composite, out_path, preview=args.draft)
         tmp_composite.unlink(missing_ok=True)
 
+    # snapshot of the cut this render was made from (the review app shows the matching cut sheet)
+    out_path.with_suffix(".edl.json").write_text(json.dumps(edl, ensure_ascii=False, indent=1))
     size_mb = out_path.stat().st_size / (1024 * 1024)
     print(f"\ndone: {out_path} ({size_mb:.1f} MB)")
 

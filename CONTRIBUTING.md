@@ -1,0 +1,54 @@
+# Contributing to localcut
+
+Thanks for helping! localcut is a local-first editing toolkit for Apple Silicon; contributions of code, styles,
+docs, bug reports and test footage (license-clean) are all welcome.
+
+## Ways to contribute
+- **Report a bug** — open an issue with the *Bug report* template. Include `localcut doctor` output, the command
+  you ran, and the `verify` report if a render is involved. **Never attach private footage**; a short synthetic
+  clip (see `examples/quickstart/make_sample.sh`) or a description of the source format is enough.
+- **Pick a task** — see [TODO.md](TODO.md) and issues labelled `good first issue` / `help wanted`. Comment on the
+  issue before starting larger work so we can agree on the approach.
+- **Add a platform style** — a `styles/<name>.toml` + `styles/<name>.md` pair with *sourced* rules (link every
+  claim; mark official vs creator advice vs inference). Personal taste belongs in a user's
+  `~/.config/localcut/`, not in built-in styles. Add an SOP in `skill/sops/` if the workflow differs.
+- **Improve docs** — README, INSTALL (written for agents), SKILL.md (the agent's operating manual).
+
+## Development setup
+```bash
+git clone https://github.com/yuboooo/localcut.git && cd localcut
+scripts/install.sh --no-skill          # or --no-models if you already have them cached
+.venv/bin/python -m pytest -q tests    # all tests must pass
+node --check src/localcut/review/static/app.js   # if you touch the review app
+```
+Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full`, Python 3.12 via `uv`.
+
+## Ground rules (please keep these)
+1. **Local-first, privacy-first.** No code path may upload footage, audio, transcripts or frames. New network
+   access (model downloads, music) must be explicit, documented, and asked of the user by the agent.
+2. **Never modify source footage.** All outputs go under `<footage>/edit/`. Tests must not write outside temp
+   dirs (patch `localcut.project.REGISTRY` / use `LOCALCUT_HOME` for anything touching the user area).
+3. **Frame-exact and verifiable.** Planner output must stay frame-quantized; if you add a render feature,
+   add a `verify` check that would catch it breaking.
+4. **Review app security.** Loopback-only bind; same-origin check on every state-changing route; files served
+   only from server-built listings inside `edit/`; render project data with `textContent` (never `innerHTML`);
+   no inline scripts (strict CSP). Add a test for any new route.
+5. **No new heavy dependencies without discussion**, and no JavaScript build step / npm dependencies in the review app.
+6. **Licenses.** Only add models, code or assets whose license allows redistribution; record them in the
+   README credits table. Third-party code keeps its notice (see `docs/`).
+7. **English** for code, comments, CLI output, docs and commit messages. Transcription and subtitles of course
+   support any language.
+
+## Code style
+- Python 3.11+, type hints where helpful, small functions, docstrings that explain *why*.
+- Keep CLI subcommands thin; logic lives in modules so it can be tested.
+- Configuration goes through `localcut.config` (no hard-coded paths, models, encoders or fonts).
+
+## Pull requests
+- One focused change per PR; link the issue / TODO item.
+- Include tests (unit tests for logic, a `TestClient` test for review-app routes).
+- Describe how you verified it — e.g. quickstart rendered + `localcut verify` 0 FAIL, and which render settings.
+- Update README / SKILL.md / TODO.md when behaviour or commands change.
+
+## License
+By contributing you agree that your contributions are licensed under the MIT License (see `LICENSE`).

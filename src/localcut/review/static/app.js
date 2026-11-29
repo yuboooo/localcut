@@ -71,20 +71,43 @@ function setupTabs() {
 }
 
 // ------------------------------------------------------------------ review
+const fmtSize = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(0)} MB`);
+const resLabel = (r) => (r.height ? `${r.height >= 2160 ? "4K" : r.height + "p"}${r.codec === "hevc" ? " HEVC" : ""}` : "");
+
 function fillRenderSelect(sel, renders, preferred) {
-  sel.replaceChildren(...renders.map((r) => h("option", { value: r.name }, `${r.name}  ·  ${(r.size / 1e6).toFixed(0)} MB`)));
+  const label = (r) => [r.name, resLabel(r), fmtSize(r.size), r.outdated ? "outdated" : ""].filter(Boolean).join("  ·  ");
+  const current = renders.filter((r) => r.outdated === false);
+  const older = renders.filter((r) => r.outdated !== false);
+  const groups = [];
+  if (current.length) groups.push(h("optgroup", { label: "Current cut" }, ...current.map((r) => h("option", { value: r.name }, label(r)))));
+  if (older.length) groups.push(h("optgroup", { label: "Older versions" }, ...older.map((r) => h("option", { value: r.name }, label(r)))));
+  sel.replaceChildren(...groups);
   if (preferred && renders.some((r) => r.name === preferred)) sel.value = preferred;
 }
 
 function pickDefaultRender(renders) {
-  const names = renders.map((r) => r.name);
-  return names.find((n) => n.startsWith("draft")) || names.find((n) => n.startsWith("final")) || names[0] || "";
+  const fresh = renders.filter((r) => r.outdated === false);
+  const pick = (list) => list.find((r) => r.name.startsWith("draft") && !r.big) || list.find((r) => !r.big) || list[0];
+  return (pick(fresh) || pick(renders) || {}).name || "";
 }
 
-function loadRender(name) {
+async function loadRender(name) {
   state.render = name;
+  const r = state.project.renders.find((x) => x.name === name);
   const v = player();
   v.src = name ? `/media/render/${encodeURIComponent(name)}` : "";
+  if (state.project.has_edl) {
+    state.edl = await api(`/api/edl?render=${encodeURIComponent(name)}`);
+    renderSheet();
+    renderTimeline();
+  }
+  const note = $("#render-note");
+  const bits = [];
+  if (r?.outdated) bits.push(h("span", { class: "pill changes_requested" }, "outdated — made from an older cut"));
+  else if (r?.outdated === null) bits.push(h("span", { class: "pill" }, "cut sheet may not match (older render)"));
+  if (r?.big) bits.push(h("button", { type: "button", class: "ghost", title: "Large 4K / HEVC files can stutter in the browser",
+    onclick: () => api("/api/open-render", { method: "POST", body: { name } }).then(() => toast("Opening in QuickTime…")).catch((e) => toast(e.message)) }, "Open in QuickTime ↗"));
+  note.replaceChildren(...bits);
   renderComments();
   renderGates();
 }
@@ -468,14 +491,12 @@ async function boot() {
     state.project = await api("/api/project");
     $("#project-name").textContent = state.project.duration ? `${tc(state.project.duration)} · ${state.project.segments} segments` : "not planned yet";
     [state.feedback, state.review] = await Promise.all([api("/api/feedback"), api("/api/review")]);
-    if (state.project.has_edl) state.edl = await api("/api/edl");
-    renderSheet();
-    renderTimeline();
     const sel = $("#render-select");
     const def = pickDefaultRender(state.project.renders);
     fillRenderSelect(sel, state.project.renders, def);
     sel.addEventListener("change", () => loadRender(sel.value));
-    loadRender(def);
+    if (def) await loadRender(def);
+    else if (state.project.has_edl) { state.edl = await api("/api/edl"); renderSheet(); renderTimeline(); }
     renderNextStep();
     const v = player();
     v.addEventListener("timeupdate", onTime);
