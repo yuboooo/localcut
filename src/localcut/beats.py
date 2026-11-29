@@ -31,7 +31,11 @@ import numpy as np
 def analyze(path: Path) -> dict:
     import librosa
 
-    y, sr = librosa.load(str(path), sr=22050, mono=True)
+    import subprocess
+    sr = 22050
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sr),
+                          "-f", "f32le", "pipe:1"], capture_output=True, check=True).stdout
+    y = np.frombuffer(raw, dtype=np.float32).copy()   # any format ffmpeg reads (mp3, m4a, wav, video…)
     hop = 512
     onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
     tempo, beat_frames = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr, hop_length=hop)
