@@ -1,0 +1,29 @@
+# Quickstart cut: opening line → silent scenery shot → mixed zh/en line → closing line.
+# Copy into ~/localcut-quickstart/edit/ after `localcut init`, then: localcut plan && localcut render --draft
+grade: base
+segments:
+- src: "0001"
+  in: 0.43
+  out: 3.44
+  type: dialogue
+  label: intro
+  subs: [[0.48, 3.36, "大家好，今天我们去山里拍风景。", "Hi everyone, today we're shooting scenery in the mountains."]]
+  captions:
+  - {style: Title, text: "QUICKSTART", at: 0.2, dur: 2.5, fade: [300, 300]}
+- src: "0001"
+  in: 9.0
+  out: 12.0
+  type: broll
+  label: silent scenery (shot 2)
+- src: "0001"
+  in: 18.43
+  out: 22.64
+  type: dialogue
+  label: mixed zh/en line
+  subs: [[18.48, 22.56, "这里的 sunset 特别漂亮", "The sunset here is beautiful"]]
+- src: "0001"
+  in: 24.97
+  out: 27.42
+  type: dialogue
+  label: outro
+  subs: [[25.02, 27.34, "", "Okay, let's wrap up and head back."]]

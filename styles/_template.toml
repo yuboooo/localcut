@@ -1,0 +1,15 @@
+# Settings for style "{name}". Every key is optional; anything set here overrides built-in defaults,
+# and is itself overridden by ~/.config/localcut/config.toml and the project's project.toml.
+
+# [grades]
+# base = "eq=contrast=0.95:saturation=0.9"
+
+# [subtitles.styles.Sub]
+# Fontsize = 40
+
+# [music]
+# bed_db = -14.0
+# duck_db = -26.0
+
+# [loudness]
+# integrated_lufs = -14.0
