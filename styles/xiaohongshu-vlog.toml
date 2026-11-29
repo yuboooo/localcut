@@ -1,0 +1,20 @@
+# Style preset: Xiaohongshu (RED) lifestyle / travel vlog.
+# Rationale and sources: xiaohongshu-vlog.md. Project settings (project.toml) override these.
+
+[grades]
+# cool Japanese-film look: low contrast, lifted blacks, light grain; snow stays white
+base  = "eq=contrast=0.92:brightness=0.012:saturation=0.86:gamma=1.03,colorbalance=rs=-0.02:bs=0.035:rm=-0.01:bm=0.015:rh=0.015:bh=-0.01,curves=all='0/0.045 0.3/0.29 0.7/0.71 1/0.965',noise=alls=4:allf=t"
+# warmer variant for food
+food  = "eq=contrast=0.95:brightness=0.01:saturation=0.98:gamma=1.02,colorbalance=rs=0.03:bs=-0.03:rm=0.02:bm=-0.02,curves=all='0/0.04 0.5/0.5 1/0.97',noise=alls=4:allf=t"
+# very dark handheld night footage: denoise + lift
+night = "hqdn3d=5:4:7:7,eq=brightness=0.06:gamma=1.45:saturation=0.62:contrast=1.0,colorbalance=gs=-0.05:rs=0.02:bs=0.01,noise=alls=5:allf=t"
+
+[music]
+bed_db = -14.0     # music level with nobody talking (relative to the file)
+duck_db = -26.0    # under speech: ~10–20 % of voice level
+quiet_db = -38.0   # segments marked quiet_music (wildlife, ambience moments)
+fade_out = 4.0
+
+[loudness]
+integrated_lufs = -14.0
+true_peak_db = -1.0

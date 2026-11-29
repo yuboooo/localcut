@@ -1,0 +1,383 @@
+# localcut
+
+**Local-first, conversation-driven video editing for Apple Silicon.**
+Describe the video you want; an AI agent (Claude Code) reads your footage, proposes a cut, renders a draft,
+checks its own work, and delivers a master plus a DaVinci Resolve timeline. Nothing leaves your Mac.
+
+- **On-device transcription** — Qwen3-ASR-1.7B (fp16) + forced aligner on the Apple GPU. Chinese, English and
+  mixed Chinese/English speech, word-level timestamps.
+- **Sees footage without dialogue** — shot detection, representative frames and contact sheets.
+- **Cuts to music** — beat / bar detection; section starts land on bar lines; scenery cuts on beats.
+- **Frame-exact planning** — a declarative `cut.yaml` becomes an EDL whose timeline matches the render to the frame.
+- **Self-verification** — every render is checked (A/V sync, duration drift, pops at cuts, loudness, title
+  readability) before a person watches it.
+- **Hand-off** — 4K HEVC 10-bit masters via VideoToolbox, FCPXML for Resolve/Final Cut, 3:4 covers, cut sheets.
+- **Remembers taste** — preferences and styles live in a per-user area; projects record their own decisions.
+
+**Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
+or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
+
+> Status: 0.1, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
+> and a synthetic quickstart. macOS on Apple Silicon only.
+
+---
+
+## Contents
+1. [How it works](#how-it-works)
+2. [Install](#install)
+3. [Quickstart](#quickstart) · [Start your own project](#start-your-own-project)
+4. [Commands](#commands)
+5. [Configuration](#configuration)
+6. [cut.yaml](#cutyaml)
+7. [Project layout](#project-layout)
+8. [Using it with Claude Code](#using-it-with-claude-code)
+9. [Credits: what we used, what we changed, what we wrote](#credits-what-we-used-what-we-changed-what-we-wrote)
+10. [Limitations](#limitations)
+11. [Roadmap](#roadmap) · [TODO.md](TODO.md)
+12. [License](#license)
+
+---
+
+## How it works
+
+```
+ footage (read-only)                                         edit/  (all outputs)
+ ───────────────────                                         ─────────────────────
+ *.MP4 / *.MOV ──► ingest ──► transcripts/*.json   (words, timestamps, pauses)
+                         ├──► scenes/*_sheet.jpg   (shots + frames)
+                         └──► takes_packed.md      (phrase view for reading)
+ music/track.mp3 ──► beats ──► music/*_beats.json (beats, bars, sections)
+
+ cut.yaml  ──► plan ──► edl.json ──► subs ──► master.ass
+   (what to use,          (frame-exact,          (bilingual subtitles,
+    in what order)         beat-synced)            titles, cards)
+                              │
+                              ├──► render --draft ──► draft.mp4 ──► verify ──► report + images
+                              ├──► render --final ──► final.mp4 (e.g. 4K HEVC 10-bit)
+                              ├──► export fcpxml  ──► final.fcpxml (Resolve)
+                              └──► sheet          ──► cut_sheet.md (human feedback)
+```
+
+The agent layer (a Claude Code skill) drives these commands in a fixed workflow: **inventory → plan in plain
+language → wait for approval → draft → self-verify → show → iterate → final**. Every intermediate artifact is a
+file a person can read and edit.
+
+## Install
+
+Requirements: Apple Silicon Mac (M1+), macOS 14+, ~10 GB free disk (models ~6 GB), [Homebrew](https://brew.sh), [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/yuboooo/localcut.git && cd localcut
+scripts/install.sh        # brew ffmpeg-full + uv, .venv, user area, models, skill, then `localcut doctor`
+```
+
+Agents: follow [INSTALL.md](INSTALL.md) (what to ask the user, how to verify, how to hand off).
+Manual equivalent:
+
+```bash
+brew install ffmpeg-full uv          # ffmpeg-full: libass (subtitles), zimg (HDR), VideoToolbox
+uv venv --python 3.12 .venv && VIRTUAL_ENV=$PWD/.venv uv pip install -e ".[dev]"
+.venv/bin/localcut config init-user  # ~/.config/localcut starter files
+ln -sfn "$PWD/.venv/bin/localcut" ~/.local/bin/localcut
+ln -sfn "$PWD/skill" ~/.claude/skills/localcut
+localcut doctor                      # checks ffmpeg features, MLX GPU, models, fonts
+```
+
+`ffmpeg-full` is keg-only: it does not replace a regular `ffmpeg`. localcut finds it automatically
+(`tools.ffmpeg_dir = "auto"`). Models (~6 GB) download from Hugging Face on first use, or ahead of time:
+`hf download Qwen/Qwen3-ASR-1.7B && hf download Qwen/Qwen3-ForcedAligner-0.6B`.
+
+## Quickstart
+
+```bash
+examples/quickstart/make_sample.sh                 # 30 s bilingual clip → ~/localcut-quickstart
+localcut init ~/localcut-quickstart --style xiaohongshu-vlog
+cp examples/quickstart/cut.yaml ~/localcut-quickstart/edit/ && cd ~/localcut-quickstart/edit
+localcut ingest                                    # transcribe + shots (cached)
+localcut plan                                      # cut.yaml → edl.json
+localcut render --draft                            # 720p draft
+localcut verify draft.mp4 --draft                  # report + cuts.jpg + captions.jpg
+localcut sheet && localcut export fcpxml
+```
+
+## Start your own project
+
+1. Put the footage for one video in a folder (files directly in it, no subfolders), e.g. `~/Movies/tokyo-trip/`.
+2. In Claude Code, describe what you want:
+   > *"Edit ~/Movies/tokyo-trip into a 2-minute Xiaohongshu vlog, landscape, bilingual subtitles, upbeat music."*
+3. The agent then:
+   - creates `~/Movies/tokyo-trip/edit/` — every output goes there, **your footage is never modified**;
+   - transcribes and detects shots (it tells you how long that will take);
+   - explains its plan in plain language (clips, order, length) and **waits for your OK**;
+   - renders a 720p draft, checks it itself (`localcut verify`), then asks you to watch it.
+4. Review: `cd ~/Movies/tokyo-trip/edit && localcut review` opens the review app. Press **C** to comment at
+   any moment, click **Approve** or **Request changes**, then tell the agent "done reviewing" — it reads your
+   comments (`localcut feedback`) and makes the next version.
+5. After you approve the draft: the final render (e.g. 4K), an FCPXML for DaVinci Resolve, and a cover.
+
+Useful things to say: *"keep shooting order, never repeat a shot"* (remembered for future projects),
+*"learn the style of these videos: …"* (creates your own style), *"continue the last project"*.
+
+Without an agent, the same flow by hand:
+
+```bash
+localcut init ~/Movies/tokyo-trip --style xiaohongshu-vlog
+cd ~/Movies/tokyo-trip/edit
+localcut ingest                      # transcripts, shots, contact sheets
+# write cut.yaml (see below), optionally add music: localcut beats music/track.mp3 + [music] in project.toml
+localcut plan && localcut render --draft && localcut verify draft.mp4 --draft
+localcut review                      # watch, comment, approve
+localcut render --final && localcut export fcpxml
+```
+
+| Where | What |
+|---|---|
+| `<footage>/edit/` | everything for one project: drafts, finals, cut sheet, comments |
+| `~/.config/localcut/` | yours across projects: preferences, your own styles, standing settings |
+| `<repo>/` | the program — contains nothing personal |
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `localcut doctor` | Check ffmpeg (libass, zscale, VideoToolbox), MLX, models, Python deps, fonts |
+| `localcut init <videos_dir> [--style S]` | Create `<videos_dir>/edit/` with `project.toml`, `cut.yaml`, `project.md` |
+| `localcut ingest` | Transcribe all sources, detect shots, build `takes_packed.md` (all cached) |
+| `localcut transcribe <video> [--language zh]` | One file |
+| `localcut scenes <video\|dir>` | Shots + frames + contact sheets (proxy-accelerated) |
+| `localcut beats <music>` | Tempo, beats, downbeats, energy sections (+ PNG) |
+| `localcut plan` | `cut.yaml` → `edl.json`; flags repeated shots and out-of-order shots |
+| `localcut subs` | `edl.json` → `master.ass` (runs automatically before render) |
+| `localcut render --draft` / `--final` | Render with settings from `project.toml` (`--no-music`, `-o` …) |
+| `localcut verify <render> [--draft]` | Self-check report + images |
+| `localcut sheet` | Cut sheet for human review |
+| `localcut export fcpxml` | Resolve / Final Cut timeline (original media, speed, freeze, volume) |
+| `localcut cover <video> --at T --title …` | 3:4 cover image |
+| `localcut timeline <video> <t0> <t1>` | Filmstrip + waveform of a range |
+| `localcut grade <in> -o <out>` | Apply a grade to a clip |
+| `localcut review [--port 8765]` | Local review app (loopback only) — see below |
+| `localcut feedback [--done ID…] [--json]` | Comments and approvals left in the review app (the agent's inbox) |
+| `localcut config show [--explain] [--json]` | Merged settings, and which layer set each one |
+| `localcut config paths` | Where defaults, user area, styles and project files live |
+| `localcut style list` | Built-in and user styles |
+| `localcut style new <name> [--from <videos…>]` | Create a user style, or learn one from reference videos |
+
+## Configuration
+
+All settings live in TOML files. Layers, later wins:
+
+| # | Layer | File | Holds |
+|---|---|---|---|
+| 1 | Built-in defaults | `src/localcut/config.py` (`DEFAULTS`) | Everything has a default |
+| 2 | Style(s) | `styles/<name>.toml` (built-in) or `~/.config/localcut/styles/<name>.toml` (user) | Grades, subtitle styles, music levels, loudness |
+| 3 | User config | `~/.config/localcut/config.toml` | Your standing settings (e.g. `rules.chronological = true`) |
+| 4 | Project | `<videos_dir>/edit/project.toml` | This film: output format, music, credits, style |
+
+`localcut config show --explain` prints every key with its source; `--json` gives the same for a settings UI.
+
+### The user area — `~/.config/localcut/`  (override with `LOCALCUT_HOME`)
+
+Everything personal lives here, **never in the repository**:
+
+```
+~/.config/localcut/
+├── config.toml        standing settings
+├── preferences.md     your editing taste in plain language (agents read it on start)
+├── styles/            your own styles — shadow built-in styles of the same name
+│   ├── <name>.toml    settings
+│   └── <name>.md      rationale / style card
+└── references/        analyses of reference videos used to learn a style
+```
+
+Built-in `styles/` contains only generic, sourced platform knowledge (currently `xiaohongshu-vlog`) and the
+templates `_template.toml` / `_template.md`. Learn a style from creators you like:
+
+```bash
+localcut style new my-favourite --from ref1.mp4 ref2.mp4
+# measures shot lengths, speech density, loudness, frame grids → ~/.config/localcut/styles/my-favourite.md
+```
+
+### `project.toml` (example)
+
+```toml
+[project]
+style = "xiaohongshu-vlog+my-favourite"   # styles merge left to right
+videos_dir = ".."
+
+[output]
+orientation = "landscape"   # landscape | portrait
+resolution  = 2160          # 1080 | 2160
+fps         = "60000/1001"
+codec       = "hevc"        # h264 | hevc (Main10, 10-bit)
+bitrate_mbps = 100
+
+[rules]
+chronological   = true      # warn when segments are out of shooting order
+no_repeat_shots = true      # error when a source range is used twice
+
+[music]
+file = "music/track.mp3"    # license recorded in music/LICENSE.md
+bed_db = -14                # level with nobody talking
+duck_db = -26               # under speech (driven by the transcript, not a sidechain)
+
+[credits]
+filmed_by = ["…"]
+```
+
+## cut.yaml
+
+One entry per segment, in output order. Times are **source** seconds.
+
+```yaml
+grade: base                      # default grade preset (from the style)
+segments:
+- src: "0042"                    # file stem, or the shooting-counter suffix of DJI_..._0042_D.MP4
+  in: 213.6
+  out: 215.3
+  type: dialogue                 # dialogue | broll | fixed
+  label: "intro — greeting"
+  subs: [[214.0, 214.8, "大家好！", "Hi everyone!"]]      # [src_t0, src_t1, Chinese, English]
+- src: IMG_0001
+  in: 0.2
+  out: 8.3
+  type: broll                    # end snaps to the music grid, never past max_out
+  max_out: 8.45
+  anchor: true                   # must start on a bar
+  gain_db: -8
+  captions:
+  - {style: Title, text: "Title\\N{\\fs32}SUBTITLE", at: 0.3, dur: 3.6, fade: [500, 400]}
+- src: IMG_0002
+  in: 1.0
+  out: 8.2
+  type: fixed
+  fit: blur                      # vertical clip in a 16:9 timeline: blurred fill
+  gain_db: 14                    # boosted ambience gets a limiter automatically
+  quiet_music: true              # hold the music bed down (e.g. to hear wildlife)
+```
+
+Other fields: `speed`, `mute`, `hold` (freeze last frame, s), `bars` (b-roll of exactly N bars), `grade`
+(preset name or raw ffmpeg filter). Caption styles: `Sub`, `SubEN`, `Title`, `Day`, `Genre`, `Quote`,
+`Credits`, `End` (override in a style's `[subtitles.styles.<Name>]`).
+
+How planning works:
+- **dialogue** may extend into the pause after it (never into the next word) or start a little earlier (never
+  into the previous word) so that the next *anchored* segment starts exactly on a bar;
+- **broll** ends snap to the nearest beat (or to a bar start when the next segment is anchored);
+- every segment is quantized to whole frames, so the rendered timeline equals the EDL timeline;
+- rules from config are checked (repeats, shooting order — DJI times from file names, iPhone from QuickTime metadata).
+
+## Project layout
+
+```
+<videos_dir>/                 your footage — read-only, never modified
+└── edit/
+    ├── project.toml  project.md  cut.yaml  edl.json  master.ass  cut_sheet.md
+    ├── transcripts/  scenes/  proxies/  takes_packed.md  scenes_packed.md
+    ├── music/        (track, *_beats.json, LICENSE.md)
+    ├── clips_draft/  clips_graded/       per-segment renders
+    ├── verify/<render>/                  report.md, cuts.jpg, captions.jpg
+    └── draft.mp4  final.mp4  final.fcpxml  cover.jpg
+```
+
+## Review app
+
+`localcut review` opens a local web app (run it anywhere; inside a project's `edit/` dir it opens that project):
+
+- **Projects** — switch between projects at the top (every `localcut init` registers one in
+  `~/.config/localcut/projects.json`), or **＋ New project**: pick a footage folder, a style, and start ingest
+  (transcription + shot detection run in the background with a live log). The new project then waits for your
+  agent to plan it. "Forget" only removes a project from the list; files are never deleted.
+- **Next step** card — tells you what to do and gives a one-click-copy sentence for your agent
+  (e.g. *"Apply my review comments in …"* once you have left comments, *"Render the final …"* once the draft is approved).
+
+- **Review** — the render next to the cut sheet: click a row to seek, the playing row is highlighted, a
+  segment timeline (dialogue / b-roll / sped-up) and comment markers under the player. Press **C** to comment
+  at the current moment; the comment records the segment and the matching source time. **Approve / Request
+  changes** for the plan, draft and final gates. Keys: Space, ←/→, J/K (segment), C.
+- **Self-check** — the `verify` report and its cut / caption contact sheets.
+- **Footage** — every source's contact sheet, filterable.
+- **Settings** — every setting with the layer that set it, your `preferences.md` and the project notes.
+
+Feedback is stored in `edit/feedback.json` and `edit/review.json`; the agent reads it with `localcut feedback`.
+
+Security model: listens on loopback only (`127.0.0.1` / `::1`; other addresses are refused — use
+`ssh -L 8765:127.0.0.1:8765 <mac>` to view from another machine); Host-header allowlist (DNS-rebinding
+protection); same-origin checks on every write; files are served only from fixed locations inside `edit/`;
+strict Content-Security-Policy with no inline script; all project data rendered as text. No accounts — the
+loopback bind is the boundary for this single-user tool. No build step and no JavaScript dependencies.
+
+## Using it with Claude Code
+
+`scripts/install.sh` registers the skill (`~/.claude/skills/localcut → <repo>/skill`). Then open Claude Code
+anywhere and describe the video you want, e.g. *"edit the footage in ~/Movies/trip into a 2-minute Xiaohongshu
+vlog, landscape, with subtitles"*. The agent inits the project, ingests, proposes a plan and waits for your OK.
+
+The skill (`skill/SKILL.md`) gives the agent the tool reference, the mandatory workflow (never touch sources;
+plan → approval → draft → verify → show; record preferences in the right layer), and editing craft.
+Step-by-step checklists per job type live in `skill/sops/`.
+
+## Credits: what we used, what we changed, what we wrote
+
+### Open-source projects and assets we build on
+
+| Project | License | How it is used |
+|---|---|---|
+| [browser-use/video-use](https://github.com/browser-use/video-use) @ `43cfc56` | MIT | **Origin of this codebase.** Several modules and the skill text were copied and then modified (see below). Copyright notice kept in `docs/LICENSE.video-use.txt`. |
+| [moona3k/mlx-qwen3-asr](https://github.com/moona3k/mlx-qwen3-asr) 0.4.4 | Apache-2.0 | Dependency: MLX implementation of Qwen3-ASR and its forced aligner. Not modified. |
+| [Qwen/Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B), [Qwen3-ForcedAligner-0.6B](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B) | Apache-2.0 | Speech recognition and word alignment models (fp16, unquantized). |
+| [PySceneDetect](https://github.com/Breakthrough/PySceneDetect) | BSD-3-Clause | Shot detection. |
+| [librosa](https://github.com/librosa/librosa) | ISC | Beat / downbeat / section analysis, spectrograms. |
+| [jieba](https://github.com/fxsjy/jieba) | MIT | Chinese word segmentation (character timestamps → words). |
+| [FFmpeg](https://ffmpeg.org) (Homebrew `ffmpeg-full`) | LGPL/GPL | All decoding, filtering, encoding (VideoToolbox), libass subtitles. Called as an external program. |
+| NumPy, Pillow, OpenCV, Matplotlib, PyYAML, huggingface_hub | BSD / HPND / Apache-2.0 / PSF / MIT | Numerics, images, plotting, config, model download. |
+
+Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/nateherkai/herk-edit-kit)
+(numeric style-guide format) and [jasonc00person/claude-copy-style](https://github.com/jasonc00person/claude-copy-style)
+(style cards learned from reference videos). Platform advice in `styles/xiaohongshu-vlog.md` is credited inline.
+
+### Taken from video-use — and how we changed it
+
+| localcut file | video-use origin | Changes |
+|---|---|---|
+| `transcribe.py` | `helpers/transcribe.py` | **Rewritten.** ElevenLabs upload replaced by on-device Qwen3-ASR-1.7B + forced aligner; same word-level JSON schema so downstream code is unchanged. Pause-based splitting (fixes dropped Chinese sentences in mixed zh/en audio — the model picks one language per call); edge-word repair (aligner pinned first/last words to silence); jieba word merging; punctuation re-attachment; silent / no-audio sources cached as empty; configurable. |
+| `transcribe_batch.py` | `helpers/transcribe_batch.py` | No API key; one shared GPU model. |
+| `render.py` | `helpers/render.py` | **Extended** (≈800 → ≈1100 lines). VideoToolbox H.264/HEVC Main10, 4K, bitrate-controlled deliverable; per-segment speed / gain / freeze / mute / grade; blurred-fill for mismatched orientation; ASS subtitles passed through with their own styles; CJK-aware caption joining and punctuation; music bed with transcript-driven ducking and "quiet" spans; limiter on boosted segments and after loudness normalization; exact frame counts per segment. Bugs fixed: sources without an audio track desynced every later segment; segment rounding drifted subtitles by ~0.7 s over 48 cuts. |
+| `pack.py` | `helpers/pack_transcripts.py` | Renamed; wording. |
+| `timeline_view.py` | `helpers/timeline_view.py` | CJK-capable font for word labels. |
+| `grade.py` | `helpers/grade.py` | VideoToolbox encoder. |
+| `skill/SKILL.md` | `SKILL.md` | Principles, hard rules, cut craft, grading, animation and anti-pattern sections adapted; tooling, configuration, workflow and memory rules rewritten for localcut. |
+| `tests/test_render_*.py` | `tests/` | Pointed at the package; unchanged otherwise (26 tests). |
+
+### Written for localcut
+
+| File | What it does |
+|---|---|
+| `cli.py` | Single `localcut` command: doctor, init, ingest, render/export wrappers that read config, config/style management |
+| `config.py` | Layered configuration with provenance; user area; ffmpeg discovery |
+| `planner.py` | `cut.yaml` → frame-exact, music-synced EDL; repeat and shooting-order checks |
+| `verify.py` | Render self-check: segments, duration drift, A/V, pops, loudness, levels, bar alignment, contact sheets |
+| `scenes.py` | Proxy-accelerated shot detection, dense frames for long takes, contact sheets |
+| `beats.py` | Tempo, beats, downbeats, energy sections |
+| `subtitles.py` | Styled ASS: bilingual subtitles, titles, section / credit cards, readable halo |
+| `export_fcpxml.py` | FCPXML 1.10 with time remaps (speed, freeze), volume, notes, source timecode |
+| `sheet.py`, `cover.py`, `styles.py` | Cut sheets, covers, style creation / learning from references |
+| `styles/xiaohongshu-vlog.*`, `skill/sops/` | Sourced platform style, step-by-step SOP |
+| `tests/test_localcut.py`, `examples/quickstart/` | Tests for new modules; runnable sample |
+
+## Limitations
+
+- The agent cannot hear: music taste and subtle audio are judged by measurement plus the user's ears.
+- ASR can mishear (especially distant speech, synthetic voices); dialogue subtitles should be read by a person.
+- Platform rules in `styles/xiaohongshu-vlog.md` are from creator advice; official guidelines were not verifiable.
+- No speaker diarization by default (pyannote integration exists upstream but needs a Hugging Face token).
+- 4K renders take ~20–30 min for a 3-minute film on an M-series Pro chip.
+
+## Roadmap
+
+See [TODO.md](TODO.md) — audio understanding (the agent cannot listen yet), transcription timing, review-app
+editing, pipeline speed-ups, more platform styles, CI and packaging. Contributions welcome.
+
+## License
+
+MIT (see `LICENSE`). Portions derived from video-use © 2026 Browser Use, MIT — see `docs/LICENSE.video-use.txt`.
+Models and dependencies keep their own licenses (table above).

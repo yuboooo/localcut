@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>localcut review</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo" aria-hidden="true">▚</span> localcut <span class="muted">review</span></div>
+    <div class="project-switch">
+      <select id="project-select" aria-label="Project"></select>
+      <button id="new-project-btn" type="button">＋ New project</button>
+      <span class="project" id="project-name"></span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button role="tab" aria-selected="true" data-view="review">Review</button>
+      <button role="tab" aria-selected="false" data-view="verify">Self-check</button>
+      <button role="tab" aria-selected="false" data-view="footage">Footage</button>
+      <button role="tab" aria-selected="false" data-view="settings">Settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- REVIEW -->
+    <section id="view-review" class="view" role="tabpanel">
+      <div class="review-grid">
+        <div class="stage">
+          <div class="toolbar">
+            <label>Render <select id="render-select" aria-label="Render to play"></select></label>
+            <span class="spacer"></span>
+            <span class="kbd-hint">Space play · ←/→ 1 s · J/K segment · C comment</span>
+          </div>
+          <video id="player" controls preload="metadata" playsinline></video>
+          <div class="timeline" id="timeline" aria-label="Segments timeline">
+            <div class="segments" id="tl-segments"></div>
+            <div class="markers" id="tl-markers"></div>
+            <div class="playhead" id="tl-playhead"></div>
+          </div>
+          <div class="now" id="now-playing" aria-live="polite"></div>
+
+          <form class="comment-box" id="comment-form" autocomplete="off">
+            <span class="tc" id="comment-tc">0:00.0</span>
+            <input id="comment-text" maxlength="2000" placeholder="Comment at this moment… (C)" aria-label="Comment">
+            <button type="submit">Add</button>
+          </form>
+
+          <div class="next-step" id="next-step" aria-live="polite"></div>
+          <div class="gates" id="gates" aria-label="Approvals"></div>
+        </div>
+
+        <aside class="side">
+          <div class="side-tabs" role="tablist">
+            <button role="tab" aria-selected="true" data-side="sheet">Cut sheet</button>
+            <button role="tab" aria-selected="false" data-side="comments">Comments <span class="badge" id="open-count">0</span></button>
+          </div>
+          <div class="side-panel" id="side-sheet">
+            <table class="sheet" id="sheet">
+              <thead><tr><th>#</th><th>Time</th><th>Len</th><th>Segment</th><th>Subtitles</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="side-panel" id="side-comments" hidden>
+            <ol class="comments" id="comments"></ol>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VERIFY -->
+    <section id="view-verify" class="view" role="tabpanel" hidden>
+      <div class="toolbar"><label>Render <select id="verify-select"></select></label>
+        <span class="muted">Run <code>localcut verify &lt;render&gt;</code> to refresh a report.</span></div>
+      <ul class="report" id="report"></ul>
+      <div class="gallery" id="verify-images"></div>
+    </section>
+
+    <!-- FOOTAGE -->
+    <section id="view-footage" class="view" role="tabpanel" hidden>
+      <div class="toolbar"><input id="footage-filter" placeholder="Filter by file name…" aria-label="Filter">
+        <span class="spacer"></span><button type="button" id="ingest-btn">Run ingest</button></div>
+      <pre id="ingest-log" hidden></pre>
+      <div class="gallery sheets" id="footage"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view" role="tabpanel" hidden>
+      <p class="muted" id="settings-paths"></p>
+      <div class="toolbar"><input id="settings-filter" placeholder="Filter settings…" aria-label="Filter settings"></div>
+      <table class="settings" id="settings"><thead><tr><th>Setting</th><th>Value</th><th>Set by</th></tr></thead><tbody></tbody></table>
+      <div class="notes-grid">
+        <div><h3>Your preferences <span class="muted">(~/.config/localcut/preferences.md)</span></h3><pre id="prefs"></pre></div>
+        <div><h3>Project notes <span class="muted">(edit/project.md)</span></h3><pre id="notes"></pre></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="new-project" aria-labelledby="np-title">
+    <form id="np-form" method="dialog" autocomplete="off">
+      <h2 id="np-title">New project</h2>
+      <p class="muted small">Choose the folder with the videos for one film. localcut adds an <code>edit/</code> folder
+        inside it for its work — your videos are never changed.</p>
+      <div class="field">Footage folder
+        <div class="picker">
+          <button type="button" class="primary" id="np-choose">Choose folder…</button>
+          <span class="muted small">or pick one below, or paste a path</span>
+        </div>
+        <input id="np-path" required placeholder="~/Movies/tokyo-trip" spellcheck="false" aria-label="Folder path">
+        <p class="folder-status" id="np-status" aria-live="polite"></p>
+      </div>
+      <details class="suggest" id="np-suggest-box" open>
+        <summary>Folders with videos on this Mac</summary>
+        <ul id="np-suggest"><li class="muted small">Looking…</li></ul>
+      </details>
+      <label class="field">Style
+        <select id="np-style"><option value="">(none — decide later)</option></select></label>
+      <p class="error" id="np-error" role="alert"></p>
+      <div class="row"><button type="button" id="np-cancel">Cancel</button><button type="submit" class="primary" id="np-create">Create project</button></div>
+    </form>
+    <section id="np-ingest" hidden>
+      <h2>Project created</h2>
+      <p id="np-summary"></p>
+      <p class="muted small">Next: ingest — transcribe all speech on this Mac and detect shots. It runs in the background;
+        you can close this window.</p>
+      <div class="row"><button type="button" class="primary" id="np-ingest-btn">Start ingest</button><button type="button" id="np-close">Close</button></div>
+      <pre id="np-log" hidden></pre>
+      <div id="np-next" hidden></div>
+    </section>
+  </dialog>
+
+  <dialog id="lightbox"><img id="lightbox-img" alt=""><form method="dialog"><button>Close</button></form></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
