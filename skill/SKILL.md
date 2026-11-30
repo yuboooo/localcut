@@ -37,7 +37,7 @@ Run commands from the project's edit dir or pass `--edit-dir`.
 | `localcut migrate [--yes]` | move an old flat project (`cut.yaml`, `draft_v2.mp4` … in `edit/`) into this layout |
 | `localcut style list` / `style new <name> [--from <videos>]` | list styles / learn a user style from reference videos |
 | `localcut config show --explain` / `config paths` | merged settings and where each comes from |
-| `localcut review` | local review app for the user (loopback only): project switcher / new project + ingest, player + cut sheet + time-coded comments + approvals |
+| `localcut review` | the user's app (loopback only): versions, player, drag-and-drop story strip, notes, one-button draft → final → export |
 | `localcut feedback [--done ID …]` | read the user's comments / approval gates; mark comments done after addressing them |
 
 ## Project layout (fixed — do not invent your own)
@@ -59,6 +59,9 @@ Run commands from the project's edit dir or pass `--edit-dir`.
 - Every generated file and folder name is English / ASCII (`cut-sheet-v2.md`, not a translated name), even when
   the film and the conversation are in another language. Content inside files may be in any language.
 - If `localcut status` reports old-layout files, offer `localcut migrate` (dry run first, then `--yes`).
+- The user can reorder / remove shots and start draft, final, check and export runs from the review app. Always
+  re-read `cuts/<cut>.yaml` and `localcut status` before changing anything — never overwrite their edits with an
+  older copy you remember.
 
 Configuration is centralised. Layers, later wins: built-in defaults → style(s) named in the project
 (`<name>.toml` + rationale `<name>.md`, from the user's styles dir or the built-in `styles/` next to this
