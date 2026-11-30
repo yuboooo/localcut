@@ -37,7 +37,7 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 
 - [ ] **P1 · Edit settings in the UI** on top of `config show --json` (today it is read-only), writing to the
       right layer (project / user / style) with a preview of the effect.
-- [ ] **P1 · Edit the cut sheet in the UI** (trim / reorder / drop / fix subtitle text) → writes `cut.yaml`.
+- [ ] **P1 · Edit the cut sheet in the UI** (trim / reorder / drop / fix subtitle text) → writes `cuts/<cut>.yaml`.
 - [ ] **P2 · Version compare**: two renders side by side with the changed segments highlighted.
 - [ ] **P2 · Music picker** (candidates, beats, license) and **cover picker** (candidate frames, title preview).
 - [ ] **P2 · Footage wall actions**: mark shots "want" / "don't use", visible to the agent.
@@ -45,14 +45,14 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 
 ## Editing pipeline
 
-- [ ] **P1 · Fast re-render for subtitle-only changes.** Reuse extracted segments when only `master.ass`
+- [ ] **P1 · Fast re-render for subtitle-only changes.** Reuse extracted segments when only the subtitles
       changed (today a one-word subtitle fix re-extracts every segment).
-- [ ] **P1 · Cut-sheet round trip** without the agent: `localcut sheet --apply` reads edits back into `cut.yaml`.
-- [ ] **P2 · Read Resolve edits back**: import an FCPXML exported from Resolve into `cut.yaml`.
+- [ ] **P1 · Cut-sheet round trip** without the agent: `localcut sheet --apply` reads edits back into `cuts/<cut>.yaml`.
+- [ ] **P2 · Read Resolve edits back**: import an FCPXML exported from Resolve into a cut list.
 - [ ] **P2 · Draft loudness**: use two-pass normalization for drafts too (one-pass reads ~2 LU low).
 - [ ] **P2 · Subject-tracking reframe** for vertical (9:16 / 3:4) deliveries from 16:9 footage.
 - [ ] **P2 · Subfolder sources** (e.g. one folder per day) without flattening.
-- [ ] **P3 · More motion**: speed ramps, J/L cuts, crossfades as first-class `cut.yaml` fields.
+- [ ] **P3 · More motion**: speed ramps, J/L cuts, crossfades as first-class cut-list fields.
 
 ## Styles and workflows
 

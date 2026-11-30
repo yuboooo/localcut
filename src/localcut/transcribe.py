@@ -551,10 +551,11 @@ def main(argv: list[str] | None = None) -> None:
     video = args.video.resolve()
     if not video.exists():
         sys.exit(f"video not found: {video}")
+    from .layout import Layout
     edit_dir = (args.edit_dir or (video.parent / "edit")).resolve()
 
     transcribe_one(
-        video=video, edit_dir=edit_dir, language=args.language,
+        video=video, edit_dir=Layout(edit_dir).analysis_root, language=args.language,
         num_speakers=args.num_speakers, audio_track=args.audio_track, diarize=args.diarize,
     )
 

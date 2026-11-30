@@ -11,7 +11,7 @@ Talk to the user in their language; explain each editing term once in one senten
 
 ## 1. Inventory
 - [ ] `localcut init <videos_dir> --style xiaohongshu-vlog` (once), then `localcut ingest`.
-- [ ] Read every contact sheet in `edit/scenes/*_sheet.jpg`; list best scenery, funny / emotional lines,
+- [ ] Read every contact sheet in `edit/work/scenes/*_sheet.jpg`; list best scenery, funny / emotional lines,
       hook candidates, ending candidates, cover candidates. Note shooting times (`ffprobe` creation time).
 - [ ] Treat transcription of wind / distant voices as unreliable (spurious foreign-language words).
 - [ ] Non-speech sounds the user mentions (wildlife, rain): find them in a spectrogram, not the transcript.
@@ -27,23 +27,24 @@ Talk to the user in their language; explain each editing term once in one senten
       music + credit, cover. Wait for approval.
 
 ## 4. Cut
-- [ ] Write `edit/cut.yaml`; `localcut plan` (frame-exact, beat-synced, repeat check).
+- [ ] Write `edit/cuts/main.yaml` (other versions: `cuts/short.yaml` …); `localcut plan --cut <name>` (frame-exact, beat-synced, repeat check).
 - [ ] Dialogue edges on word boundaries, 30–80 ms before / 80–150 ms after.
 - [ ] Long processes → start / struggle / success; routine at 2×; scenery 1–3 s.
 - [ ] One look; test on 3–4 representative frames (snow, skin, night) before rendering.
 
 ## 5. Draft → self-check → show
 - [ ] `localcut render --draft` (720p).
-- [ ] `localcut verify edit/draft.mp4 --draft`; open `cuts.jpg` and `captions.jpg`. Fix every FAIL;
+- [ ] `localcut verify` (checks the newest render); open `cuts.jpg` and `captions.jpg`. Fix every FAIL;
       explain every WARN (e.g. a "pop" that is really a crackle in the source). Max 3 fix passes.
-- [ ] `localcut sheet` → `edit/cut_sheet.md`; suggest `localcut review` (player + cut sheet + comments + approvals).
+- [ ] The cut sheet is in `renders/<cut>/.meta/<render>/cut_sheet.md`; suggest `localcut review` (player + cut sheet + comments + approvals).
 - [ ] Next turn: `localcut feedback`, fix each open comment, `localcut feedback --done <ids>`.
 - [ ] Tell the user: path, length, loudness, what was checked/fixed, what needs their ears.
 
 ## 6. Final
 - [ ] `localcut render --final` (settings from project.toml, e.g. 2160p HEVC 10-bit); `localcut verify`.
-- [ ] `localcut export fcpxml`; `localcut cover …` (3:4).
-- [ ] Optional no-music version: `localcut render --final --no-music -o edit/final_nomusic.mp4`.
+- [ ] After the user approves the final: `localcut deliver` (→ `exports/<project>-<cut>-v<NNN>.mp4` + `.fcpxml`);
+      `localcut cover …` (3:4, → `exports/`). Only deliverables go in `exports/`.
+- [ ] Optional no-music version: `localcut render --final --no-music` (→ `<cut>-v<NNN>-final-nomusic.mp4`).
 - [ ] Publishing checklist: title idea, music credit line, note that platform rules are unverified.
 
 ## 7. Wrap up

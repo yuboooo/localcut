@@ -1,11 +1,13 @@
-"""Human-readable cut sheet (markdown table) from edl.json.
+"""Human-readable cut sheet (markdown table) from a planned cut.
 
 The cut sheet is what the editor (a person) reviews next to the draft:
 one row per segment with output time, length, source + range, subtitles,
 effects and an empty "notes" column for feedback.
 
 Usage:
-    localcut sheet [--edit-dir DIR] [-o cut_sheet.md]
+    localcut sheet [--cut NAME] [--edit-dir DIR] [-o FILE]   (default: work/plans/<cut>/cut_sheet.md)
+
+Every render also gets its own cut sheet in renders/<cut>/.meta/<render>/cut_sheet.md.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+
+from .layout import DEFAULT_CUT, Layout
 
 
 def tc(t: float) -> str:
@@ -49,15 +53,17 @@ def build(edl: dict, title: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="localcut sheet", description="edl.json → cut sheet (markdown)")
+    ap = argparse.ArgumentParser(prog="localcut sheet", description="planned cut → cut sheet (markdown)")
     ap.add_argument("--edit-dir", type=Path, default=Path("."))
+    ap.add_argument("--cut", default=DEFAULT_CUT)
     ap.add_argument("-o", "--output", type=Path, default=None)
     ap.add_argument("--title", default=None)
     args = ap.parse_args(argv)
     edit = args.edit_dir.resolve()
-    edl = json.loads((edit / "edl.json").read_text())
-    out = args.output or edit / "cut_sheet.md"
-    out.write_text(build(edl, args.title or edit.parent.name), encoding="utf-8")
+    L = Layout(edit)
+    edl = json.loads(L.edl(args.cut).read_text())
+    out = args.output or L.plan_dir(args.cut) / "cut_sheet.md"
+    out.write_text(build(edl, args.title or f"{edit.parent.name} — {args.cut}"), encoding="utf-8")
     print(f"cut sheet → {out} ({len(edl['ranges'])} rows)")
 
 

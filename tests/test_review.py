@@ -8,6 +8,7 @@ from pathlib import Path
 from starlette.testclient import TestClient
 
 from localcut import project as P
+from localcut.layout import Layout
 from localcut.review.server import _check_loopback, create_app
 
 EDL = {"ranges": [
@@ -22,10 +23,16 @@ class Review(unittest.TestCase):
         self._reg = P.REGISTRY
         P.REGISTRY = Path(self.tmp.name) / "projects.json"     # never touch the real user registry
         self.edit = Path(self.tmp.name) / "proj" / "edit"
-        (self.edit / "verify" / "draft").mkdir(parents=True)
-        (self.edit / "edl.json").write_text(json.dumps(EDL))
-        (self.edit / "draft.mp4").write_bytes(b"\x00" * 1000)
-        (self.edit / "verify" / "draft" / "cuts.jpg").write_bytes(b"\xff\xd8\xff")
+        self.edit.mkdir(parents=True)
+        (self.edit / "project.toml").write_text("[project]\n")
+        self.L = Layout(self.edit)
+        self.L.edl("main").parent.mkdir(parents=True)
+        self.L.edl("main").write_text(json.dumps(EDL))
+        self.draft = self.L.render_dir("main") / "main-v002-draft.mp4"
+        self.draft.parent.mkdir(parents=True)
+        self.draft.write_bytes(b"\x00" * 1000)
+        self.L.verify_dir(self.draft).mkdir(parents=True)
+        (self.L.verify_dir(self.draft) / "cuts.jpg").write_bytes(b"\xff\xd8\xff")
         (Path(self.tmp.name) / "secret.txt").write_text("nope")
         self.c = TestClient(create_app(self.edit), base_url="http://127.0.0.1:8765")
 
@@ -35,30 +42,34 @@ class Review(unittest.TestCase):
 
     def test_edl_and_render_listing(self):
         p = self.c.get("/api/project").json()
-        self.assertEqual([r["name"] for r in p["renders"]], ["draft.mp4"])
+        self.assertEqual([r["name"] for r in p["renders"]], ["main-v002-draft.mp4"])
+        self.assertEqual(p["renders"][0]["mode"], "draft")
+        self.assertEqual(p["cuts"], [])
         segs = self.c.get("/api/edl").json()["segments"]
         self.assertEqual(segs[1]["dur"], 2.0)           # 4 s at 2x
 
     def test_render_snapshot_cut_sheet_and_outdated(self):
         old = {"ranges": [{"source": "a", "start": 0.0, "end": 9.0, "_t": 0.0, "beat": "old cut", "subs": []}],
                "captions": [], "total_duration_s": 9.0}
-        (self.edit / "draft_old.mp4").write_bytes(b"\x00" * 10)
-        (self.edit / "draft_old.edl.json").write_text(json.dumps(old))
-        (self.edit / "draft.edl.json").write_text(json.dumps(EDL))
+        old_r = self.L.render_dir("main") / "main-v001-draft.mp4"
+        old_r.write_bytes(b"\x00" * 10)
+        for r, e in ((old_r, old), (self.draft, EDL)):
+            self.L.snapshot(r).parent.mkdir(parents=True, exist_ok=True)
+            self.L.snapshot(r).write_text(json.dumps(e))
         renders = {r["name"]: r for r in self.c.get("/api/project").json()["renders"]}
-        self.assertTrue(renders["draft_old.mp4"]["outdated"])
-        self.assertFalse(renders["draft.mp4"]["outdated"])
-        segs = self.c.get("/api/edl", params={"render": "draft_old.mp4"}).json()["segments"]
+        self.assertTrue(renders["main-v001-draft.mp4"]["outdated"])
+        self.assertFalse(renders["main-v002-draft.mp4"]["outdated"])
+        segs = self.c.get("/api/edl", params={"render": "main-v001-draft.mp4"}).json()["segments"]
         self.assertEqual([s["label"] for s in segs], ["old cut"])          # sheet matches the render
         self.assertEqual(self.c.get("/api/edl", params={"render": "../x"}).status_code, 404)
 
     def test_video_supports_range(self):
-        r = self.c.get("/media/render/draft.mp4", headers={"Range": "bytes=0-99"})
+        r = self.c.get("/media/render/main-v002-draft.mp4", headers={"Range": "bytes=0-99"})
         self.assertEqual(r.status_code, 206)
         self.assertEqual(len(r.content), 100)
 
     def test_feedback_roundtrip_maps_segment(self):
-        r = self.c.post("/api/feedback", json={"t": 3.0, "text": "too long", "render": "draft.mp4"},
+        r = self.c.post("/api/feedback", json={"t": 3.0, "text": "too long", "render": "main-v002-draft.mp4"},
                         headers={"Origin": "http://127.0.0.1:8765"})
         self.assertEqual(r.status_code, 201)
         it = r.json()
@@ -66,10 +77,10 @@ class Review(unittest.TestCase):
         self.assertEqual(it["segment"]["source_time"], 7.0)   # 5 + (3-2)*2
         r = self.c.patch(f"/api/feedback/{it['id']}", json={"status": "done"}, headers={"Origin": "http://127.0.0.1:8765"})
         self.assertEqual(r.json()["status"], "done")
-        self.assertEqual(json.loads((self.edit / "feedback.json").read_text())[0]["status"], "done")
+        self.assertEqual(json.loads(self.L.feedback.read_text())[0]["status"], "done")
 
     def test_gates(self):
-        r = self.c.post("/api/review", json={"gate": "draft", "status": "approved", "render": "draft.mp4"},
+        r = self.c.post("/api/review", json={"gate": "draft", "status": "approved", "render": "main-v002-draft.mp4"},
                         headers={"Origin": "http://127.0.0.1:8765"})
         self.assertEqual(r.json()["draft"]["status"], "approved")
         self.assertEqual(self.c.post("/api/review", json={"gate": "x", "status": "approved"}).status_code, 400)
@@ -127,11 +138,11 @@ class Review(unittest.TestCase):
         self.assertEqual(r.status_code, 403)
 
     def test_no_path_traversal(self):
-        for path in ("/media/render/..%2F..%2Fsecret.txt", "/media/render/edl.json",
-                     "/media/image/../../secret.txt", "/media/image/verify/../edl.json",
+        for path in ("/media/render/..%2F..%2Fsecret.txt", "/media/render/edl.json", "/media/render/project.toml",
+                     "/media/image/../../secret.txt", "/media/image/work/../project.toml",
                      "/media/image/%2e%2e/%2e%2e/secret.txt"):
             self.assertIn(self.c.get(path).status_code, (404, 400), path)
-        self.assertEqual(self.c.get("/media/image/verify/draft/cuts.jpg").status_code, 200)
+        self.assertEqual(self.c.get("/media/image/renders/main/.meta/main-v002-draft/verify/cuts.jpg").status_code, 200)
 
     def test_security_headers(self):
         r = self.c.get("/")

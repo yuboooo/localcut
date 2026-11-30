@@ -34,7 +34,12 @@ Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full
    only from server-built listings inside `edit/`; render project data with `textContent` (never `innerHTML`);
    no inline scripts (strict CSP). Add a test for any new route.
 5. **No new heavy dependencies without discussion**, and no JavaScript build step / npm dependencies in the review app.
-6. **Licenses.** Only add models, code or assets whose license allows redistribution; record them in the
+6. **One project layout.** Every path inside `edit/` comes from `localcut/layout.py` — never build
+   `edit / "something"` in a module. Generated file and folder names are English / ASCII; content (subtitles,
+   titles, notes) may be in any language. Outputs are never overwritten: renders are numbered.
+7. **Generic examples only.** Docs, tests, comments and commit messages use neutral placeholders
+   (`IMG_0001`, `"0042"`, `my-trip`) — never material, names or paths from anyone's own projects.
+8. **Licenses.** Only add models, code or assets whose license allows redistribution; record them in the
    README credits table. Third-party code keeps its notice (see `docs/`).
 7. **English** for code, comments, CLI output, docs and commit messages. Transcription and subtitles of course
    support any language.

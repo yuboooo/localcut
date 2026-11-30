@@ -45,22 +45,23 @@ file top to bottom. Humans can do the same steps by hand.
    ```bash
    examples/quickstart/make_sample.sh                 # needs a Chinese system voice; the script says how to add one
    localcut init ~/localcut-quickstart --style xiaohongshu-vlog
-   cp examples/quickstart/cut.yaml ~/localcut-quickstart/edit/   # replaces init's empty starter with the example cut
+   cp examples/quickstart/main.yaml ~/localcut-quickstart/edit/cuts/main.yaml   # replaces init's empty starter
    cd ~/localcut-quickstart/edit
-   localcut ingest && localcut plan && localcut render --draft && localcut verify draft.mp4 --draft
-   localcut sheet && localcut export fcpxml
+   localcut ingest && localcut plan && localcut render --draft && localcut verify
+   localcut status
    ```
-   **Pass** = `verify` prints `0 FAIL`, and `sheet` / `export fcpxml` finish. **WARN** lines are not failures:
+   **Pass** = `verify` prints `0 FAIL` and `status` lists `renders/main/main-v001-draft.mp4`. **WARN** lines are not failures:
    read them and mention them to the user. The synthetic voice mispronounces English inside Chinese, so
    `takes_packed.md` may show one or two wrong words (e.g. "sunset" → 宿舍); the example's subtitles are written
-   by hand in `cut.yaml`, so they are still correct. That is expected.
+   by hand in the cut list, so they are still correct. That is expected.
 5. Hand off to the user in one short message:
    - where it is installed, and that `localcut doctor` passes;
    - if the installer printed a PATH note, tell the user the exact line to add to `~/.zshrc`;
    - **restart Claude Code** so the new skill loads;
    - how to start: open their agent in any folder and say *"edit the footage in <folder> into a
      <length> vlog"* — the agent will run `localcut init`, ingest, propose a plan and wait for approval;
-   - all outputs go to `<footage>/edit/`; the footage itself is never modified;
+   - all outputs go to `<footage>/edit/` (finished videos in `edit/exports/`, see `edit/README.md`);
+     the footage itself is never modified;
    - personal settings live in `~/.config/localcut/` (`localcut config paths`).
 
 ## If `localcut` is not on PATH

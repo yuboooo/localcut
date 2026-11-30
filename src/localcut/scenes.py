@@ -9,10 +9,10 @@ For each video:
   3. A contact sheet (all shots, one row each) for a one-glance overview.
 
 Outputs (sources are only read, never written):
-  <edit>/scenes/<stem>.json             shot list [{index, start, end, duration, frames:[...]}]
-  <edit>/scenes/<stem>/shot_003_b.jpg   representative frames (a/b/c)
-  <edit>/scenes/<stem>_sheet.jpg        contact sheet
-  <edit>/scenes_packed.md               every shot of every video, one line each (reading view)
+  <edit>/work/scenes/<stem>.json           shot list [{index, start, end, duration, frames:[...]}]
+  <edit>/work/scenes/<stem>/shot_003_b.jpg   representative frames (a/b/c)
+  <edit>/work/scenes/<stem>_sheet.jpg      contact sheet
+  <edit>/work/scenes_packed.md             every shot of every video, one line each (reading view)
 
 Cached per source: a video with an existing <stem>.json is skipped.
 
@@ -232,7 +232,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"not found: {p}")
     if not videos:
         sys.exit(f"no videos in {p}")
-    edit_dir = (args.edit_dir or (base / "edit")).resolve()
+    from .layout import Layout
+    edit_dir = Layout((args.edit_dir or (base / "edit")).resolve()).analysis_root   # base for scenes/, proxies/
 
     for v in videos:
         process_video(v, edit_dir, args.detector, args.threshold, args.min_shot, args.frames)

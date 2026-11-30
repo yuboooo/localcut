@@ -19,8 +19,9 @@ cameras, iPhone .mov), asset and clip times are offset by it so Resolve
 relinks to the right frames.
 
 Usage:
-    localcut export fcpxml <edl.json> -o <edit>/final.fcpxml
-    localcut export fcpxml <edl.json> -o out.fcpxml --name "My cut v2" --fps 25
+    localcut export fcpxml [--cut main]            → work/plans/<cut>/<project>-<cut>.fcpxml
+    localcut export fcpxml --render main-v003-final.mp4 -o out.fcpxml --name "My cut v3"
+    (`localcut deliver` writes the deliverable timeline into exports/)
 """
 
 from __future__ import annotations
@@ -300,8 +301,10 @@ def main(argv: list[str] | None = None) -> None:
 
     edl_path = args.edl.resolve()
     edl = json.loads(edl_path.read_text())
-    name = args.name or f"{edl_path.parent.parent.name} cut"
-    xml, total, n = build(edl, edl_path.parent, name, args.fps, args.width, args.height)
+    from .layout import Layout, find_edit_dir
+    L = Layout(find_edit_dir(edl_path.parent))
+    name = args.name or f"{L.project_name} {edl.get('cut', 'main')}"
+    xml, total, n = build(edl, L.edit, name, args.fps, args.width, args.height)
     out = args.output.resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(xml, encoding="utf-8")

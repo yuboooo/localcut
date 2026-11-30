@@ -1,4 +1,4 @@
-"""Pack all word-level transcripts in <edit>/transcripts/ into one readable markdown.
+"""Pack all word-level transcripts in <edit>/work/transcripts/ into one readable markdown.
 
 Groups word-level entries into phrase-level lines, breaking on any silence
 >= 0.5s OR speaker change. Each phrase gets a [start-end] prefix. This is
@@ -6,7 +6,7 @@ the PRIMARY artifact the editor sub-agent reads to pick cuts — it fits one
 hour of takes in a tenth the tokens of the raw JSON and gives
 word-boundary precision from text alone.
 
-Output: <edit>/takes_packed.md
+Output: <edit>/work/takes_packed.md
 
 Usage:
     localcut pack --edit-dir <edit_dir>
@@ -164,7 +164,7 @@ def render_markdown(entries: list[tuple[str, float, list[dict]]], silence_thresh
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Pack word-level transcripts into takes_packed.md")
-    ap.add_argument("--edit-dir", type=Path, required=True, help="Edit directory containing transcripts/")
+    ap.add_argument("--edit-dir", type=Path, required=True, help="Project edit directory")
     ap.add_argument(
         "--silence-threshold",
         type=float,
@@ -175,12 +175,13 @@ def main(argv: list[str] | None = None) -> None:
         "-o", "--output",
         type=Path,
         default=None,
-        help="Output path (default: <edit-dir>/takes_packed.md)",
+        help="Output path (default: <edit-dir>/work/takes_packed.md)",
     )
     args = ap.parse_args(argv)
 
-    edit_dir = args.edit_dir.resolve()
-    transcripts_dir = edit_dir / "transcripts"
+    from .layout import Layout
+    L = Layout(args.edit_dir.resolve())
+    transcripts_dir = L.transcripts
     if not transcripts_dir.is_dir():
         sys.exit(f"no transcripts directory at {transcripts_dir}")
 
@@ -191,7 +192,7 @@ def main(argv: list[str] | None = None) -> None:
     entries = [pack_one_file(p, args.silence_threshold) for p in json_files]
     markdown = render_markdown(entries, args.silence_threshold)
 
-    out_path = args.output or (edit_dir / "takes_packed.md")
+    out_path = args.output or L.takes_packed
     out_path.write_text(markdown, encoding="utf-8")
 
     total_phrases = sum(len(e[2]) for e in entries)

@@ -1,7 +1,7 @@
 """Batch-transcribe every video in a directory, locally (Qwen3-ASR-1.7B fp16, MLX).
 
 Walks <videos_dir> for common video extensions, transcribes each on this Mac
-(nothing is uploaded), writes transcripts to <videos_dir>/edit/transcripts/<name>.json.
+(nothing is uploaded), writes transcripts to <videos_dir>/edit/work/transcripts/<name>.json.
 One model instance on the GPU is shared; workers only overlap audio extraction.
 
 Cached per-file: any source that already has a transcript is skipped.
@@ -71,7 +71,8 @@ def main(argv: list[str] | None = None) -> None:
     if not videos_dir.is_dir():
         sys.exit(f"not a directory: {videos_dir}")
 
-    edit_dir = (args.edit_dir or (videos_dir / "edit")).resolve()
+    from .layout import Layout
+    edit_dir = Layout((args.edit_dir or (videos_dir / "edit")).resolve()).analysis_root   # base for transcripts/
     (edit_dir / "transcripts").mkdir(parents=True, exist_ok=True)
 
     videos = find_videos(videos_dir)

@@ -2,7 +2,7 @@
 
 Usage:
     localcut cover <video> --at 6.7 --title "FIRST SNOW" --subtitle "3 DAYS 2 NIGHTS" [--center-x 0.5]
-                   [--grade base] [--edit-dir DIR] [-o cover.jpg] [--size 1080x1440]
+                   [--grade base] [--edit-dir DIR] [-o FILE]   (default: exports/<project>-cover.jpg) [--size 1080x1440]
 """
 
 from __future__ import annotations
@@ -85,8 +85,12 @@ def main(argv: list[str] | None = None) -> None:
     grade = cfg.get("grades", {}).get(args.grade, args.grade if "=" in args.grade else "")
     grade = grade.replace(",noise=alls=4:allf=t", "")
     w, h = (int(x) for x in args.size.split("x"))
+    from .layout import Layout
+    L = Layout(edit)
+    out = args.output or L.exports / f"{L.project_name}-cover.jpg"
+    out.parent.mkdir(parents=True, exist_ok=True)
     make(args.video.resolve(), args.at, args.title, args.subtitle, args.tag,
-         args.output or edit / "cover.jpg", (w, h), args.center_x, grade)
+         out, (w, h), args.center_x, grade)
 
 
 if __name__ == "__main__":
