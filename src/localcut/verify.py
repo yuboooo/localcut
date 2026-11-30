@@ -105,9 +105,11 @@ def grid(items: list[tuple[str, Path]], out: Path, cols: int = 3) -> None:
     img.save(out, quality=85)
 
 
-def run(render: Path, edit: Path, draft: bool) -> Path:
+def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> Path:
     cfg = C.load(edit)
-    edl = json.loads((edit / "edl.json").read_text())
+    snap = render.with_suffix(".edl.json")
+    edl_path = edl_path or (snap if snap.exists() else edit / "edl.json")
+    edl = json.loads(edl_path.read_text())
     vdir = edit / "verify" / render.stem
     vdir.mkdir(parents=True, exist_ok=True)
     lines: list[str] = [f"# Verify — {render.name}", ""]
@@ -292,10 +294,11 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("render", type=Path)
     ap.add_argument("--edit-dir", type=Path, default=Path("."))
     ap.add_argument("--draft", action="store_true", help="the render is a --draft render (uses clips_draft/)")
+    ap.add_argument("--edl", type=Path, default=None, help="EDL (default: the render's own snapshot, else edl.json)")
     args = ap.parse_args(argv)
     edit = args.edit_dir.resolve()
     C.activate_tools(C.load(edit))
-    run(args.render.resolve(), edit, args.draft)
+    run(args.render.resolve(), edit, args.draft, args.edl)
 
 
 if __name__ == "__main__":

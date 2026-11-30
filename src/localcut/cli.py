@@ -148,6 +148,19 @@ def ingest(argv: list[str]) -> None:
 # ---------------------------------------------------------------- render / subs / export
 
 
+def _pop_edl(argv: list[str], edit: Path) -> tuple[Path, str, list[str]]:
+    """--edl edl_long.json → (path, version suffix "_long", remaining argv)."""
+    if "--edl" in argv:
+        i = argv.index("--edl")
+        p = Path(argv[i + 1])
+        argv = argv[:i] + argv[i + 2:]
+        p = p if p.is_absolute() else edit / p
+    else:
+        p = edit / "edl.json"
+    suffix = p.stem[3:] if p.stem.startswith("edl") else f"_{p.stem}"
+    return p, suffix, argv
+
+
 def render(argv: list[str]) -> None:
     edit = _edit_dir_from(argv)
     cfg = C.load(edit)
@@ -160,8 +173,9 @@ def render(argv: list[str]) -> None:
     if "--edit-dir" in argv:
         i = argv.index("--edit-dir")
         argv = argv[:i] + argv[i + 2:]
+    edl, suffix, argv = _pop_edl(argv, edit)
     draft = "--draft" in argv
-    out = ["-o", str(edit / ("draft.mp4" if draft else "final.mp4"))] if "-o" not in argv else []
+    out = ["-o", str(edit / (f"draft{suffix}.mp4" if draft else f"final{suffix}.mp4"))] if "-o" not in argv else []
     extra = []
     if not draft:
         if "--res" not in argv:
@@ -175,8 +189,9 @@ def render(argv: list[str]) -> None:
         if draft and str(fps) in ("60000/1001", "60", "59.94"):
             fps = "30000/1001"
         extra += ["--fps", str(fps)]
-    edl = edit / "edl.json"
-    if not (edit / "master.ass").exists() or (edit / "master.ass").stat().st_mtime < edl.stat().st_mtime:
+    import json as _json
+    ass = edit / _json.loads(edl.read_text()).get("subtitles", "master.ass")
+    if not ass.exists() or ass.stat().st_mtime < edl.stat().st_mtime:
         _module("subtitles").main([str(edl)])
     rmod.main([str(edl), *out, *extra, *argv])
 
@@ -184,7 +199,8 @@ def render(argv: list[str]) -> None:
 def subs(argv: list[str]) -> None:
     edit = _edit_dir_from(argv)
     argv = [a for a in argv if a != "--edit-dir" and Path(a).resolve() != edit]
-    _module("subtitles").main([str(edit / "edl.json"), *argv])
+    edl, _, argv = _pop_edl(argv, edit)
+    _module("subtitles").main([str(edl), *argv])
 
 
 def export(argv: list[str]) -> None:
@@ -194,9 +210,10 @@ def export(argv: list[str]) -> None:
     edit = _edit_dir_from(argv)
     cfg = C.load(edit)
     argv = [a for a in argv if a != "--edit-dir" and Path(a).resolve() != edit]
+    edl, suffix, argv = _pop_edl(argv, edit)
     extra = []
     if "-o" not in argv:
-        extra += ["-o", str(edit / "final.fcpxml")]
+        extra += ["-o", str(edit / f"final{suffix}.fcpxml")]
     if "--fps" not in argv:
         extra += ["--fps", str(cfg["output"]["fps"])]
     if "--width" not in argv:
@@ -204,7 +221,7 @@ def export(argv: list[str]) -> None:
         long_ = short * 16 // 9
         w, h = (long_, short) if cfg["output"]["orientation"] == "landscape" else (short, long_)
         extra += ["--width", str(w), "--height", str(h)]
-    _module("export_fcpxml").main([str(edit / "edl.json"), *extra, *argv])
+    _module("export_fcpxml").main([str(edl), *extra, *argv])
 
 
 def config_cmd(argv: list[str]) -> None:
