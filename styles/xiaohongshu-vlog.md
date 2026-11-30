@@ -29,8 +29,8 @@ Confirm length, aspect ratio and music-copyright rules in the app's Creator Cent
 ## Picture
 - One look for the whole film [creator: smzdm]. Typical: Japanese-fresh / warm-healing / retro film.
   Start from brightness +5, contrast −5, saturation +3; avoid exaggerated grades [creator: kr-ai-tool.com/17488.html].
-- Snow: protect highlights, keep skin from going blue; a cool, low-contrast Japanese-film look suits snow
-  better than heavy teal-orange [inferred].
+- Bright scenes (snow, beach): protect highlights and keep skin from going blue; a cool, low-contrast
+  look holds up better than heavy teal-orange [inferred].
 - Aspect: 3:4 vertical (1080×1440) is preferred in the feed; 16:9 is accepted but letterboxed
   [creator: baijiahao]. For 16:9 projects keep subtitles and key action inside the centre 3:4 area [inferred].
 - Vertical clips in a 16:9 timeline: centred with a blurred, darkened copy as background [inferred].
