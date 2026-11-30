@@ -308,25 +308,30 @@ Unknown files are moved to `edit/_legacy/`, nothing is deleted.
 
 ## Review app
 
-`localcut review` opens a local web app (run it anywhere; inside a project's `edit/` dir it opens that project):
+`localcut review` opens a local web app — one screen, one thing to do at a time:
 
-- **Projects** — switch between projects at the top (every `localcut init` registers one in
-  `~/.config/localcut/projects.json`), or **＋ New project**: pick a footage folder, a style, and start ingest
-  (transcription + shot detection run in the background with a live log). The new project then waits for your
-  agent to plan it. "Forget" only removes a project from the list; files are never deleted.
-- **Next step** card — tells you what to do and gives a one-click-copy sentence for your agent
-  (e.g. *"Apply my review comments in …"* once you have left comments, *"Render the final …"* once the draft is approved).
+```
+ [ Short | Long ]   ★ Final 3   Draft 2   Draft 1          ← versions of the film
+ ┌──────────────────────────────────────────────┐
+ │                  video player                │
+ └──────────────────────────────────────────────┘
+ [shot][shot][shot][shot][shot] …        🗑      ← the story: drag to reorder, drag to the bin to remove
+ ┌──────────────────────────────────────────────┐
+ │ Draft 2 · 2:43 · ✓ checked                    │  ← the next step, as one button
+ │ [👍 Looks good — make the final] [✎ Add note] │
+ └──────────────────────────────────────────────┘
+```
 
-- **Review** — the render next to the cut sheet: click a row to seek, the playing row is highlighted, a
-  segment timeline (dialogue / b-roll / sped-up) and comment markers under the player. Press **C** to comment
-  at the current moment; the comment records the segment and the matching source time. **Approve / Request
-  changes** for the plan, draft and final gates. Keys: Space, ←/→, J/K (segment), C.
-- **Self-check** — the `verify` report and its cut / caption contact sheets.
-- **Footage** — every source's contact sheet, filterable.
-- **Settings** — every setting with the layer that set it, your `preferences.md` and the project notes.
+- **Watch** the newest version; click a shot in the strip to jump to it.
+- **Rearrange** by dragging shots, or drag one to the bin → *Save & make a new draft*. The app rewrites
+  `cuts/<cut>.yaml` (previous version kept in `work/tmp/cut-history/`), renders and checks the draft itself.
+- **Notes** for anything creative ("this joke needs the reaction"): pause, press **C**, type. The app then gives
+  you one sentence to paste to your agent, which reads the notes (`localcut feedback`) and makes the next draft.
+- **Make the final** / **Approve & export** run `localcut render --final` + `verify` and `localcut deliver` in the
+  background; the result lands in `exports/`, with *Show in Finder*.
+- **Footage** and **Settings** open as panels; ＋ **New project** picks a folder and scans it.
 
-Feedback is stored in `edit/review/feedback.json` and `edit/review/review.json`; the agent reads it with
-`localcut feedback`. Renders that are already in `exports/` are marked ★ in the render picker.
+Feedback is stored in `edit/review/feedback.json` and approvals in `edit/review/review.json`.
 
 Security model: listens on loopback only (`127.0.0.1` / `::1`; other addresses are refused — use
 `ssh -L 8765:127.0.0.1:8765 <mac>` to view from another machine); Host-header allowlist (DNS-rebinding

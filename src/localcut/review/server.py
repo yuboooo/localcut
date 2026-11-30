@@ -94,6 +94,77 @@ def _delivered(edit: Path) -> set[str]:
     return out
 
 
+class Job:
+    """A fixed sequence of `localcut` commands run in the background for one project (one job at a time).
+
+    Commands are argv lists built by the server from validated values — never from a shell string."""
+
+    def __init__(self, kind: str, steps: list[tuple[str, list[str]]], cwd: Path, log: Path, on_done=None):
+        self.kind, self.steps, self.cwd, self.log = kind, steps, cwd, log
+        self.step, self.rc, self.started, self.proc = 0, None, time.time(), None
+        self.on_done = on_done
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("", encoding="utf-8")
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        import subprocess as sp
+        exe = Path(__import__("sys").executable).with_name("localcut")
+        cmd0 = str(exe) if exe.exists() else "localcut"
+        rc = 0
+        with open(self.log, "a", encoding="utf-8") as fh:
+            for i, (_label, args) in enumerate(self.steps):
+                self.step = i
+                fh.write(f"$ localcut {' '.join(args)}\n")
+                fh.flush()
+                self.proc = sp.Popen([cmd0, *args], stdout=fh, stderr=sp.STDOUT, cwd=str(self.cwd),
+                                     env={**os.environ, "PYTHONUNBUFFERED": "1"})
+                rc = self.proc.wait()
+                if rc != 0:
+                    break
+        self.rc = rc
+        if rc == 0 and self.on_done:
+            try:
+                self.on_done()
+            except Exception:                       # noqa: BLE001 — bookkeeping must not crash the thread
+                pass
+
+    @property
+    def running(self) -> bool:
+        return self.thread.is_alive()
+
+    def status(self) -> dict:
+        tail = self.log.read_text(encoding="utf-8", errors="replace").splitlines()[-12:] if self.log.exists() else []
+        return {"kind": self.kind, "running": self.running, "rc": self.rc, "step": self.step + 1,
+                "steps": [label for label, _ in self.steps], "elapsed": round(time.time() - self.started),
+                "tail": tail}
+
+
+def _thumb_index(edit: Path) -> dict[str, list[tuple[float, str]]]:
+    """source stem → [(source time, image id)] for every representative frame from shot detection."""
+    L = Layout(edit)
+    out: dict[str, list[tuple[float, str]]] = {}
+    if not L.scenes.is_dir():
+        return out
+    for j in L.scenes.glob("*.json"):
+        d = _read_json(j, {})
+        items = []
+        for sh in d.get("shots", []):
+            frames = [Path(f).name for f in sh.get("frames", [])]       # stored paths may be stale: use names
+            times = sh.get("frame_times") or [sh["start"] + (sh["end"] - sh["start"]) * (k + 1) / (len(frames) + 1)
+                                              for k in range(len(frames))]
+            for t, name in zip(times, frames):
+                if (L.scenes / j.stem / name).is_file():
+                    items.append((float(t), f"work/scenes/{j.stem}/{name}"))
+        out[j.stem] = sorted(items)
+    return out
+
+
+def _nearest(items: list[tuple[float, str]], t: float) -> str | None:
+    return min(items, key=lambda x: abs(x[0] - t))[1] if items else None
+
+
 _probe_cache: dict = {}
 
 
@@ -183,7 +254,9 @@ def create_app(edit: Path | None = None) -> Starlette:
                 outdated = None                      # unknown: rendered before snapshots existed
             big = (info.get("height") or 0) > 1080 or (p.stat().st_size > 1.5e9)
             meta = parse_render(p)
-            out.append({"name": n, "size": p.stat().st_size, "mtime": p.stat().st_mtime, "snapshot": snap.exists(),
+            from ..manage import verify_counts
+            vc = verify_counts(L(), meta)
+            out.append({"check": {"fail": vc[0], "warn": vc[1]} if vc else None, "name": n, "size": p.stat().st_size, "mtime": p.stat().st_mtime, "snapshot": snap.exists(),
                         "outdated": outdated, "big": big, "cut": meta.cut, "version": meta.version,
                         "mode": meta.mode, "nomusic": meta.nomusic, "delivered": n in delivered, **info})
         out.sort(key=lambda r: -r["mtime"])
@@ -222,6 +295,11 @@ def create_app(edit: Path | None = None) -> Starlette:
         e = edl_for(render)
         if e is None:
             raise HTTPException(404, "no plan yet — run `localcut plan`")
+        meta = parse_render(Path(render)) if render else None
+        cut = meta.cut if meta else (e.get("cut") or DEFAULT_CUT)
+        current = _read_json(L().edl(cut), {}) if L().edl(cut).exists() else {}
+        editable = cut in L().cut_names() and current.get("ranges") == e["ranges"]
+        thumbs = _thumb_index(E())
         segs = []
         for i, r in enumerate(e["ranges"]):
             d = (r["end"] - r["start"]) / r.get("speed", 1.0) + r.get("hold_end", 0.0)
@@ -229,10 +307,12 @@ def create_app(edit: Path | None = None) -> Starlette:
                          "source": r["source"], "in": r["start"], "out": r["end"],
                          "speed": r.get("speed", 1.0), "hold": r.get("hold_end", 0.0),
                          "fit": r.get("fit"), "mute": bool(r.get("mute")),
+                         "thumb": _nearest(thumbs.get(r["source"], []), (r["start"] + r["end"]) / 2),
                          "subs": [{"t0": s[0], "t1": s[1], "zh": s[2], "en": s[3]} for s in r.get("subs", [])]})
         caps = [{"start": c["start"], "end": c["end"], "style": c["style"],
                  "text": c["text"].split("\\N")[0].split("{")[0]} for c in e.get("captions", [])]
         return JSONResponse({"segments": segs, "captions": caps, "total": e.get("total_duration_s"),
+                             "cut": cut, "editable": editable,
                              "music": (e.get("music") or {}).get("file"),
                              "source": "snapshot" if render and _snapshot(_renders(E())[render]).exists() else "current"})
 
@@ -355,6 +435,98 @@ def create_app(edit: Path | None = None) -> Starlette:
             raise HTTPException(404)
         import subprocess as sp
         sp.Popen(["open", "-a", "QuickTime Player", str(p)])
+        return JSONResponse({"ok": True})
+
+    async def cut_reorder(request: Request):
+        """Reorder / drop segments of a cut list (from the story strip). Keeps a backup of the previous list."""
+        _same_origin(request)
+        body = await request.json()
+        cut = str(body.get("cut", ""))
+        if cut not in L().cut_names():
+            raise HTTPException(400, "unknown cut")
+        order = body.get("order")
+        import yaml
+        path = L().cut_file(cut)
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        segs = data.get("segments") or []
+        if (not isinstance(order, list) or not order or len(order) > len(segs) or len(set(order)) != len(order)
+                or not all(isinstance(i, int) and 0 <= i < len(segs) for i in order)):
+            raise HTTPException(400, "order must list distinct segment numbers of this cut")
+        if body.get("expect") != len(segs):
+            raise HTTPException(409, "the cut list changed meanwhile — reload the page")
+        with _lock:
+            hist = L().tmp / "cut-history"
+            hist.mkdir(parents=True, exist_ok=True)
+            (hist / f"{cut}-{time.strftime('%Y%m%d-%H%M%S')}.yaml").write_text(path.read_text(encoding="utf-8"),
+                                                                                 encoding="utf-8")
+            data["segments"] = [segs[i] for i in order]
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f"# Cut list '{cut}' — edited in the review app {time.strftime('%Y-%m-%d %H:%M')}\n")
+                yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False, width=120)
+            os.replace(tmp, path)
+        return JSONResponse({"ok": True, "segments": len(order)})
+
+    def current_job():
+        j = S["jobs"].get(str(E()))
+        return j if isinstance(j, Job) else None
+
+    def set_gate(gate: str, render: str):
+        with _lock:
+            rv = _read_json(L().gates, {})
+            rv[gate] = {"status": "approved", "note": "", "render": render, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            _atomic_write(L().gates, rv)
+
+    async def job_start(request: Request):
+        _same_origin(request)
+        body = await request.json()
+        action = body.get("action")
+        j = current_job()
+        if j and j.running:
+            raise HTTPException(409, f"already busy: {j.kind}")
+        cut = str(body.get("cut", ""))
+        render = str(body.get("render", ""))
+        e = str(E())
+        if action in ("draft", "final"):
+            if cut not in L().cut_names():
+                raise HTTPException(400, "unknown cut")
+            steps = [("Rendering", ["render", f"--{action}", "--cut", cut, "--edit-dir", e]),
+                     ("Checking", ["verify", "--cut", cut, "--edit-dir", e])]
+            if action == "final" and render:
+                if render not in _renders(E()):
+                    raise HTTPException(400, "unknown render")
+                set_gate("draft", render)
+        elif action == "check":
+            if render not in _renders(E()):
+                raise HTTPException(400, "unknown render")
+            steps = [("Checking", ["verify", str(_renders(E())[render]), "--edit-dir", e])]
+        elif action == "export":
+            if render not in _renders(E()):
+                raise HTTPException(400, "unknown render")
+            steps = [("Exporting", ["deliver", "--render", render, "--edit-dir", e])]
+        else:
+            raise HTTPException(400, "action: draft | final | check | export")
+        done = (lambda: set_gate("final", render)) if action == "export" else None
+        S["jobs"][e] = Job(action, steps, E(), L().work / "job.log", on_done=done)
+        return JSONResponse(S["jobs"][e].status(), status_code=202)
+
+    async def job_status(request: Request):
+        j = current_job()
+        return JSONResponse(j.status() if j else {"running": False, "kind": None, "rc": None, "tail": []})
+
+    async def reveal(request: Request):
+        """Show a render or an exported file in Finder."""
+        _same_origin(request)
+        body = await request.json()
+        name = str(body.get("name", ""))
+        files = dict(_renders(E()))
+        if L().exports.is_dir():
+            files.update({p.name: p for p in L().exports.iterdir() if p.is_file() and not p.name.startswith(".")})
+        p = files.get(name) if name else L().exports
+        if p is None or not p.exists():
+            raise HTTPException(404)
+        import subprocess as sp
+        sp.Popen(["open", "-R", str(p)] if p.is_file() else ["open", str(p)])
         return JSONResponse({"ok": True})
 
     async def index(request: Request):
@@ -536,6 +708,10 @@ def create_app(edit: Path | None = None) -> Starlette:
         Route("/api/feedback/{fid}", feedback_update, methods=["PATCH"]),
         Route("/api/review", review_get, methods=["GET"]),
         Route("/api/review", review_set, methods=["POST"]),
+        Route("/api/cut/reorder", cut_reorder, methods=["POST"]),
+        Route("/api/job", job_status, methods=["GET"]),
+        Route("/api/job", job_start, methods=["POST"]),
+        Route("/api/reveal", reveal, methods=["POST"]),
         Route("/media/render/{name}", media_render),
         Route("/api/open-render", open_render, methods=["POST"]),
         Route("/media/image/{rel:path}", media_image),

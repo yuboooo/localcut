@@ -176,3 +176,70 @@ class Review(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoryEditing(unittest.TestCase):
+    """Story strip: reorder / remove segments of a cut list; background jobs; Finder reveal."""
+
+    O = {"Origin": "http://127.0.0.1:8765"}
+
+    def setUp(self):
+        import yaml
+        self.tmp = tempfile.TemporaryDirectory()
+        self._reg = P.REGISTRY
+        P.REGISTRY = Path(self.tmp.name) / "projects.json"
+        self.edit = Path(self.tmp.name) / "proj" / "edit"
+        self.edit.mkdir(parents=True)
+        (self.edit / "project.toml").write_text("[project]\n")
+        self.L = Layout(self.edit)
+        self.L.cuts.mkdir()
+        self.segs = [{"src": "a", "in": 0, "out": 2, "label": "one"}, {"src": "b", "in": 5, "out": 9, "label": "two"},
+                     {"src": "a", "in": 3, "out": 4, "label": "three"}]
+        self.L.cut_file("main").write_text(yaml.safe_dump({"grade": "base", "segments": self.segs}))
+        self.L.edl("main").parent.mkdir(parents=True)
+        self.L.edl("main").write_text(json.dumps({**EDL, "cut": "main"}))
+        (self.L.scenes / "a").mkdir(parents=True)
+        (self.L.scenes / "a" / "shot_001_a.jpg").write_bytes(b"\xff\xd8\xff")
+        (self.L.scenes / "a.json").write_text(json.dumps({"shots": [
+            {"index": 1, "start": 0, "end": 4, "frames": ["/stale/path/shot_001_a.jpg"], "frame_times": [1.0]}]}))
+        self.c = TestClient(create_app(self.edit), base_url="http://127.0.0.1:8765")
+
+    def tearDown(self):
+        P.REGISTRY = self._reg
+        self.tmp.cleanup()
+
+    def test_edl_has_thumbs_and_is_editable(self):
+        e = self.c.get("/api/edl").json()
+        self.assertTrue(e["editable"])
+        self.assertEqual(e["segments"][0]["thumb"], "work/scenes/a/shot_001_a.jpg")   # stale stored path resolved by name
+        self.assertEqual(self.c.get("/media/image/" + e["segments"][0]["thumb"]).status_code, 200)
+        self.assertIsNone(e["segments"][1]["thumb"])
+
+    def test_reorder_and_remove(self):
+        import yaml
+        r = self.c.post("/api/cut/reorder", json={"cut": "main", "order": [2, 0], "expect": 3}, headers=self.O)
+        self.assertEqual(r.status_code, 200, r.text)
+        segs = yaml.safe_load(self.L.cut_file("main").read_text())["segments"]
+        self.assertEqual([s["label"] for s in segs], ["three", "one"])
+        self.assertEqual(len(list((self.L.tmp / "cut-history").glob("main-*.yaml"))), 1)   # backup kept
+
+    def test_reorder_validation(self):
+        bad = [{"cut": "nope", "order": [0], "expect": 3}, {"cut": "main", "order": [0, 0], "expect": 3},
+               {"cut": "main", "order": [5], "expect": 3}, {"cut": "main", "order": [], "expect": 3},
+               {"cut": "../x", "order": [0], "expect": 3}, {"cut": "main", "order": ["0"], "expect": 3}]
+        for body in bad:
+            self.assertEqual(self.c.post("/api/cut/reorder", json=body, headers=self.O).status_code, 400, body)
+        self.assertEqual(self.c.post("/api/cut/reorder", json={"cut": "main", "order": [0], "expect": 9},
+                                     headers=self.O).status_code, 409)
+        self.assertEqual(self.c.post("/api/cut/reorder", json={"cut": "main", "order": [0], "expect": 3},
+                                     headers={"Origin": "https://evil.example"}).status_code, 403)
+
+    def test_jobs_and_reveal_validate_input(self):
+        for body in ({"action": "rm -rf"}, {"action": "draft", "cut": "../x"}, {"action": "export", "render": "x.mp4"},
+                     {"action": "check", "render": "../../secret"}):
+            self.assertEqual(self.c.post("/api/job", json=body, headers=self.O).status_code, 400, body)
+        self.assertEqual(self.c.post("/api/job", json={"action": "draft", "cut": "main"},
+                                     headers={"Origin": "https://evil.example"}).status_code, 403)
+        self.assertFalse(self.c.get("/api/job").json()["running"])
+        self.assertEqual(self.c.post("/api/reveal", json={"name": "../project.toml"}, headers=self.O).status_code, 404)
+        self.assertEqual(self.c.post("/api/reveal", json={"name": "x"}, headers={"Origin": "https://evil.example"}).status_code, 403)
