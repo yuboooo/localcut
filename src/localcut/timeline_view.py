@@ -27,6 +27,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .layout import Layout
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -344,7 +346,7 @@ def main(argv: list[str] | None = None) -> None:
         type=Path,
         default=None,
         help="Path to transcript.json for word labels + silence shading. "
-             "If omitted, will auto-resolve to <video_parent>/edit/transcripts/<video_stem>.json",
+             "If omitted, will auto-resolve to <video_parent>/edit/work/transcripts/<video_stem>.json",
     )
     ap.add_argument(
         "--edl",
@@ -370,13 +372,13 @@ def main(argv: list[str] | None = None) -> None:
     # Auto-resolve transcript if not given
     transcript = args.transcript
     if transcript is None:
-        auto = video.parent / "edit" / "transcripts" / f"{video.stem}.json"
+        auto = Layout(video.parent / "edit").transcripts / f"{video.stem}.json"
         if auto.exists():
             transcript = auto
 
     out_path = args.output
     if out_path is None:
-        out_dir = video.parent / "edit" / "verify"
+        out_dir = Layout(video.parent / "edit").work / "timeline"
         out_dir.mkdir(parents=True, exist_ok=True)
         out_path = out_dir / f"{video.stem}_{args.start:.2f}-{args.end:.2f}.png"
 

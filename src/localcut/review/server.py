@@ -3,9 +3,9 @@
     localcut review [--edit-dir DIR] [--port 8765] [--no-open]
 
 What it does
-  - plays renders in edit/ next to the cut sheet (click a row → seek; the playing row is highlighted)
-  - time-coded comments, stored in edit/feedback.json (the agent reads them: `localcut feedback`)
-  - approval gates (plan / draft / final), stored in edit/review.json
+  - plays renders in edit/renders/<cut>/ next to the cut sheet (click a row → seek; the playing row is highlighted)
+  - time-coded comments, stored in edit/review/feedback.json (the agent reads them: `localcut feedback`)
+  - approval gates (plan / draft / final), stored in edit/review/review.json
   - verify reports, footage contact sheets, and the merged settings with their source layer
 
 Security model (single-user local tool)
@@ -44,10 +44,10 @@ from starlette.staticfiles import StaticFiles
 
 from .. import config as C
 from .. import project as P
+from ..layout import DEFAULT_CUT, Layout, parse_render
 
 STATIC = Path(__file__).parent / "static"
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
-IMAGE_DIRS = ("verify", "scenes")
 IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
 GATES = ("plan", "draft", "final")
 MAX_COMMENT = 2000
@@ -76,12 +76,21 @@ def _read_json(path: Path, default):
 
 
 def _renders(edit: Path) -> dict[str, Path]:
-    """Name → path for every .mp4/.mov directly in edit/ (excluding intermediates)."""
-    out = {}
-    for p in sorted(edit.glob("*")):
-        if p.is_file() and p.suffix.lower() in (".mp4", ".mov") and not p.name.startswith(("base", ".")) \
-                and ".prenorm" not in p.name and ".premusic" not in p.name and ".music" not in p.name:
-            out[p.name] = p
+    """Name → path for every render in renders/<cut>/ (names are unique: <cut>-v<NNN>-<mode>.mp4)."""
+    return {r.name: r.path for r in Layout(edit).all_renders()}
+
+
+def _delivered(edit: Path) -> set[str]:
+    """Render stems that have a copy in exports/ (exports/<project>-<cut>-v003.mp4 ← <cut>-v003-final.mp4)."""
+    L = Layout(edit)
+    if not L.exports.is_dir():
+        return set()
+    names = {p.stem for p in L.exports.iterdir() if p.suffix.lower() in (".mp4", ".mov")}
+    out = set()
+    for r in L.all_renders():
+        stem = f"{L.project_name}-{r.cut}-v{r.version:03d}" + ("-nomusic" if r.nomusic else "")
+        if r.mode == "final" and stem in names:
+            out.add(r.name)
     return out
 
 
@@ -107,17 +116,17 @@ def _render_info(p: Path) -> dict:
 
 
 def _snapshot(p: Path) -> Path:
-    return p.with_suffix(".edl.json")
+    return Layout(p.parent.parent.parent).snapshot(p)
 
 
 def _images(edit: Path) -> dict[str, Path]:
-    """Relative id → path for images under edit/verify and edit/scenes (top level of each subfolder)."""
+    """Relative id → path for shot images (work/scenes) and verify images (renders/<cut>/.meta/<render>/verify)."""
+    L = Layout(edit)
     out = {}
-    for d in IMAGE_DIRS:
-        base = edit / d
+    for base, pattern in ((L.scenes, "**/*"), (L.renders, "*/.meta/*/verify/*")):
         if not base.is_dir():
             continue
-        for p in base.rglob("*"):
+        for p in base.glob(pattern):
             if p.is_file() and p.suffix.lower() in IMAGE_EXTS and p.resolve().is_relative_to(edit.resolve()):
                 out[p.relative_to(edit).as_posix()] = p
     return out
@@ -150,18 +159,21 @@ def create_app(edit: Path | None = None) -> Starlette:
             raise HTTPException(409, "no project selected")
         return S["edit"]
 
+    def L() -> Layout:
+        return Layout(E())
+
     def version_edl(name: str) -> Path:
-        """draft_long.mp4 / final_long.mp4 → edl_long.json; draft.mp4 / final.mp4 → edl.json."""
-        stem = Path(name).stem
-        for pre in ("draft", "final"):
-            if stem.startswith(pre):
-                cand = E() / f"edl{stem[len(pre):].replace('_nomusic', '')}.json"
-                if cand.exists():
-                    return cand
-        return E() / "edl.json"
+        """long-v004-draft.mp4 → work/plans/long/edl.json (the current plan of that render's cut)."""
+        r = parse_render(Path(name))
+        return L().edl(r.cut if r else DEFAULT_CUT)
+
+    def current_edl_path() -> Path:
+        cuts = [c for c in L().cut_names() if L().edl(c).exists()]
+        return L().edl(cuts[0] if cuts else DEFAULT_CUT)
 
     def render_list() -> list[dict]:
         out = []
+        delivered = _delivered(E())
         for n, p in _renders(E()).items():
             snap = _snapshot(p)
             info = _render_info(p)
@@ -170,8 +182,10 @@ def create_app(edit: Path | None = None) -> Starlette:
             else:
                 outdated = None                      # unknown: rendered before snapshots existed
             big = (info.get("height") or 0) > 1080 or (p.stat().st_size > 1.5e9)
+            meta = parse_render(p)
             out.append({"name": n, "size": p.stat().st_size, "mtime": p.stat().st_mtime, "snapshot": snap.exists(),
-                        "outdated": outdated, "big": big, **info})
+                        "outdated": outdated, "big": big, "cut": meta.cut, "version": meta.version,
+                        "mode": meta.mode, "nomusic": meta.nomusic, "delivered": n in delivered, **info})
         out.sort(key=lambda r: -r["mtime"])
         return out
 
@@ -179,13 +193,19 @@ def create_app(edit: Path | None = None) -> Starlette:
         p = _renders(E()).get(render) if render else None
         if p is not None and _snapshot(p).exists():
             return _read_json(_snapshot(p), None)
-        return _read_json(E() / "edl.json", None)
+        if p is not None:
+            return _read_json(version_edl(render), None)
+        return _read_json(current_edl_path(), None)
 
     async def project(request: Request):
         cfg = C.load(E() if (E() / "project.toml").exists() else None)
-        edl = _read_json(E() / "edl.json", None)
+        edl = _read_json(current_edl_path(), None)
+        exports = sorted(p.name for p in L().exports.iterdir() if p.is_file() and not p.name.startswith(".")) \
+            if L().exports.is_dir() else []
         return JSONResponse({
             "name": E().parent.name,
+            "cuts": L().cut_names(),
+            "exports": exports,
             "edit_dir": str(E()),
             "styles": cfg.get("_styles_loaded", []),
             "output": cfg.get("output", {}),
@@ -201,7 +221,7 @@ def create_app(edit: Path | None = None) -> Starlette:
             raise HTTPException(404)
         e = edl_for(render)
         if e is None:
-            raise HTTPException(404, "no edl.json — run `localcut plan`")
+            raise HTTPException(404, "no plan yet — run `localcut plan`")
         segs = []
         for i, r in enumerate(e["ranges"]):
             d = (r["end"] - r["start"]) / r.get("speed", 1.0) + r.get("hold_end", 0.0)
@@ -221,11 +241,11 @@ def create_app(edit: Path | None = None) -> Starlette:
         renders = _renders(E())
         if name not in renders:
             raise HTTPException(404)
-        vdir = E() / "verify" / Path(name).stem
+        vdir = L().verify_dir(renders[name])
         rep = vdir / "report.md"
         if not rep.exists():
             return JSONResponse({"report": None, "images": []})
-        imgs = [f"verify/{Path(name).stem}/{n}" for n in ("cuts.jpg", "captions.jpg") if (vdir / n).exists()]
+        imgs = [L().rel(vdir / n) for n in ("cuts.jpg", "captions.jpg") if (vdir / n).exists()]
         lines = rep.read_text(encoding="utf-8").splitlines()
         items = []
         for ln in lines:
@@ -235,19 +255,19 @@ def create_app(edit: Path | None = None) -> Starlette:
         return JSONResponse({"report": items, "images": imgs, "mtime": rep.stat().st_mtime})
 
     async def scenes(request: Request):
-        sheets = sorted(k for k in _images(E()) if k.startswith("scenes/") and k.endswith("_sheet.jpg"))
+        sheets = sorted(k for k in _images(E()) if k.startswith("work/scenes/") and k.endswith("_sheet.jpg"))
         return JSONResponse({"sheets": sheets})
 
     async def settings(request: Request):
         cfg = C.load(E() if (E() / "project.toml").exists() else None, explain=True)
         rows = [{"key": k, "value": v, "layer": l} for k, v, l in C.explain(cfg)]
         prefs = C.USER_PREFERENCES.read_text(encoding="utf-8") if C.USER_PREFERENCES.exists() else ""
-        notes = (E() / "project.md").read_text(encoding="utf-8") if (E() / "project.md").exists() else ""
+        notes = L().project_md.read_text(encoding="utf-8") if L().project_md.exists() else ""
         return JSONResponse({"rows": rows, "preferences": prefs, "project_notes": notes,
                              "paths": {"user_area": str(C.USER_DIR), "project": str(E())}})
 
     async def feedback_list(request: Request):
-        return JSONResponse(_read_json(E() / "feedback.json", []))
+        return JSONResponse(_read_json(L().feedback, []))
 
     async def feedback_add(request: Request):
         _same_origin(request)
@@ -273,9 +293,9 @@ def create_app(edit: Path | None = None) -> Starlette:
         item = {"id": uuid.uuid4().hex[:10], "t": t, "render": render, "segment": seg, "text": text,
                 "status": "open", "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
         with _lock:
-            items = _read_json(E() / "feedback.json", [])
+            items = _read_json(L().feedback, [])
             items.append(item)
-            _atomic_write(E() / "feedback.json", items)
+            _atomic_write(L().feedback, items)
         return JSONResponse(item, status_code=201)
 
     async def feedback_update(request: Request):
@@ -286,16 +306,16 @@ def create_app(edit: Path | None = None) -> Starlette:
         if status not in ("open", "done", "wontfix"):
             raise HTTPException(400, "status must be open | done | wontfix")
         with _lock:
-            items = _read_json(E() / "feedback.json", [])
+            items = _read_json(L().feedback, [])
             for it in items:
                 if it["id"] == fid:
                     it["status"] = status
-                    _atomic_write(E() / "feedback.json", items)
+                    _atomic_write(L().feedback, items)
                     return JSONResponse(it)
         raise HTTPException(404)
 
     async def review_get(request: Request):
-        return JSONResponse(_read_json(E() / "review.json", {}))
+        return JSONResponse(_read_json(L().gates, {}))
 
     async def review_set(request: Request):
         _same_origin(request)
@@ -308,10 +328,10 @@ def create_app(edit: Path | None = None) -> Starlette:
         if render and render not in _renders(E()):
             raise HTTPException(400, "unknown render")
         with _lock:
-            rv = _read_json(E() / "review.json", {})
+            rv = _read_json(L().gates, {})
             rv[gate] = {"status": status, "note": note, "render": render,
                         "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
-            _atomic_write(E() / "review.json", rv)
+            _atomic_write(L().gates, rv)
         return JSONResponse(rv)
 
     async def media_render(request: Request):
@@ -471,7 +491,8 @@ def create_app(edit: Path | None = None) -> Starlette:
         job = S["jobs"].get(str(e))
         if job and job["proc"].poll() is None:
             raise HTTPException(409, "ingest is already running for this project")
-        log = e / ".ingest.log"
+        log = Layout(e).ingest_log
+        log.parent.mkdir(parents=True, exist_ok=True)
         exe = Path(__import__("sys").executable).with_name("localcut")
         cmd = [str(exe) if exe.exists() else "localcut", "ingest", "--edit-dir", str(e)]
         fh = open(log, "w", encoding="utf-8")
@@ -483,7 +504,7 @@ def create_app(edit: Path | None = None) -> Starlette:
     async def ingest_status(request: Request):
         e = E()
         job = S["jobs"].get(str(e))
-        log = e / ".ingest.log"
+        log = Layout(e).ingest_log
         tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-12:] if log.exists() else []
         if not job:
             return JSONResponse({"running": False, "rc": None, "tail": tail})

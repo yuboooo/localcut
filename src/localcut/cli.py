@@ -1,19 +1,24 @@
 """localcut — local-first, conversation-driven video editing toolkit.
 
     localcut doctor                      check ffmpeg / models / fonts / GPU
-    localcut init <videos_dir>           create <videos_dir>/edit with project.toml + cut.yaml
+    localcut init <videos_dir>           create <videos_dir>/edit (project.toml, cuts/main.yaml, README.md)
     localcut ingest [--edit-dir DIR]     transcribe + shots + pack (cached)
     localcut transcribe <video>          one file (local Qwen3-ASR, zh/en/mixed)
     localcut scenes <video|dir>          shot detection + frames + contact sheets
-    localcut pack                        transcripts → takes_packed.md
+    localcut pack                        transcripts → work/takes_packed.md
     localcut beats <music>               tempo / beats / bars / sections
-    localcut plan                        cut.yaml → edl.json
-    localcut subs                        edl.json → master.ass
-    localcut render --draft|--final      edl.json → video (settings from project.toml)
-    localcut verify <render>             self-check report + images
-    localcut sheet                       edl.json → cut_sheet.md
-    localcut export fcpxml               edl.json → DaVinci Resolve / FCP timeline
-    localcut cover <video> --at T ...    3:4 cover image
+    localcut plan [--cut C]              cuts/<C>.yaml → work/plans/<C>/edl.json   (C defaults to "main")
+    localcut subs [--cut C]              plan → subtitles (.ass)
+    localcut render --draft|--final [--cut C]
+                                         → renders/<C>/<C>-v<NNN>-<draft|final>.mp4 (numbered, never overwritten)
+    localcut verify [<render>]           self-check report + images (default: the newest render)
+    localcut sheet [--cut C]             plan → cut sheet (markdown)
+    localcut export fcpxml [--cut C]     plan → DaVinci Resolve / FCP timeline
+    localcut status                      cuts, renders (current / outdated / exported), comments, disk use
+    localcut deliver [--cut C]           approved final → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
+    localcut clean [--renders] [--yes]   free disk (regenerable clips, proxies, temp; superseded drafts)
+    localcut migrate [--yes]             move a 0.1 project (flat edit/) into the current layout
+    localcut cover <video> --at T ...    3:4 cover image → exports/<project>-cover.jpg
     localcut timeline <video> <t0> <t1>  filmstrip + waveform for a range
     localcut config show [--explain]     merged settings (and which layer set each one)
     localcut config paths                where defaults / user area / styles / project live
@@ -40,6 +45,7 @@ import sys
 from pathlib import Path
 
 from . import config as C
+from .layout import DEFAULT_CUT, Layout, check_cut_name, find_edit_dir
 
 PASSTHROUGH = {
     "transcribe": "transcribe", "scenes": "scenes", "pack": "pack", "beats": "beats",
@@ -52,11 +58,9 @@ def _edit_dir_from(argv: list[str]) -> Path:
     if "--edit-dir" in argv:
         return Path(argv[argv.index("--edit-dir") + 1]).resolve()
     cwd = Path.cwd()
-    if (cwd / "project.toml").exists():
-        return cwd
     if (cwd / "edit" / "project.toml").exists():
         return cwd / "edit"
-    return cwd
+    return find_edit_dir(cwd)            # also works from inside renders/, work/, …
 
 
 def _module(name: str):
@@ -148,34 +152,53 @@ def ingest(argv: list[str]) -> None:
 # ---------------------------------------------------------------- render / subs / export
 
 
-def _pop_edl(argv: list[str], edit: Path) -> tuple[Path, str, list[str]]:
-    """--edl edl_long.json → (path, version suffix "_long", remaining argv)."""
-    if "--edl" in argv:
-        i = argv.index("--edl")
-        p = Path(argv[i + 1])
-        argv = argv[:i] + argv[i + 2:]
-        p = p if p.is_absolute() else edit / p
-    else:
-        p = edit / "edl.json"
-    suffix = p.stem[3:] if p.stem.startswith("edl") else f"_{p.stem}"
-    return p, suffix, argv
+def _pop(argv: list[str], flag: str, default=None) -> tuple[str | None, list[str]]:
+    if flag in argv:
+        i = argv.index(flag)
+        return argv[i + 1], argv[:i] + argv[i + 2:]
+    return default, argv
+
+
+def _strip_edit_dir(argv: list[str]) -> list[str]:
+    _, argv = _pop(argv, "--edit-dir")
+    return argv
+
+
+def _plan_for(edit: Path, argv: list[str]) -> tuple[Path, str, list[str]]:
+    """--cut NAME (default main) or --edl PATH → (edl path, cut name, remaining argv). Re-plans a stale cut."""
+    L = Layout(edit)
+    edl_arg, argv = _pop(argv, "--edl")
+    cut, argv = _pop(argv, "--cut", DEFAULT_CUT)
+    check_cut_name(cut)
+    if edl_arg:
+        p = Path(edl_arg)
+        return (p if p.is_absolute() else edit / p), cut, argv
+    edl, cut_file = L.edl(cut), L.cut_file(cut)
+    if cut_file.exists() and (not edl.exists() or cut_file.stat().st_mtime > edl.stat().st_mtime):
+        print(f"cut list {L.rel(cut_file)} changed — re-planning")
+        _module("planner").main(["--edit-dir", str(edit), "--cut", cut])
+    if not edl.exists():
+        sys.exit(f"no plan for cut {cut!r} — write {L.rel(cut_file)} and run: localcut plan --cut {cut}")
+    return edl, cut, argv
 
 
 def render(argv: list[str]) -> None:
     edit = _edit_dir_from(argv)
+    L = Layout(edit)
     cfg = C.load(edit)
     rmod = _module("render")
     rmod.LOUDNORM_I = cfg["loudness"]["integrated_lufs"]
     rmod.LOUDNORM_TP = cfg["loudness"]["true_peak_db"]
     rmod.LOUDNORM_LRA = cfg["loudness"]["lra"]
     o = cfg["output"]
-    argv = [a for a in argv if a != "--final"]
-    if "--edit-dir" in argv:
-        i = argv.index("--edit-dir")
-        argv = argv[:i] + argv[i + 2:]
-    edl, suffix, argv = _pop_edl(argv, edit)
+    argv = _strip_edit_dir([a for a in argv if a != "--final"])
+    edl, cut, argv = _plan_for(edit, argv)
     draft = "--draft" in argv
-    out = ["-o", str(edit / (f"draft{suffix}.mp4" if draft else f"final{suffix}.mp4"))] if "-o" not in argv else []
+    out = []
+    if "-o" not in argv:
+        target = L.new_render_path(cut, "draft" if draft else "final", nomusic="--no-music" in argv)
+        out = ["-o", str(target)]
+        print(f"render → {L.rel(target)}")
     extra = []
     if not draft:
         if "--res" not in argv:
@@ -190,7 +213,7 @@ def render(argv: list[str]) -> None:
             fps = "30000/1001"
         extra += ["--fps", str(fps)]
     import json as _json
-    ass = edit / _json.loads(edl.read_text()).get("subtitles", "master.ass")
+    ass = edit / _json.loads(edl.read_text()).get("subtitles", L.rel(L.subs(cut)))
     if not ass.exists() or ass.stat().st_mtime < edl.stat().st_mtime:
         _module("subtitles").main([str(edl)])
     rmod.main([str(edl), *out, *extra, *argv])
@@ -198,22 +221,14 @@ def render(argv: list[str]) -> None:
 
 def subs(argv: list[str]) -> None:
     edit = _edit_dir_from(argv)
-    argv = [a for a in argv if a != "--edit-dir" and Path(a).resolve() != edit]
-    edl, _, argv = _pop_edl(argv, edit)
+    edl, _, argv = _plan_for(edit, _strip_edit_dir(argv))
     _module("subtitles").main([str(edl), *argv])
 
 
-def export(argv: list[str]) -> None:
-    if not argv or argv[0] != "fcpxml":
-        sys.exit("usage: localcut export fcpxml [--edit-dir DIR] [-o out.fcpxml] [--name NAME]")
-    argv = argv[1:]
-    edit = _edit_dir_from(argv)
+def _fcpxml(edit: Path, edl: Path, out: Path, argv: list[str] | None = None) -> None:
     cfg = C.load(edit)
-    argv = [a for a in argv if a != "--edit-dir" and Path(a).resolve() != edit]
-    edl, suffix, argv = _pop_edl(argv, edit)
-    extra = []
-    if "-o" not in argv:
-        extra += ["-o", str(edit / f"final{suffix}.fcpxml")]
+    argv = list(argv or [])
+    extra = ["-o", str(out)]
     if "--fps" not in argv:
         extra += ["--fps", str(cfg["output"]["fps"])]
     if "--width" not in argv:
@@ -222,6 +237,35 @@ def export(argv: list[str]) -> None:
         w, h = (long_, short) if cfg["output"]["orientation"] == "landscape" else (short, long_)
         extra += ["--width", str(w), "--height", str(h)]
     _module("export_fcpxml").main([str(edl), *extra, *argv])
+
+
+def export(argv: list[str]) -> None:
+    if not argv or argv[0] != "fcpxml":
+        sys.exit("usage: localcut export fcpxml [--cut NAME | --render FILE] [-o out.fcpxml] [--name NAME]")
+    argv = argv[1:]
+    edit = _edit_dir_from(argv)
+    L = Layout(edit)
+    argv = _strip_edit_dir(argv)
+    render_name, argv = _pop(argv, "--render")
+    out_arg, argv = _pop(argv, "-o")
+    if render_name:
+        r = next((x for x in L.all_renders() if x.name == render_name), None)
+        if r is None or not L.snapshot(r.path).exists():
+            sys.exit(f"unknown render or no EDL snapshot: {render_name}")
+        edl, stem = L.snapshot(r.path), r.path.stem
+        out = Path(out_arg) if out_arg else L.meta_dir(r.path) / f"{stem}.fcpxml"
+    else:
+        edl, cut, argv = _plan_for(edit, argv)
+        out = Path(out_arg) if out_arg else L.plan_dir(cut) / f"{L.project_name}-{cut}.fcpxml"
+    _fcpxml(edit, edl, out, argv)
+
+
+def manage(cmd: str):
+    def run(argv: list[str]) -> None:
+        edit = _edit_dir_from(argv)
+        _module("manage").main(cmd, argv, edit,
+                               fcpxml_args=lambda snap, out: _fcpxml(Layout(edit).edit, snap, out))
+    return run
 
 
 def config_cmd(argv: list[str]) -> None:
@@ -280,7 +324,10 @@ def style_cmd(argv: list[str]) -> None:
     _module("styles").main(argv)
 
 
-COMMANDS = {"config": config_cmd, "style": style_cmd, "doctor": doctor, "init": init, "ingest": ingest, "render": render, "subs": subs, "export": export}
+COMMANDS = {"config": config_cmd, "style": style_cmd, "doctor": doctor, "init": init, "ingest": ingest,
+            "render": render, "subs": subs, "export": export,
+            "status": manage("status"), "deliver": manage("deliver"), "clean": manage("clean"),
+            "migrate": manage("migrate")}
 
 
 def main() -> None:
@@ -289,7 +336,7 @@ def main() -> None:
         return
     cmd, argv = sys.argv[1], sys.argv[2:]
     if cmd in COMMANDS:
-        if cmd not in ("doctor", "init", "config", "style"):
+        if cmd not in ("doctor", "init", "config", "style", "status", "clean", "migrate"):
             C.activate_tools(C.load(_edit_dir_from(argv)))
         COMMANDS[cmd](argv)
         return

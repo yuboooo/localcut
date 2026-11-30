@@ -1,6 +1,6 @@
 """Beat / bar / section analysis of a music track, for cutting picture to the music.
 
-Outputs <edit>/music/<stem>_beats.json:
+Outputs <edit>/work/beats/<stem>_beats.json:
   {
     "tempo_bpm": 100.2,
     "beats":     [0.52, 1.12, ...],     # every beat (s)
@@ -123,15 +123,14 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Beat/bar/section analysis for cutting to music")
     ap.add_argument("music", type=Path)
     ap.add_argument("--edit-dir", type=Path, default=None,
-                    help="Edit dir (default: music file's parent if it is edit/music, else <parent>/edit)")
+                    help="Edit dir (default: the project containing the music file, else the current project)")
     args = ap.parse_args(argv)
+    from .layout import Layout, find_edit_dir
     m = args.music.resolve()
-    if args.edit_dir:
-        out_dir = args.edit_dir.resolve() / "music"
-    elif m.parent.name == "music" and m.parent.parent.name == "edit":
-        out_dir = m.parent
-    else:
-        out_dir = m.parent / "edit" / "music"
+    edit = args.edit_dir.resolve() if args.edit_dir else find_edit_dir(m.parent)
+    if not (edit / "project.toml").exists():
+        edit = find_edit_dir(Path.cwd())
+    out_dir = Layout(edit).beats
     out_dir.mkdir(parents=True, exist_ok=True)
     res = analyze(m)
     j = out_dir / f"{m.stem}_beats.json"

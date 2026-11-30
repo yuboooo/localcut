@@ -18,23 +18,47 @@ Run commands from the project's edit dir or pass `--edit-dir`.
 
 | Command | What it does |
 |---|---|
-| `localcut init <videos_dir> --style <name>` | create `<videos_dir>/edit/` with `project.toml`, `cut.yaml`, `project.md` |
-| `localcut ingest` | transcribe every source (Qwen3-ASR-1.7B fp16 + forced aligner, on-device, zh/en/mixed) + shot detection + `takes_packed.md` (all cached) |
-| `localcut scenes <video\|dir>` | shots, 3 frames per shot (one every 8 s in long takes), contact sheets `edit/scenes/*_sheet.jpg` |
-| `localcut beats <music>` | tempo, beats, bar starts, energy sections |
-| `localcut plan` | `cut.yaml` → frame-exact, beat-synced `edl.json`; flags repeated shots / order problems |
-| `localcut render --draft` / `--final` | per-segment extract → concat → subtitles → music bed (transcript-driven ducking) → loudness. Output format from `project.toml` |
-| `localcut verify <render>` | self-check report + `cuts.jpg` + `captions.jpg` |
-| `localcut sheet` | cut sheet (markdown table) for the user's notes |
-| `localcut export fcpxml` | Resolve/FCP timeline referencing the originals (speed, freeze, volume included) |
-| `localcut cover <video> --at T --title …` | 3:4 cover |
+| `localcut init <videos_dir> --style <name>` | create `<videos_dir>/edit/` (`project.toml`, `project.md`, `cuts/main.yaml`, `README.md`) |
+| `localcut status` | **start every session with this**: cuts, renders (current / outdated / verified / exported), comments, disk |
+| `localcut ingest` | transcribe every source (Qwen3-ASR-1.7B fp16 + forced aligner, on-device, zh/en/mixed) + shot detection + `work/takes_packed.md` (all cached) |
+| `localcut scenes <video\|dir>` | shots, 3 frames per shot (one every 8 s in long takes), contact sheets `work/scenes/*_sheet.jpg` |
+| `localcut beats <music>` | tempo, beats, bar starts, energy sections (→ `work/beats/`) |
+| `localcut plan [--cut C]` | `cuts/<C>.yaml` → frame-exact, beat-synced plan; flags repeated shots / order problems. `C` defaults to `main` |
+| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4`, numbered automatically, never overwritten (re-plans a changed cut list first). Output format from `project.toml` |
+| `localcut verify [<render>]` | self-check report + `cuts.jpg` + `captions.jpg` (default: the newest render) |
+| `localcut deliver [--cut C]` | approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml`. The only way files get into `exports/` |
+| `localcut export fcpxml [--cut C]` | working Resolve/FCP timeline of the current plan (speed, freeze, volume included) |
+| `localcut cover <video> --at T --title …` | 3:4 cover → `exports/<project>-cover.jpg` |
+| `localcut sheet [--cut C]` | cut sheet of the current plan (every render also has one in `.meta/`) |
 | `localcut timeline <video> <t0> <t1>` | filmstrip + waveform for a range (decision-point drill-down) |
 | `localcut grade <in> -o <out>` / `--list-presets` | try a grade on a clip |
-| `localcut pack` | rebuild `takes_packed.md` from transcripts |
+| `localcut pack` | rebuild `work/takes_packed.md` from transcripts |
+| `localcut clean [--renders] [--yes]` | free disk: regenerable clips / proxies / temp; `--renders` also superseded drafts (dry run without `--yes`) |
+| `localcut migrate [--yes]` | move an old flat project (`cut.yaml`, `draft_v2.mp4` … in `edit/`) into this layout |
 | `localcut style list` / `style new <name> [--from <videos>]` | list styles / learn a user style from reference videos |
 | `localcut config show --explain` / `config paths` | merged settings and where each comes from |
 | `localcut review` | local review app for the user (loopback only): project switcher / new project + ingest, player + cut sheet + time-coded comments + approvals |
 | `localcut feedback [--done ID …]` | read the user's comments / approval gates; mark comments done after addressing them |
+
+## Project layout (fixed — do not invent your own)
+
+```
+<footage>/edit/
+├── README.md  project.toml  project.md      settings and notes for this film
+├── cuts/<cut>.yaml                          cut lists you write: main.yaml, short.yaml, long.yaml …
+├── music/                                   tracks + LICENSE.md
+├── exports/                                 deliverables only (localcut deliver / cover)
+├── renders/<cut>/<cut>-v003-draft.mp4       every render, numbered; .meta/<render>/ = EDL snapshot, verify, cut sheet
+├── review/                                  the user's comments and approvals
+└── work/                                    derived: transcripts/, scenes/, takes_packed.md, plans/, clips/, tmp/
+```
+
+- One film, several versions → one cut list each (`cuts/short.yaml`), never copies of the project.
+- Never name, rename or move render / export files yourself, and never write files at the top level of
+  `edit/`. Scratch files (helper scripts, notes for yourself, test frames) go in `work/tmp/`.
+- Every generated file and folder name is English / ASCII (`cut-sheet-v2.md`, not a translated name), even when
+  the film and the conversation are in another language. Content inside files may be in any language.
+- If `localcut status` reports old-layout files, offer `localcut migrate` (dry run first, then `--yes`).
 
 Configuration is centralised. Layers, later wins: built-in defaults → style(s) named in the project
 (`<name>.toml` + rationale `<name>.md`, from the user's styles dir or the built-in `styles/` next to this
@@ -47,7 +71,8 @@ prints where everything lives. Never hard-code paths, models, encoders or fonts 
 - User area `~/.config/localcut/`: `preferences.md` (the user's cross-project taste), `styles/` (the user's
   own styles, e.g. learned from creators they like via `localcut style new <name> --from <videos>`),
   `references/` (analyses), `config.toml` (standing settings).
-- Project `edit/`: `project.toml` (this film's settings), `project.md` (this film's notes and decisions).
+- Project `edit/`: `project.toml` (this film's settings), `project.md` (this film's notes and decisions), and the
+  layout below.
 
 ## Starting a project
 - `localcut init <footage_dir> [--style <name>]`. `--style` is optional: run `localcut style list` and pick the
@@ -59,8 +84,9 @@ prints where everything lives. Never hard-code paths, models, encoders or fonts 
   for 4K60 (≈ 8 min for 24 min of footage). For more than a few minutes of footage, run `localcut ingest` in the
   background and tell the user how long to expect.
 
-## cut.yaml (what you write)
-One entry per segment in output order; times are SOURCE seconds. `localcut plan` turns it into `edl.json`.
+## Cut lists — `cuts/<cut>.yaml` (what you write)
+One entry per segment in output order; times are SOURCE seconds. `localcut plan --cut <cut>` turns it into
+`work/plans/<cut>/edl.json`.
 ```yaml
 grade: base                     # default grade preset from the style
 segments:
@@ -75,8 +101,8 @@ segments:
   # optional: max_out, anchor (start on a bar), bars (exactly N bars), speed, gain_db, mute, hold (freeze s),
   #           fit: blur|black|crop (orientation mismatch; prefer a matching-orientation shot when one exists), grade (preset or raw filter), quiet_music (duck music to quiet_db)
 ```
-Caption styles: Sub, SubEN, Title, Day, Genre, Quote, Credits, End. Full reference: `<repo>/README.md` → "cut.yaml".
-Dialogue `subs` come from the transcript words (`edit/transcripts/<stem>.json`); fix mis-heard words by hand.
+Caption styles: Sub, SubEN, Title, Day, Genre, Quote, Credits, End. Full reference: `<repo>/README.md` → "Cut lists".
+Dialogue `subs` come from the transcript words (`edit/work/transcripts/<stem>.json`); fix mis-heard words by hand.
 
 ## Network
 Install-time downloads are Homebrew, PyPI and the Hugging Face models. During editing, **ask the user before any
@@ -86,7 +112,7 @@ engines (`npx` HyperFrames / Remotion), fonts. Never upload footage or transcrip
 ## Mandatory workflow
 
 1. **Never modify, move, rename or delete source footage.** Everything is written under `<videos_dir>/edit/`.
-2. On start: read `~/.config/localcut/preferences.md` and `edit/project.md` (obey both; the project wins on
+2. On start: run `localcut status`; read `~/.config/localcut/preferences.md` and `edit/project.md` (obey both; the project wins on
    conflict), the style files named in `project.toml`, and the matching SOP in `sops/`. Summarise the last
    session in one sentence.
 3. **Propose the plan in plain language and wait for approval** before cutting.
@@ -96,7 +122,8 @@ engines (`npx` HyperFrames / Remotion), fonts. Never upload footage or transcrip
    start of every later turn, run `localcut feedback`: address each open comment (they carry the
    segment and the source time), then `localcut feedback --done <ids>`; respect gate states (don't start the
    final before `draft` is approved).
-5. After approval: `--final`, verify again, `export fcpxml`, cover.
+5. After approval: `--final`, verify again, then — once the user approves the final in the review app (or says so) —
+   `localcut deliver` and the cover. Tell the user the files in `exports/`; that folder is what they publish.
 6. Record every preference the user states, immediately, in the right layer: this film → `edit/project.md`;
    the user's general taste → `~/.config/localcut/preferences.md`; a user style → that style's files.
    Never write personal preferences into built-in styles. Ask if the scope is unclear.
@@ -128,7 +155,7 @@ These are the things where deviation produces silent failures or broken output. 
 9. **Cache transcripts per source.** Never re-transcribe unless the source file itself changed.
 10. **Parallel sub-agents for multiple animations.** Never sequential. Spawn N at once via the `Agent` tool; total wall time ≈ slowest one.
 11. **Strategy confirmation before execution.** Never touch the cut until the user has approved the plain-English plan.
-12. **All session outputs in `<videos_dir>/edit/`.** Never write inside the localcut repository.
+12. **All session outputs in `<videos_dir>/edit/`, in the layout above.** Never write inside the localcut repository.
 
 Everything else in this document is a worked example. Deviate whenever the material calls for it.
 
@@ -144,7 +171,7 @@ Everything else in this document is a worked example. Deviate whenever the mater
 
 ## The packed transcript (primary reading view)
 
-`localcut pack` reads all `transcripts/*.json` and produces one markdown file where each take is a list of phrase-level lines, each prefixed with its `[start-end]` time range. Phrases break on any silence ≥ 0.5s OR speaker change. This is the artifact the editor sub-agent reads to pick cuts — it gives word-boundary precision from text alone at 1/10 the tokens of raw JSON.
+`localcut pack` reads all `work/transcripts/*.json` and produces one markdown file where each take is a list of phrase-level lines, each prefixed with its `[start-end]` time range. Phrases break on any silence ≥ 0.5s OR speaker change. This is the artifact the editor sub-agent reads to pick cuts — it gives word-boundary precision from text alone at 1/10 the tokens of raw JSON.
 
 Example line:
 ```
@@ -162,7 +189,7 @@ You are editing a <type> video. Pick the best take of each beat and
 assemble them chronologically by beat, not by source clip order.
 
 INPUTS:
-  - takes_packed.md (time-annotated phrase-level transcripts of all takes)
+  - work/takes_packed.md (time-annotated phrase-level transcripts of all takes)
   - Product/narrative context: <2 sentences from the user>
   - Speaker(s): <name, role, delivery style note>
   - Expected structure: <pick an archetype or invent one>

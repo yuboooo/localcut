@@ -6,17 +6,16 @@ Implements the HEURISTICS render pipeline in the correct order:
   2. Lossless -c copy concat into base.mp4
   3. If overlays or subtitles: single filter graph that overlays animations
      (with PTS shift so frame 0 lands at the overlay window start)
-     and applies `subtitles` filter LAST → final.mp4
+     and applies `subtitles` filter LAST → the output file
 
 Optionally builds a master SRT from the per-source transcripts + EDL
 output-timeline offsets, applies the proven force_style (2-word
 UPPERCASE chunks, Helvetica 18 Bold, MarginV=35).
 
 Usage:
-    localcut render <edl.json> -o final.mp4
-    localcut render <edl.json> -o preview.mp4 --preview
-    localcut render <edl.json> -o final.mp4 --build-subtitles
-    localcut render <edl.json> -o final.mp4 --no-subtitles
+    localcut render --draft [--cut main]     → renders/<cut>/<cut>-v<NNN>-draft.mp4 (numbered automatically)
+    localcut render --final [--cut main]     → renders/<cut>/<cut>-v<NNN>-final.mp4
+    localcut render --final --no-subtitles / --no-music / -o <path>
 """
 
 from __future__ import annotations
@@ -28,6 +27,8 @@ import subprocess
 import sys
 from fractions import Fraction
 from pathlib import Path
+
+from .layout import DEFAULT_CUT, Layout, find_edit_dir
 
 try:
     from .grade import get_preset, auto_grade_for_clip
@@ -458,7 +459,7 @@ def extract_all_segments(
     draft: bool = False,
     fps: str | None = None,
 ) -> list[Path]:
-    """Extract every EDL range into edit_dir/clips_graded/seg_NN.mp4.
+    """Extract every EDL range into work/clips/<cut>-<mode>/seg_NN_<source>.mp4.
     Returns the ordered list of segment paths.
 
     If the EDL `grade` is "auto", analyze each segment range with
@@ -467,9 +468,8 @@ def extract_all_segments(
     """
     resolved = resolve_grade_filter(edl.get("grade"))
     is_auto = resolved == "__AUTO__"
-    clips_dir = edit_dir / (
-        "clips_draft" if draft else ("clips_preview" if preview else "clips_graded")
-    )
+    clips_dir = Layout(edit_dir).clips(edl.get("cut", DEFAULT_CUT),
+                                       "draft" if draft else ("preview" if preview else "final"))
     clips_dir.mkdir(parents=True, exist_ok=True)
 
     ranges = edl["ranges"]
@@ -535,7 +535,8 @@ def extract_all_segments(
 def concat_segments(segment_paths: list[Path], out_path: Path, edit_dir: Path) -> None:
     """Lossless concat via the concat demuxer. No re-encode."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    concat_list = edit_dir / "_concat.txt"
+    concat_list = Layout(edit_dir).tmp / f"concat_{out_path.stem}.txt"
+    concat_list.parent.mkdir(parents=True, exist_ok=True)
     concat_list.write_text("".join(f"file '{p.resolve()}'\n" for p in segment_paths))
 
     cmd = [
@@ -641,7 +642,7 @@ def build_master_srt(edl: dict, edit_dir: Path, out_path: Path) -> None:
     - UPPERCASE text
     - Output times computed as word.start - segment_start + segment_offset
     """
-    transcripts_dir = edit_dir / "transcripts"
+    transcripts_dir = Layout(edit_dir).transcripts
     sources = edl["sources"]
 
     entries: list[tuple[float, float, str]] = []
@@ -900,7 +901,7 @@ def build_final_composite(
 def speech_spans(edl: dict, edit_dir: Path) -> list[tuple[float, float]]:
     spans: list[tuple[float, float]] = []
     off = 0.0
-    tdir = edit_dir / "transcripts"
+    tdir = Layout(edit_dir).transcripts
     for r in edl["ranges"]:
         dur = range_out_duration(r)
         sp = float(r.get("speed", 1.0))
@@ -985,14 +986,15 @@ def mix_music(video_in: Path, edl: dict, edit_dir: Path, out_path: Path) -> None
     env = np.interp(np.arange(n) / sr, t, g).astype(np.float32)
     y *= env[:, None]
 
-    bed = edit_dir / "_music_bed.wav"
+    Layout(edit_dir).tmp.mkdir(parents=True, exist_ok=True)
+    bed = Layout(edit_dir).tmp / "music_bed.wav"
     pcm = (np.clip(y, -1, 1) * 32767).astype("<i2")
     with wave.open(str(bed), "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(sr)
         w.writeframes(pcm.tobytes())
-    (edit_dir / "_music_duck_spans.json").write_text(json.dumps(spans, indent=0))
+    (Layout(edit_dir).tmp / "music_duck_spans.json").write_text(json.dumps(spans, indent=0))
 
     cmd = ["ffmpeg", "-y", "-i", str(video_in), "-i", str(bed),
            "-filter_complex", "[0:a]aresample=48000[d];[d][1:a]amix=inputs=2:duration=first:normalize=0[a]",
@@ -1064,8 +1066,11 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"edl not found: {edl_path}")
 
     edl = json.loads(edl_path.read_text())
-    edit_dir = edl_path.parent
+    edit_dir = find_edit_dir(edl_path.parent)
+    L = Layout(edit_dir)
+    L.tmp.mkdir(parents=True, exist_ok=True)
     out_path = args.output.resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
 
     # 1. Extract per-segment (auto-grade per range if EDL grade is "auto")
     segment_paths = extract_all_segments(
@@ -1073,20 +1078,14 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     # 2. Concat → base
-    if args.draft:
-        base_name = "base_draft.mp4"
-    elif args.preview:
-        base_name = "base_preview.mp4"
-    else:
-        base_name = "base.mp4"
-    base_path = edit_dir / base_name
+    base_path = L.tmp / f"base_{out_path.stem}.mp4"
     concat_segments(segment_paths, base_path, edit_dir)
 
     # 3. Subtitles: build if requested, resolve final path
     subs_path: Path | None = None
     if not args.no_subtitles:
         if args.build_subtitles:
-            subs_path = edit_dir / "master.srt"
+            subs_path = L.plan_dir(edl.get("cut", DEFAULT_CUT)) / "subs.srt"
             build_master_srt(edl, edit_dir, subs_path)
         elif edl.get("subtitles"):
             subs_path = resolve_subtitles_path(edl["subtitles"], edit_dir)
@@ -1094,9 +1093,9 @@ def main(argv: list[str] | None = None) -> None:
     # 4. Composite (overlays + subtitles LAST) → intermediate (pre-loudnorm) path
     overlays = edl.get("overlays") or []
     if edl.get("music") and not args.no_music:
-        pre_music = out_path.with_suffix(".premusic.mp4")
+        pre_music = L.tmp / f"{out_path.stem}.premusic.mp4"
         build_final_composite(base_path, overlays, subs_path, pre_music, edit_dir)
-        with_music = out_path.with_suffix(".music.mp4")
+        with_music = L.tmp / f"{out_path.stem}.music.mp4"
         mix_music(pre_music, edl, edit_dir, with_music)
         pre_music.unlink(missing_ok=True)
         if args.no_loudnorm:
@@ -1110,14 +1109,19 @@ def main(argv: list[str] | None = None) -> None:
         build_final_composite(base_path, overlays, subs_path, out_path, edit_dir)
     else:
         # Composite to a temp file, then run loudnorm → final output
-        tmp_composite = out_path.with_suffix(".prenorm.mp4")
+        tmp_composite = L.tmp / f"{out_path.stem}.prenorm.mp4"
         build_final_composite(base_path, overlays, subs_path, tmp_composite, edit_dir)
         print("loudness normalization → social-ready (-14 LUFS / -1 dBTP / LRA 11)")
         apply_loudnorm_two_pass(tmp_composite, out_path, preview=args.draft)
         tmp_composite.unlink(missing_ok=True)
 
     # snapshot of the cut this render was made from (the review app shows the matching cut sheet)
-    out_path.with_suffix(".edl.json").write_text(json.dumps(edl, ensure_ascii=False, indent=1))
+    snap = L.snapshot(out_path)
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    snap.write_text(json.dumps(edl, ensure_ascii=False, indent=1))
+    from .sheet import build as build_sheet
+    (snap.parent / "cut_sheet.md").write_text(build_sheet(edl, out_path.stem), encoding="utf-8")
+    base_path.unlink(missing_ok=True)
     size_mb = out_path.stat().st_size / (1024 * 1024)
     print(f"\ndone: {out_path} ({size_mb:.1f} MB)")
 

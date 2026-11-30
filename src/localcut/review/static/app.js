@@ -75,7 +75,7 @@ const fmtSize = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).to
 const resLabel = (r) => (r.height ? `${r.height >= 2160 ? "4K" : r.height + "p"}${r.codec === "hevc" ? " HEVC" : ""}` : "");
 
 function fillRenderSelect(sel, renders, preferred) {
-  const label = (r) => [r.name, resLabel(r), fmtSize(r.size), r.outdated ? "outdated" : ""].filter(Boolean).join("  ·  ");
+  const label = (r) => [r.delivered ? `★ ${r.name}` : r.name, resLabel(r), fmtSize(r.size), r.delivered ? "in exports/" : "", r.outdated ? "outdated" : ""].filter(Boolean).join("  ·  ");
   const current = renders.filter((r) => r.outdated === false);
   const older = renders.filter((r) => r.outdated !== false);
   const groups = [];
@@ -87,7 +87,8 @@ function fillRenderSelect(sel, renders, preferred) {
 
 function pickDefaultRender(renders) {
   const fresh = renders.filter((r) => r.outdated === false);
-  const pick = (list) => list.find((r) => r.name.startsWith("draft") && !r.big) || list.find((r) => !r.big) || list[0];
+  const pick = (list) => [...list].sort((a, b) => b.mtime - a.mtime).find((r) => r.mode === "draft" && !r.big)
+    || [...list].sort((a, b) => b.mtime - a.mtime).find((r) => !r.big) || list[0];
   return (pick(fresh) || pick(renders) || {}).name || "";
 }
 

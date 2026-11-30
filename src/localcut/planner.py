@@ -1,8 +1,8 @@
-"""cut.yaml → edl.json
+"""cuts/<cut>.yaml → work/plans/<cut>/edl.json
 
-`cut.yaml` is the human-editable cut list (one entry per segment). The planner
+A cut list (`cuts/main.yaml`, `cuts/short.yaml`, …) is the human-editable cut list (one entry per segment). The planner
 turns it into the frame-exact EDL that `render`, `subs`, `export` and `verify`
-read. It is deterministic: same cut.yaml + same media → same edl.json.
+read. It is deterministic: same cut list + same media → same EDL.
 
 Segment fields (times are SOURCE seconds):
 
@@ -38,6 +38,7 @@ from pathlib import Path
 import yaml
 
 from . import config as C
+from .layout import DEFAULT_CUT, Layout, check_cut_name
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".m4v", ".avi", ".mts", ".mxf"}
 
@@ -63,7 +64,7 @@ def resolve_source(files: list[Path], sid: str) -> Path:
 
 
 def load_words(edit_dir: Path, stem: str) -> list[dict]:
-    p = edit_dir / "transcripts" / f"{stem}.json"
+    p = Layout(edit_dir).transcripts / f"{stem}.json"
     if not p.exists():
         return []
     return [w for w in json.loads(p.read_text()).get("words", []) if w.get("type") == "word"]
@@ -78,7 +79,7 @@ def music_grid(cfg: dict, edit_dir: Path) -> tuple[float, list[float], list[floa
     if not m.get("file"):
         return 0.0, [], []
     mf = C.Path(m["file"])
-    bj = edit_dir / "music" / f"{mf.stem}_beats.json"
+    bj = Layout(edit_dir).beats_json(mf)
     if not bj.exists():
         raise SystemExit(f"no beat analysis at {bj} — run: localcut beats {edit_dir / m['file']}")
     b = json.loads(bj.read_text())
@@ -102,7 +103,8 @@ def nearest(grid: list[float], t: float, lo: float, hi: float) -> float | None:
 # ---------------------------------------------------------------- planning
 
 
-def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "master.ass") -> dict:
+def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans/main/subs.ass",
+         cut_name: str = DEFAULT_CUT) -> dict:
     vdir = C.videos_dir(cfg, edit_dir)
     files = index_sources(vdir)
     fps = Fraction(str(cfg["output"]["fps"]))
@@ -226,6 +228,7 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "master.ass
 
     edl = {
         "version": 1,
+        "cut": cut_name,
         "sources": {p.stem: str(p) for p in files if p.stem in {r["source"] for r in ranges}},
         "ranges": ranges,
         "grade": grades.get(default_grade, ""),
@@ -294,24 +297,28 @@ def check(edl: dict, cfg: dict) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="localcut plan", description="cut.yaml → edl.json (frame-exact, music-synced)")
+    ap = argparse.ArgumentParser(prog="localcut plan", description="cuts/<cut>.yaml → work/plans/<cut>/edl.json (frame-exact, music-synced)")
     ap.add_argument("--edit-dir", type=Path, default=Path("."), help="project edit dir (default: .)")
-    ap.add_argument("--cut", type=Path, default=None,
-                    help="cut file (default: <edit>/cut.yaml). cut_<name>.yaml → edl_<name>.json, master_<name>.ass")
-    ap.add_argument("-o", "--output", type=Path, default=None, help="default: <edit>/edl.json")
+    ap.add_argument("--cut", default=DEFAULT_CUT,
+                    help=f"cut name: cuts/<name>.yaml → work/plans/<name>/edl.json (default: {DEFAULT_CUT})")
+    ap.add_argument("-o", "--output", type=Path, default=None, help="default: work/plans/<cut>/edl.json")
     args = ap.parse_args(argv)
     edit = args.edit_dir.resolve()
+    L = Layout(edit)
     cfg = C.load(edit)
     C.activate_tools(cfg)
-    cut_path = args.cut or edit / "cut.yaml"
-    cut = yaml.safe_load(cut_path.read_text())
-    # versions: cut_long.yaml → edl_long.json + master_long.ass (cut.yaml → edl.json + master.ass)
-    suffix = cut_path.stem[3:] if cut_path.stem.startswith("cut") else f"_{cut_path.stem}"
-    out = args.output or edit / f"edl{suffix}.json"
-    edl = plan(cut, cfg, edit, subtitles_name=f"master{suffix}.ass")
+    name = check_cut_name(args.cut)
+    cut_path = L.cut_file(name)
+    if not cut_path.exists():
+        have = ", ".join(L.cut_names()) or "none"
+        raise SystemExit(f"no cut list at {L.rel(cut_path)} (cuts: {have})")
+    cut = yaml.safe_load(cut_path.read_text()) or {}
+    out = args.output or L.edl(name)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    edl = plan(cut, cfg, edit, subtitles_name=L.rel(L.subs(name)), cut_name=name)
     out.write_text(json.dumps(edl, indent=1, ensure_ascii=False))
     t = edl["total_duration_s"]
-    print(f"{len(edl['ranges'])} segments, {int(t // 60)}:{t % 60:04.1f} → {out}")
+    print(f"{name}: {len(edl['ranges'])} segments, {int(t // 60)}:{t % 60:04.1f} → {L.rel(out)}")
     probs = check(edl, cfg)
     for p in probs:
         print(f"  ! {p}")

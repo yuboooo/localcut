@@ -27,7 +27,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     edit = args.edit_dir.resolve()
-    fb, rv = edit / "feedback.json", edit / "review.json"
+    from .layout import Layout
+    fb, rv = Layout(edit).feedback, Layout(edit).gates
     items = _read_json(fb, [])
     if args.done:
         hit = 0

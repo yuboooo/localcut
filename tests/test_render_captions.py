@@ -59,8 +59,8 @@ class BuildMasterSrtTests(unittest.TestCase):
     def test_output_timeline_cues(self):
         with tempfile.TemporaryDirectory() as d:
             edit = Path(d)
-            (edit / "transcripts").mkdir()
-            (edit / "transcripts" / "C0103.json").write_text(json.dumps({"words": TAKE}))
+            (edit / "work" / "transcripts").mkdir(parents=True)
+            (edit / "work" / "transcripts" / "C0103.json").write_text(json.dumps({"words": TAKE}))
             edl = {"sources": {"C0103": "C0103.mp4"}, "ranges": [{"source": "C0103", "start": 2.55, "end": 6.8}]}
             out = edit / "master.srt"
             render.build_master_srt(edl, edit, out)

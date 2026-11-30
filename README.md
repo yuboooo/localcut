@@ -8,10 +8,12 @@ checks its own work, and delivers a master plus a DaVinci Resolve timeline. Noth
   mixed Chinese/English speech, word-level timestamps.
 - **Sees footage without dialogue** — shot detection, representative frames and contact sheets.
 - **Cuts to music** — beat / bar detection; section starts land on bar lines; scenery cuts on beats.
-- **Frame-exact planning** — a declarative `cut.yaml` becomes an EDL whose timeline matches the render to the frame.
+- **Frame-exact planning** — a declarative cut list (`cuts/main.yaml`) becomes an EDL whose timeline matches the render to the frame.
 - **Self-verification** — every render is checked (A/V sync, duration drift, pops at cuts, loudness, title
   readability) before a person watches it.
 - **Hand-off** — 4K HEVC 10-bit masters via VideoToolbox, FCPXML for Resolve/Final Cut, 3:4 covers, cut sheets.
+- **Tidy projects** — numbered renders that are never overwritten, a separate `exports/` folder for finished
+  deliverables, and `localcut status` to see which version is current, verified and delivered.
 - **Remembers taste** — preferences and styles live in a per-user area; projects record their own decisions.
 
 **Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
@@ -28,8 +30,8 @@ or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in
 3. [Quickstart](#quickstart) · [Start your own project](#start-your-own-project)
 4. [Commands](#commands)
 5. [Configuration](#configuration)
-6. [cut.yaml](#cutyaml)
-7. [Project layout](#project-layout)
+6. [Cut lists](#cut-lists)
+7. [Project layout](#project-layout) — where everything goes, how files are named
 8. [Using it with Claude Code](#using-it-with-claude-code)
 9. [Credits: what we used, what we changed, what we wrote](#credits-what-we-used-what-we-changed-what-we-wrote)
 10. [Limitations](#limitations)
@@ -41,21 +43,18 @@ or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in
 ## How it works
 
 ```
- footage (read-only)                                         edit/  (all outputs)
- ───────────────────                                         ─────────────────────
- *.MP4 / *.MOV ──► ingest ──► transcripts/*.json   (words, timestamps, pauses)
-                         ├──► scenes/*_sheet.jpg   (shots + frames)
-                         └──► takes_packed.md      (phrase view for reading)
- music/track.mp3 ──► beats ──► music/*_beats.json (beats, bars, sections)
+ footage (read-only)                                   edit/  (all outputs)
+ ───────────────────                                   ─────────────────────
+ *.MP4 / *.MOV ──► ingest ──► work/transcripts/   (words, timestamps, pauses)
+                         ├──► work/scenes/        (shots, frames, contact sheets)
+                         └──► work/takes_packed.md (phrase view for reading)
+ music/track.mp3 ──► beats ──► work/beats/        (beats, bars, sections)
 
- cut.yaml  ──► plan ──► edl.json ──► subs ──► master.ass
-   (what to use,          (frame-exact,          (bilingual subtitles,
-    in what order)         beat-synced)            titles, cards)
-                              │
-                              ├──► render --draft ──► draft.mp4 ──► verify ──► report + images
-                              ├──► render --final ──► final.mp4 (e.g. 4K HEVC 10-bit)
-                              ├──► export fcpxml  ──► final.fcpxml (Resolve)
-                              └──► sheet          ──► cut_sheet.md (human feedback)
+ cuts/main.yaml ──► plan ──► work/plans/main/    (frame-exact, beat-synced EDL + subtitles)
+   (what to use,               │
+    in what order)             ├──► render --draft ──► renders/main/main-v001-draft.mp4 ──► verify
+                               ├──► render --final ──► renders/main/main-v002-final.mp4 ──► verify
+                               └──► deliver        ──► exports/<project>-main-v002.mp4 + .fcpxml
 ```
 
 The agent layer (a Claude Code skill) drives these commands in a fixed workflow: **inventory → plan in plain
@@ -92,12 +91,13 @@ localcut doctor                      # checks ffmpeg features, MLX GPU, models, 
 ```bash
 examples/quickstart/make_sample.sh                 # 30 s bilingual clip → ~/localcut-quickstart
 localcut init ~/localcut-quickstart --style xiaohongshu-vlog
-cp examples/quickstart/cut.yaml ~/localcut-quickstart/edit/ && cd ~/localcut-quickstart/edit
+cp examples/quickstart/main.yaml ~/localcut-quickstart/edit/cuts/main.yaml && cd ~/localcut-quickstart/edit
 localcut ingest                                    # transcribe + shots (cached)
-localcut plan                                      # cut.yaml → edl.json
-localcut render --draft                            # 720p draft
-localcut verify draft.mp4 --draft                  # report + cuts.jpg + captions.jpg
-localcut sheet && localcut export fcpxml
+localcut render --draft                            # plans cuts/main.yaml, renders renders/main/main-v001-draft.mp4
+localcut verify                                    # report + cuts.jpg + captions.jpg for the newest render
+localcut render --final && localcut verify         # renders/main/main-v002-final.mp4
+localcut deliver                                   # → exports/localcut-quickstart-main-v002.mp4 + .fcpxml
+localcut status
 ```
 
 ## Start your own project
@@ -109,11 +109,13 @@ localcut sheet && localcut export fcpxml
    - creates `~/Movies/tokyo-trip/edit/` — every output goes there, **your footage is never modified**;
    - transcribes and detects shots (it tells you how long that will take);
    - explains its plan in plain language (clips, order, length) and **waits for your OK**;
-   - renders a 720p draft, checks it itself (`localcut verify`), then asks you to watch it.
+   - renders a 720p draft (`edit/renders/main/main-v001-draft.mp4`), checks it itself (`localcut verify`), then
+     asks you to watch it.
 4. Review: `cd ~/Movies/tokyo-trip/edit && localcut review` opens the review app. Press **C** to comment at
    any moment, click **Approve** or **Request changes**, then tell the agent "done reviewing" — it reads your
    comments (`localcut feedback`) and makes the next version.
-5. After you approve the draft: the final render (e.g. 4K), an FCPXML for DaVinci Resolve, and a cover.
+5. After you approve the draft: the final render (e.g. 4K). After you approve the final, `localcut deliver` puts the
+   finished video, its DaVinci Resolve timeline and the cover in `edit/exports/` — the only folder you need to open.
 
 Useful things to say: *"keep shooting order, never repeat a shot"* (remembered for future projects),
 *"learn the style of these videos: …"* (creates your own style), *"continue the last project"*.
@@ -124,15 +126,15 @@ Without an agent, the same flow by hand:
 localcut init ~/Movies/tokyo-trip --style xiaohongshu-vlog
 cd ~/Movies/tokyo-trip/edit
 localcut ingest                      # transcripts, shots, contact sheets
-# write cut.yaml (see below), optionally add music: localcut beats music/track.mp3 + [music] in project.toml
-localcut plan && localcut render --draft && localcut verify draft.mp4 --draft
+# write cuts/main.yaml (see below), optionally add music: localcut beats music/track.mp3 + [music] in project.toml
+localcut plan && localcut render --draft && localcut verify
 localcut review                      # watch, comment, approve
-localcut render --final && localcut export fcpxml
+localcut render --final && localcut verify && localcut deliver
 ```
 
 | Where | What |
 |---|---|
-| `<footage>/edit/` | everything for one project: drafts, finals, cut sheet, comments |
+| `<footage>/edit/` | everything for one project (see [Project layout](#project-layout)); finished videos in `edit/exports/` |
 | `~/.config/localcut/` | yours across projects: preferences, your own styles, standing settings |
 | `<repo>/` | the program — contains nothing personal |
 
@@ -141,20 +143,24 @@ localcut render --final && localcut export fcpxml
 | Command | Purpose |
 |---|---|
 | `localcut doctor` | Check ffmpeg (libass, zscale, VideoToolbox), MLX, models, Python deps, fonts |
-| `localcut init <videos_dir> [--style S]` | Create `<videos_dir>/edit/` with `project.toml`, `cut.yaml`, `project.md` |
-| `localcut ingest` | Transcribe all sources, detect shots, build `takes_packed.md` (all cached) |
+| `localcut init <videos_dir> [--style S]` | Create `<videos_dir>/edit/` with `project.toml`, `project.md`, `cuts/main.yaml`, `README.md` |
+| `localcut status` | Cuts, renders (current / outdated / verified / exported), deliverables, open comments, disk use |
+| `localcut ingest` | Transcribe all sources, detect shots, build `work/takes_packed.md` (all cached) |
 | `localcut transcribe <video> [--language zh]` | One file |
 | `localcut scenes <video\|dir>` | Shots + frames + contact sheets (proxy-accelerated) |
 | `localcut beats <music>` | Tempo, beats, downbeats, energy sections (+ PNG) |
-| `localcut plan` | `cut.yaml` → `edl.json`; flags repeated shots and out-of-order shots |
-| `localcut subs` | `edl.json` → `master.ass` (runs automatically before render) |
-| `localcut render --draft` / `--final` | Render with settings from `project.toml` (`--no-music`, `-o` …) |
-| `localcut verify <render> [--draft]` | Self-check report + images |
-| `localcut sheet` | Cut sheet for human review |
-| `localcut export fcpxml` | Resolve / Final Cut timeline (original media, speed, freeze, volume) |
-| `localcut cover <video> --at T --title …` | 3:4 cover image |
+| `localcut plan [--cut C]` | `cuts/<C>.yaml` → EDL; flags repeated shots and out-of-order shots. `C` defaults to `main` |
+| `localcut subs [--cut C]` | EDL → subtitles (runs automatically before render) |
+| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml` (`--no-music`, `-o` …) |
+| `localcut verify [<render>]` | Self-check report + images (default: the newest render) |
+| `localcut deliver [--cut C] [--render NAME]` | Approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` |
+| `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |
+| `localcut export fcpxml [--cut C \| --render NAME]` | Working Resolve / Final Cut timeline (original media, speed, freeze, volume) |
+| `localcut cover <video> --at T --title …` | 3:4 cover image → `exports/<project>-cover.jpg` |
 | `localcut timeline <video> <t0> <t1>` | Filmstrip + waveform of a range |
 | `localcut grade <in> -o <out>` | Apply a grade to a clip |
+| `localcut clean [--renders] [--yes]` | Free disk: regenerable clips, proxies, temp; `--renders` also superseded drafts. Dry run without `--yes` |
+| `localcut migrate [--yes]` | Move a 0.1 project (flat `edit/`) into the current layout. Never deletes. Dry run without `--yes` |
 | `localcut review [--port 8765]` | Local review app (loopback only) — see below |
 | `localcut feedback [--done ID…] [--json]` | Comments and approvals left in the review app (the agent's inbox) |
 | `localcut config show [--explain] [--json]` | Merged settings, and which layer set each one |
@@ -201,6 +207,7 @@ localcut style new my-favourite --from ref1.mp4 ref2.mp4
 
 ```toml
 [project]
+name = "tokyo-trip"                       # ASCII name used in exported file names
 style = "xiaohongshu-vlog+my-favourite"   # styles merge left to right
 videos_dir = ".."
 
@@ -224,9 +231,10 @@ duck_db = -26               # under speech (driven by the transcript, not a side
 filmed_by = ["…"]
 ```
 
-## cut.yaml
+## Cut lists
 
-One entry per segment, in output order. Times are **source** seconds.
+`cuts/<cut>.yaml` — one file per version of the film (`main.yaml`, `short.yaml`, `long.yaml` …; `--cut <name>`
+picks one, `main` is the default). One entry per segment, in output order. Times are **source** seconds.
 
 ```yaml
 grade: base                      # default grade preset (from the style)
@@ -269,15 +277,34 @@ How planning works:
 ## Project layout
 
 ```
-<videos_dir>/                 your footage — read-only, never modified
+<videos_dir>/                    your footage — read-only, never modified
 └── edit/
-    ├── project.toml  project.md  cut.yaml  edl.json  master.ass  cut_sheet.md
-    ├── transcripts/  scenes/  proxies/  takes_packed.md  scenes_packed.md
-    ├── music/        (track, *_beats.json, LICENSE.md)
-    ├── clips_draft/  clips_graded/       per-segment renders
-    ├── verify/<render>/                  report.md, cuts.jpg, captions.jpg
-    └── draft.mp4  final.mp4  final.fcpxml  cover.jpg
+    ├── README.md                what each folder is (written by `localcut init`)
+    ├── project.toml  project.md settings and notes for this film
+    ├── cuts/                    cut lists: main.yaml, short.yaml …
+    ├── music/                   tracks + LICENSE.md
+    ├── exports/                 ★ deliverables only: <project>-main-v004.mp4, .fcpxml, cover
+    ├── renders/
+    │   └── main/
+    │       ├── main-v001-draft.mp4  main-v002-draft.mp4  main-v004-final.mp4  …
+    │       └── .meta/<render>/   edl.json (the exact cut), verify/ (report, images), cut_sheet.md
+    ├── review/                  feedback.json, review.json (review app)
+    └── work/                    derived, regenerable — you never need to open it
+        ├── transcripts/  scenes/  takes_packed.md  scenes_packed.md  beats/
+        ├── plans/<cut>/          edl.json, subs.ass
+        └── clips/  proxies/  tmp/   ← removed by `localcut clean`
 ```
+
+Naming rules:
+- Renders are `<cut>-v<NNN>-<draft|final>[-nomusic].mp4`. The number goes up with every render of that cut and
+  files are never overwritten, so a higher number is always newer. `localcut status` marks each as
+  current / outdated (the cut changed since), verified, and exported.
+- `exports/` only ever contains what `localcut deliver` and `localcut cover` put there.
+- Every generated name is English / ASCII. The film itself (subtitles, titles, notes) can be in any language.
+  Set `[project] name` for the name used in `exports/`; the default is the footage folder's name.
+
+Projects made with 0.1 (everything flat in `edit/`): `localcut migrate` shows the moves, `--yes` applies them.
+Unknown files are moved to `edit/_legacy/`, nothing is deleted.
 
 ## Review app
 
@@ -298,7 +325,8 @@ How planning works:
 - **Footage** — every source's contact sheet, filterable.
 - **Settings** — every setting with the layer that set it, your `preferences.md` and the project notes.
 
-Feedback is stored in `edit/feedback.json` and `edit/review.json`; the agent reads it with `localcut feedback`.
+Feedback is stored in `edit/review/feedback.json` and `edit/review/review.json`; the agent reads it with
+`localcut feedback`. Renders that are already in `exports/` are marked ★ in the render picker.
 
 Security model: listens on loopback only (`127.0.0.1` / `::1`; other addresses are refused — use
 `ssh -L 8765:127.0.0.1:8765 <mac>` to view from another machine); Host-header allowlist (DNS-rebinding
@@ -354,7 +382,8 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 |---|---|
 | `cli.py` | Single `localcut` command: doctor, init, ingest, render/export wrappers that read config, config/style management |
 | `config.py` | Layered configuration with provenance; user area; ffmpeg discovery |
-| `planner.py` | `cut.yaml` → frame-exact, music-synced EDL; repeat and shooting-order checks |
+| `planner.py` | cut list → frame-exact, music-synced EDL; repeat and shooting-order checks |
+| `layout.py`, `manage.py` | Project folder layout and naming; `status`, `deliver`, `clean`, `migrate` |
 | `verify.py` | Render self-check: segments, duration drift, A/V, pops, loudness, levels, bar alignment, contact sheets |
 | `scenes.py` | Proxy-accelerated shot detection, dense frames for long takes, contact sheets |
 | `beats.py` | Tempo, beats, downbeats, energy sections |

@@ -19,8 +19,8 @@ Styles: built-in defaults below (1920x1080 canvas), overridable per EDL via
 "ass_styles": {"Sub": {"Fontsize": 44, ...}}.
 
 Usage:
-    localcut subs <edl.json> [-o <edit>/master.ass]
-Then set "subtitles": "master.ass" in the EDL; render.py burns .ass files
+    localcut subs [--cut NAME]   (→ work/plans/<cut>/subs.ass)
+The planner sets "subtitles" (path relative to the edit dir) in the EDL; render.py burns .ass files
 with their own styles.
 """
 
@@ -140,7 +140,8 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     edl_path = args.edl.resolve()
     edl = json.loads(edl_path.read_text())
-    out = args.output or edl_path.parent / edl.get("subtitles", "master.ass")
+    from .layout import find_edit_dir
+    out = args.output or find_edit_dir(edl_path.parent) / edl.get("subtitles", "subs.ass")
     text = build(edl)
     out.write_text(text, encoding="utf-8")
     n = sum(1 for ln in text.splitlines() if ln.startswith("Dialogue:"))

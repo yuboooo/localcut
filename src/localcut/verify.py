@@ -1,6 +1,6 @@
 """Self-check a render before anyone watches it.
 
-Writes <edit>/verify/<render-stem>/report.md plus images:
+Writes renders/<cut>/.meta/<render>/verify/report.md plus images:
 
   cuts.jpg       one frame just before and just after every cut
   captions.jpg   a frame in the middle of every title / caption card
@@ -32,6 +32,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import config as C
+from .layout import DEFAULT_CUT, Layout, parse_render
 from .planner import check as rules_check
 
 FONT_CANDIDATES = ["/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/Helvetica.ttc"]
@@ -107,10 +108,15 @@ def grid(items: list[tuple[str, Path]], out: Path, cols: int = 3) -> None:
 
 def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> Path:
     cfg = C.load(edit)
-    snap = render.with_suffix(".edl.json")
-    edl_path = edl_path or (snap if snap.exists() else edit / "edl.json")
+    L = Layout(edit)
+    meta = parse_render(render)
+    snap = L.snapshot(render)
+    if edl_path is None:
+        edl_path = snap if snap.exists() else L.edl(meta.cut if meta else DEFAULT_CUT)
     edl = json.loads(edl_path.read_text())
-    vdir = edit / "verify" / render.stem
+    if meta is not None:
+        draft = draft or meta.mode == "draft"
+    vdir = L.verify_dir(render)
     vdir.mkdir(parents=True, exist_ok=True)
     lines: list[str] = [f"# Verify — {render.name}", ""]
     fails = warns = 0
@@ -133,7 +139,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     total = float(edl["total_duration_s"])
 
     # 1. segments
-    seg_dir = edit / ("clips_draft" if draft else "clips_graded")
+    seg_dir = L.clips(edl.get("cut", DEFAULT_CUT), "draft" if draft else "final")
     bad = []
     for i, r in enumerate(ranges):
         seg = seg_dir / f"seg_{i:02d}_{r['source']}.mp4"
@@ -202,7 +208,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     # 6. bars
     if edl.get("music"):
         mf = Path(edl["music"]["file"])
-        bj = edit / "music" / f"{mf.stem}_beats.json"
+        bj = L.beats_json(mf)
         if bj.exists():
             b = json.loads(bj.read_text())
             m0 = edl["music"]["start"]
@@ -216,7 +222,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     # 7. speech running past a dialogue edge (in the SOURCE): catches words the ASR mis-heard and mis-timed,
     #    which the render alone cannot reveal (the clipped part is simply missing there)
     clipped = []
-    tdir = edit / "transcripts"
+    tdir = L.transcripts
     for idx, r in enumerate(ranges):
         if not r.get("subs") or r.get("speed", 1.0) != 1.0 or r.get("mute"):
             continue
@@ -291,14 +297,22 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localcut verify", description="Self-check a render (report + images)")
-    ap.add_argument("render", type=Path)
     ap.add_argument("--edit-dir", type=Path, default=Path("."))
-    ap.add_argument("--draft", action="store_true", help="the render is a --draft render (uses clips_draft/)")
-    ap.add_argument("--edl", type=Path, default=None, help="EDL (default: the render's own snapshot, else edl.json)")
+    ap.add_argument("render", type=Path, nargs="?", default=None,
+                    help="render to check (default: the newest render of --cut)")
+    ap.add_argument("--cut", default=None, help="with no render given: check the newest render of this cut")
+    ap.add_argument("--draft", action="store_true", help="draft render (inferred from the file name)")
+    ap.add_argument("--edl", type=Path, default=None, help="EDL (default: the render's own snapshot)")
     args = ap.parse_args(argv)
     edit = args.edit_dir.resolve()
     C.activate_tools(C.load(edit))
-    run(args.render.resolve(), edit, args.draft, args.edl)
+    render = args.render
+    if render is None:
+        rs = [r for r in Layout(edit).all_renders() if args.cut in (None, r.cut)]
+        if not rs:
+            raise SystemExit("no renders yet — run: localcut render --draft")
+        render = max(rs, key=lambda r: r.path.stat().st_mtime).path
+    run(render.resolve(), edit, args.draft, args.edl)
 
 
 if __name__ == "__main__":
