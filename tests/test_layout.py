@@ -37,7 +37,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(self.L.project_name, "my-trip-2025")
         (self.edit / "project.toml").write_text('[project]\nname = "Lake Weekend"\n')
         self.assertEqual(self.L.project_name, "lake-weekend")
-        zh = Layout(Path(self.tmp.name) / "素材" / "edit")
+        zh = Layout(Path(self.tmp.name) / "周末旅行" / "edit")
         self.assertEqual(zh.project_name, "project")
         self.assertEqual(slug("周末 vlog_2"), "vlog-2")
 
