@@ -1,0 +1,97 @@
+"""`localcut app …` — the JSON interface used by the native Mac app."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+from localcut import app_api
+from localcut.layout import Layout
+
+
+class AppApi(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name) / "trip"
+        root.mkdir()
+        for n in ("A_0001_D.mp4", "IMG_0002.MOV"):
+            (root / n).write_bytes(b"")
+        self.edit = root / "edit"
+        self.edit.mkdir()
+        (self.edit / "project.toml").write_text('[project]\nvideos_dir = ".."\n[output]\nfps = "30000/1001"\n'
+                                                '[rules]\nchronological = false\nno_repeat_shots = true\n')
+        self.L = Layout(self.edit)
+        self.L.ensure()
+        self.segs = [
+            {"src": "0001", "in": 1.0, "out": 3.0, "type": "dialogue", "label": "hello",
+             "subs": [[1.2, 2.0, "你好", "Hello"]]},
+            {"src": "IMG_0002", "in": 0.0, "out": 4.0, "type": "fixed", "label": "view", "speed": 2.0},
+        ]
+        self.L.cut_file("main").write_text(yaml.safe_dump({"grade": "base", "segments": self.segs}))
+        self.L.transcripts.mkdir(parents=True)
+        (self.L.transcripts / "A_0001_D.json").write_text(json.dumps({"words": [
+            {"type": "word", "text": "你好", "start": 1.25, "end": 1.9}]}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_state_is_output_timeline(self):
+        st = app_api.state(self.L, "main")
+        r = st["plan"]["ranges"]
+        self.assertEqual([x["label"] for x in r], ["hello", "view"])
+        self.assertAlmostEqual(r[1]["dur"], 2.0, places=1)                  # 4 s at 2x
+        self.assertAlmostEqual(r[1]["t"], r[0]["dur"], places=2)
+        self.assertAlmostEqual(r[0]["subs"][0]["t0"], 0.2, places=1)         # source 1.2 → output 0.2
+        self.assertEqual(r[0]["heard"], "你好")
+        self.assertEqual(st["hints"], [])
+        self.assertTrue(r[0]["path"].endswith("A_0001_D.mp4"))
+
+    def test_save_keeps_history_and_flags_subtitle_mismatch(self):
+        segs = [dict(self.segs[1]), {**self.segs[0], "subs": [[1.2, 2.0, "今天天气很好啊", "Nice weather"]]}]
+        st = app_api.save(self.L, "main", {"segments": segs})
+        self.assertEqual([r["label"] for r in st["plan"]["ranges"]], ["view", "hello"])
+        self.assertTrue(self.L.edl("main").exists())
+        self.assertEqual(len(list((self.L.tmp / "cut-history").glob("main-*.yaml"))), 1)
+        self.assertEqual(st["hints"][0]["segment"], 1)
+        saved = yaml.safe_load(self.L.cut_file("main").read_text())
+        self.assertEqual(saved["grade"], "base")                            # other top-level keys survive
+
+    def test_preview_does_not_write(self):
+        before = self.L.cut_file("main").read_text()
+        st = app_api.preview(self.L, "main", {"segments": [self.segs[0]]})
+        self.assertEqual(len(st["plan"]["ranges"]), 1)
+        self.assertEqual(self.L.cut_file("main").read_text(), before)
+
+    def test_validation(self):
+        for bad in ([{"src": "0001", "in": 2, "out": 1}], [{"in": 0, "out": 1}], "x"):
+            with self.assertRaises(ValueError):
+                app_api.save(self.L, "main", {"segments": bad})
+
+    def test_overlays_planned_on_output_timeline(self):
+        frames = self.L.work / "overlays" / "x" / "frame"
+        frames.mkdir(parents=True)
+        (frames / "0001.png").write_bytes(b"")
+        segs = [self.segs[0], {**self.segs[1], "overlays": [{"file": "work/overlays/x/frame", "at": 0.5, "dur": 1}]}]
+        st = app_api.preview(self.L, "main", {"segments": segs})
+        ov = st["plan"]["overlays"][0]
+        self.assertAlmostEqual(ov["start_in_output"], st["plan"]["ranges"][1]["t"] + 0.5, places=2)
+        self.assertEqual(len(ov["frames"]), 1)
+
+    def test_accept_moves_graphics_out_of_the_proposal(self):
+        pdir = self.L.work / "proposals" / "20250101-120000"
+        (pdir / "overlays" / "border").mkdir(parents=True)
+        (pdir / "overlays" / "border" / "0001.png").write_bytes(b"")
+        segs = [{**self.segs[0], "overlays": [{"file": "work/proposals/20250101-120000/overlays/border", "at": 0}]}]
+        (pdir / "cut.yaml").write_text(yaml.safe_dump({"grade": "base", "segments": segs}))
+        app_api.accept(self.L, "main", "20250101-120000")
+        saved = yaml.safe_load(self.L.cut_file("main").read_text())
+        self.assertEqual(saved["segments"][0]["overlays"][0]["file"], "work/overlays/20250101-120000/border")
+        self.assertTrue((self.L.work / "overlays" / "20250101-120000" / "border" / "0001.png").exists())
+        with self.assertRaises(ValueError):
+            app_api.accept(self.L, "main", "../../x")
+
+
+if __name__ == "__main__":
+    unittest.main()

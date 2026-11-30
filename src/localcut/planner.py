@@ -21,6 +21,8 @@ Segment fields (times are SOURCE seconds):
   quiet_music: true → music bed held at music.quiet_db under this segment
   subs:     [[src_t0, src_t1, "<Chinese>", "<English>"], ...]
   captions: [{style, text, at (s from segment start), dur, fade: [in_ms, out_ms]}]
+  overlays: [{file, at, dur, fps}] — graphics on top of this segment: a transparent PNG, or a folder of
+            PNG frames (0001.png, 0002.png, … at fps). file is relative to the edit dir.
   label:    free text (shows up in cut sheets, FCPXML clip names, logs)
 
 Top level:  grade: <default preset>, segments: [...]
@@ -30,6 +32,7 @@ Music, grades, output, rules come from project.toml / style (see config.py).
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import sys
 from fractions import Fraction
@@ -120,6 +123,7 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans
     segs = cut["segments"]
     ranges: list[dict] = []
     caps_rel: list[tuple[int, dict]] = []
+    ovs_rel: list[tuple[int, dict]] = []
     off = 0.0
 
     for i, s in enumerate(segs):
@@ -192,7 +196,19 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans
         ranges.append(r)
         for c in s.get("captions", []):
             caps_rel.append((len(ranges) - 1, c))
+        for o in s.get("overlays", []):
+            ovs_rel.append((len(ranges) - 1, o))
         off = r["_t"] + nfr * FR + hold
+
+    # overlays (graphics: a PNG, or a folder of PNG frames 0001.png …) → output time
+    overlays = []
+    for idx, o in ovs_rel:
+        r = ranges[idx]
+        rdur = (r["end"] - r["start"]) / r.get("speed", 1.0) + r.get("hold_end", 0.0)
+        t0 = r["_t"] + float(o.get("at", 0.0))
+        dur = float(o["dur"]) if o.get("dur") else max(0.1, rdur - float(o.get("at", 0.0)))
+        overlays.append({"file": str(o["file"]), "start_in_output": round(t0, 3), "duration": round(dur, 3),
+                         "fps": float(o.get("fps", 30)), "segment": idx})
 
     # captions → output time
     captions = []
@@ -232,7 +248,7 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans
         "sources": {p.stem: str(p) for p in files if p.stem in {r["source"] for r in ranges}},
         "ranges": ranges,
         "grade": grades.get(default_grade, ""),
-        "overlays": [],
+        "overlays": overlays,
         "subtitles": subtitles_name,
         "captions": captions,
         "total_duration_s": round(off, 3),
@@ -247,6 +263,7 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans
 # ---------------------------------------------------------------- checks
 
 
+@functools.lru_cache(maxsize=4096)
 def shooting_time(path: Path):
     """Local wall-clock shooting time (naive datetime), best effort.
 

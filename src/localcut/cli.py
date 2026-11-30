@@ -51,6 +51,7 @@ PASSTHROUGH = {
     "transcribe": "transcribe", "scenes": "scenes", "pack": "pack", "beats": "beats",
     "plan": "planner", "verify": "verify", "sheet": "sheet", "cover": "cover",
     "timeline": "timeline_view", "grade": "grade", "review": "review.server", "feedback": "feedback",
+    "app": "app_api",
 }
 
 
