@@ -163,6 +163,30 @@ class AppApi(unittest.TestCase):
         with self.assertRaises(ValueError):
             app_api.set_settings(self.L, "main", {"style": "no-such-style"})
 
+    def test_style_library(self):
+        import os
+        from localcut import config as C
+        old, old_dirs = C.USER_STYLES, list(C.DEFAULTS["styles"]["dirs"])
+        C.USER_STYLES = Path(self.tmp.name) / "user-styles"
+        C.DEFAULTS["styles"]["dirs"] = [str(C.USER_STYLES), str(C.BUILTIN_STYLES)]
+        try:
+            lib = app_api.style_list()
+            builtin = next(x for x in lib["styles"] if x["where"] == "built-in")
+            self.assertTrue(builtin["card"])                          # the description is there to read
+            with self.assertRaises(ValueError):
+                app_api.style_save_card({"name": builtin["name"], "card": "x"})   # built-in: read-only
+            r = app_api.style_duplicate({"name": builtin["name"], "new_name": "My Look"})
+            self.assertEqual(r["created"], "my-look")
+            app_api.style_save_card({"name": "my-look", "card": "# My look\nWarm and slow."})
+            app_api.style_set({"name": "my-look", "bed_db": -18})
+            mine = next(x for x in app_api.style_list()["styles"] if x["name"] == "my-look")
+            self.assertEqual(mine["card"], "# My look\nWarm and slow.")
+            self.assertEqual(mine["music"]["bed_db"], -18.0)
+            self.assertTrue(mine["editable"])
+        finally:
+            C.USER_STYLES = old
+            C.DEFAULTS["styles"]["dirs"] = old_dirs
+
     def test_serve_protocol(self):
         import io
         import sys

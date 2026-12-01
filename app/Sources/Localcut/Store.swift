@@ -7,7 +7,7 @@ import SwiftUI
 struct SubRef: Equatable { var segment: Int; var line: Int }
 
 /// Menu-bar commands routed to the editor view.
-enum UICommand: Equatable { case export, draw, playPause, back, forward, toggleClaude, split, zoomIn, zoomOut }
+enum UICommand: Equatable { case export, draw, playPause, back, forward, toggleClaude, showClaude, split, zoomIn, zoomOut }
 
 @MainActor
 final class Store: ObservableObject {
@@ -380,6 +380,45 @@ final class Store: ObservableObject {
             await apply(r.state)
             Task { await loadRecent() }
         } catch { self.error = error.localizedDescription; await loadSettings() }
+    }
+
+    // MARK: style library
+    @Published var styles: [StyleItem] = []
+    @Published var showStyleLibrary = false
+    var styleUserDir = ""
+
+    func loadStyles() async {
+        do {
+            let r = try await server.json(StylesReply.self, "styles", [:])
+            if r.styles != styles { styles = r.styles }
+            styleUserDir = r.user_dir
+        } catch { trace("styles: \(error)") }
+    }
+
+    @discardableResult
+    func styleCall(_ method: String, _ body: [String: JSON]) async -> StylesReply? {
+        do {
+            let r = try await server.json(StylesReply.self, method, ["body": .object(body)])
+            styles = r.styles
+            return r
+        } catch { self.error = error.localizedDescription; return nil }
+    }
+
+    /// Real frame (the shot under the playhead) before/after a style's colour look.
+    func stylePreview(_ name: String) async -> StylePreviewReply? {
+        var body: [String: JSON] = ["name": .string(name)]
+        let t = engine.time
+        if let r = state?.plan?.ranges.first(where: { t >= $0.t && t < $0.t + $0.dur }), let path = r.path {
+            body["source"] = .string(path)
+            body["source_time"] = .number(r.start + (t - r.t) * r.speed)
+        }
+        return try? await server.json(StylePreviewReply.self, "style_preview", baseArgs(body: .object(body)))
+    }
+
+    /// Hand a style job to Claude (it writes the files in the style library; the library refreshes on its own).
+    func askClaudeAboutStyle(_ message: String) {
+        command = .showClaude
+        claude.say(message)
     }
 
     func loadHistory() async {

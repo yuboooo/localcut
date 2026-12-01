@@ -13,6 +13,8 @@ struct LocalcutApp: App {
                 CommandGroup(replacing: .appSettings) {
                     Button("Project Settings…") { if AppDelegate.shared?.store.state != nil { AppDelegate.shared?.store.showSettings = true } }
                         .keyboardShortcut(",")
+                    Button("Style Library…") { if AppDelegate.shared?.store.state != nil { AppDelegate.shared?.store.showStyleLibrary = true } }
+                        .keyboardShortcut("l", modifiers: [.command, .shift])
                 }
                 CommandGroup(replacing: .newItem) {
                     Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }.keyboardShortcut("n")
@@ -155,7 +157,19 @@ enum Debug {
     /// Drives the real Store actions on the opened project (use a throwaway copy) and writes trace + snapshots.
     static func selftest(dir: String) async {
         guard let store else { return }
-        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_SETTINGS"] != nil {
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_STYLES"] != nil {      // read-only: just look
+            for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            store.engine.seek(40)
+            try? await Task.sleep(for: .seconds(1))
+            store.showStyleLibrary = true
+            trace("ST STY: sheet requested")
+            try? await Task.sleep(for: .seconds(15))
+            trace("ST STY: \(store.styles.map { "\($0.name)[\($0.where)] used=\($0.used_by.count) card=\($0.card.count)" })")
+            snapshot(to: dir + "/styles")
+            trace("ST done (styles)")
+            return
+        }
+                if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_SETTINGS"] != nil {
             for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(250)) }
             store.showSettings = true
             try? await Task.sleep(for: .seconds(2))

@@ -155,11 +155,27 @@ def write_summary(L: Layout, cut: str, plan: dict) -> None:
                "cuts": cuts, "last_cut": cut, "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
                "exports": sum(1 for x in L.exports.glob("*.mp4")) if L.exports.is_dir() else 0}
     if summary != {**old, "updated": summary["updated"]}:
+        _projects_cache["value"] = None                        # the gallery shows this summary
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def projects() -> list[dict]:
+_projects_cache: dict = {"at": 0.0, "value": None}
+_projects_lock = __import__("threading").Lock()
+
+
+def projects(max_age: float = 30.0) -> list[dict]:
+    """Registered projects plus any found under ~/Movies — cached briefly (scanning a big Movies folder is slow,
+    and several views ask at once); concurrent callers share one scan."""
+    with _projects_lock:
+        if _projects_cache["value"] is not None and time.time() - _projects_cache["at"] < max_age:
+            return _projects_cache["value"]
+        value = _projects_scan()
+        _projects_cache.update(at=time.time(), value=value)
+        return value
+
+
+def _projects_scan() -> list[dict]:
     """Registered projects plus any localcut project found under ~/Movies (edit/project.toml), newest first."""
     from . import project as P
     seen: dict[str, dict] = {}
@@ -596,6 +612,10 @@ def inspect_folder(folder: str) -> dict:
             "styles": [n for n, _, _ in C.list_styles(cfg)], "subfolders_with_videos": sub_with_videos}
 
 
+def _invalidate_projects() -> None:
+    _projects_cache["value"] = None
+
+
 def create_project(body: dict) -> dict:
     """localcut init, from the app: edit/ with settings, an empty cut list, registered."""
     from . import project as P
@@ -603,6 +623,7 @@ def create_project(body: dict) -> dict:
     folder = Path(str(body.get("folder", ""))).expanduser().resolve()
     style = str(body.get("style", "") or "")
     edit = P.init_project(folder, style, verbose=False)
+    _invalidate_projects()
     toml = edit / "project.toml"
     text = toml.read_text(encoding="utf-8")
     name = slug(str(body.get("name", "") or "")) or slug(folder.name) or "my-film"
@@ -782,6 +803,141 @@ def set_settings(L: Layout, cut: str, body: dict) -> dict:
     return {"settings": get_settings(L), "state": state(L, cut, write_plan=True)}
 
 
+# ---------------------------------------------------------------- style library
+
+
+def _style_used_by() -> dict[str, list[dict]]:
+    import tomllib
+    used: dict[str, list[dict]] = {}
+    for pr in projects():
+        try:
+            raw = tomllib.loads((Path(pr["edit_dir"]) / "project.toml").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for name in [x for x in str(raw.get("project", {}).get("style", "")).split("+") if x]:
+            used.setdefault(name, []).append({"title": pr.get("title") or pr["name"], "edit_dir": pr["edit_dir"]})
+    return used
+
+
+def _style_summary(raw: dict) -> list[dict]:
+    """The settings of a style, in words."""
+    out = []
+    g = raw.get("grades") or {}
+    if g:
+        looks = ", ".join(k for k in g if g[k]) or "none"
+        out.append({"label": "Colour looks", "value": looks})
+    subs = (raw.get("subtitles") or {}).get("styles") or {}
+    for k, v in subs.items():
+        bits = [str(v[x]) for x in ("Fontname", "Fontsize") if x in v]
+        if bits:
+            out.append({"label": f"Subtitles ({k})", "value": " · ".join(bits)})
+    m = raw.get("music") or {}
+    if "bed_db" in m or "duck_db" in m:
+        out.append({"label": "Music", "value": f"{m.get('bed_db', '–')} dB, {m.get('duck_db', '–')} dB under speech"})
+    ld = raw.get("loudness") or {}
+    if "integrated_lufs" in ld:
+        out.append({"label": "Loudness", "value": f"{ld['integrated_lufs']} LUFS"})
+    return out
+
+
+def style_list() -> dict:
+    import tomllib
+    cfg = C.load(None)
+    used = _style_used_by()
+    out = []
+    for name, where, path in C.list_styles(cfg):
+        try:
+            raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            raw = {}
+        card = path.with_suffix(".md")
+        m = raw.get("music") or {}
+        out.append({"name": name, "where": where, "path": str(path), "card": card.read_text(encoding="utf-8") if card.exists() else "",
+                    "card_path": str(card), "summary": _style_summary(raw), "used_by": used.get(name, []),
+                    "music": {"bed_db": m.get("bed_db"), "duck_db": m.get("duck_db")},
+                    "editable": where == "user", "updated": path.stat().st_mtime})
+    out.sort(key=lambda x: (x["where"] != "user", x["name"]))
+    return {"styles": out, "user_dir": str(C.USER_STYLES)}
+
+
+def _user_style(name: str) -> Path:
+    from .layout import CUT_NAME_RE
+    if not CUT_NAME_RE.match(name):
+        raise ValueError(f"bad style name {name!r}")
+    p = C.USER_STYLES / f"{name}.toml"
+    if not p.exists():
+        raise ValueError(f"{name} is not one of your styles (built-in styles are read-only — duplicate it first)")
+    return p
+
+
+def style_save_card(body: dict) -> dict:
+    p = _user_style(str(body.get("name", "")))
+    p.with_suffix(".md").write_text(str(body.get("card", "")), encoding="utf-8")
+    return style_list()
+
+
+def style_set(body: dict) -> dict:
+    p = _user_style(str(body.get("name", "")))
+    text = p.read_text(encoding="utf-8")
+    for key in ("bed_db", "duck_db"):
+        if key in body:
+            text = toml_set(text, "music", key, round(float(body[key]), 1))
+    p.write_text(text, encoding="utf-8")
+    return style_list()
+
+
+def style_duplicate(body: dict) -> dict:
+    from .layout import slug
+    src_name, new = str(body.get("name", "")), slug(str(body.get("new_name", "")))
+    if not new:
+        raise ValueError("give the new style a name")
+    src = C.find_style(C.load(None), src_name)
+    if src is None:
+        raise ValueError(f"no style {src_name!r}")
+    C.USER_STYLES.mkdir(parents=True, exist_ok=True)
+    dst = C.USER_STYLES / f"{new}.toml"
+    if dst.exists():
+        raise ValueError(f"you already have a style called {new}")
+    shutil.copy2(src, dst)
+    if src.with_suffix(".md").exists():
+        card = src.with_suffix(".md").read_text(encoding="utf-8")
+        dst.with_suffix(".md").write_text(f"<!-- copied from {src_name} -->\n" + card, encoding="utf-8")
+    return {**style_list(), "created": new}
+
+
+def style_preview(L: Layout, cut: str, body: dict) -> dict:
+    """A real frame from this project, before and after the style's colour look (grades.base)."""
+    import hashlib
+    import tomllib
+    name = str(body.get("name", ""))
+    sp = C.find_style(C.load(L.edit), name)
+    if sp is None:
+        raise ValueError(f"no style {name!r}")
+    grade = str((tomllib.loads(sp.read_text(encoding="utf-8")).get("grades") or {}).get("base", "") or "")
+    src = Path(str(body.get("source", "")))
+    t = float(body.get("source_time", 0.0))
+    if not src.is_file():
+        edl = json.loads(L.edl(cut).read_text(encoding="utf-8")) if L.edl(cut).exists() else None
+        if not edl or not edl["ranges"]:
+            raise ValueError("no shot to preview yet")
+        r = edl["ranges"][min(len(edl["ranges"]) - 1, len(edl["ranges"]) // 3)]
+        src, t = Path(edl["sources"][r["source"]]), (r["start"] + r["end"]) / 2
+    cfg = C.load(L.edit)
+    C.activate_tools(cfg)
+    out = L.work / "app" / "style-preview"
+    out.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha1(f"{src}|{t:.2f}|{grade}".encode()).hexdigest()[:12]
+    before, after = out / f"{src.stem}-{t:.2f}.jpg", out / f"{name}-{key}.jpg"
+    base = ["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1", "-q:v", "3"]
+    if not before.exists():
+        subprocess.run(base + ["-vf", "scale=960:-2,format=yuv420p", str(before)], check=False)
+    if not after.exists():
+        vf = "scale=960:-2" + (f",{grade}" if grade else "") + ",format=yuv420p"
+        subprocess.run(base + ["-vf", vf, str(after)], check=False)
+    return {"before": str(before) if before.exists() else None, "after": str(after) if after.exists() else None,
+            "grade": grade, "source": str(src), "source_time": t}
+
+
 # ---------------------------------------------------------------- resident server
 
 
@@ -790,6 +946,14 @@ def _dispatch(method: str, a: dict):
         return {"projects": projects()}
     if method == "ping":
         return {"ok": True}
+    if method == "styles":
+        return style_list()
+    if method == "style_save_card":
+        return style_save_card(a.get("body") or {})
+    if method == "style_set":
+        return style_set(a.get("body") or {})
+    if method == "style_duplicate":
+        return style_duplicate(a.get("body") or {})
     if method == "inspect":
         return inspect_folder(a["folder"])
     if method == "create":
@@ -811,6 +975,8 @@ def _dispatch(method: str, a: dict):
         return write_context(L, cut, body)
     if method == "settings":
         return get_settings(L)
+    if method == "style_preview":
+        return style_preview(L, cut, body)
     if method == "set_settings":
         return set_settings(L, cut, body)
     if method == "history":
@@ -832,7 +998,8 @@ def _dispatch(method: str, a: dict):
     raise ValueError(f"unknown method {method!r}")
 
 
-SLOW = {"projects", "waveform", "renders", "inspect"}      # may touch many files / decode audio: never block edits
+HEAVY = {"waveform", "inspect", "style_preview"}      # decode media: their own lane
+LIGHT = {"projects", "renders", "styles"}             # quick look-ups: never queue behind heavy work      # may touch many files / decode audio: never block edits
 
 
 def serve() -> None:
@@ -843,7 +1010,8 @@ def serve() -> None:
     from concurrent.futures import ThreadPoolExecutor
     out = sys.stdout
     lock = threading.Lock()
-    pool = ThreadPoolExecutor(max_workers=3)
+    heavy = ThreadPoolExecutor(max_workers=2)
+    light = ThreadPoolExecutor(max_workers=2)
     parent = os.getppid()
 
     def watchdog():                      # exit with the app, even if it was killed and stdin never closed
@@ -854,6 +1022,7 @@ def serve() -> None:
     threading.Thread(target=watchdog, daemon=True).start()
 
     def reply(rid, method, args):
+        t0 = time.time()
         try:
             with contextlib.redirect_stdout(sys.stderr) if threading.current_thread() is threading.main_thread() \
                     else contextlib.nullcontext():               # stray prints must not corrupt the protocol
@@ -863,6 +1032,9 @@ def serve() -> None:
             msg = {"id": rid, "error": str(e) or "failed"}
         except Exception as e:                                  # noqa: BLE001 — report, keep serving
             msg = {"id": rid, "error": f"{type(e).__name__}: {e}"}
+        sys.stderr.write(f"{time.strftime('%H:%M:%S')} {method} #{rid} {(time.time() - t0) * 1000:.0f} ms"
+                         f"{' ERROR ' + msg['error'] if 'error' in msg else ''}\n")
+        sys.stderr.flush()
         data = json.dumps(msg, ensure_ascii=False) + "\n"
         with lock:
             out.write(data)
@@ -877,11 +1049,14 @@ def serve() -> None:
         except json.JSONDecodeError:
             continue
         method, args, rid = req.get("method", ""), req.get("args") or {}, req.get("id")
-        if method in SLOW:
-            pool.submit(reply, rid, method, args)
+        if method in HEAVY:
+            heavy.submit(reply, rid, method, args)
+        elif method in LIGHT:
+            light.submit(reply, rid, method, args)
         else:
             reply(rid, method, args)
-    pool.shutdown(wait=True)
+    heavy.shutdown(wait=True)
+    light.shutdown(wait=True)
 
 
 # ---------------------------------------------------------------- CLI

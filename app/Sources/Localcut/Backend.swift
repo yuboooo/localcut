@@ -171,7 +171,12 @@ actor BackendServer {
         let inPipe = Pipe(), outPipe = Pipe()
         p.standardInput = inPipe
         p.standardOutput = outPipe
-        p.standardError = FileHandle.nullDevice
+        // back-end diagnostics: ~/Library/Logs/localcut/serve.log (overwritten each launch)
+        let logDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/localcut")
+        try? FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
+        let logURL = logDir.appendingPathComponent("serve.log")
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        p.standardError = (try? FileHandle(forWritingTo: logURL)) ?? FileHandle.nullDevice
         // Assemble lines in arrival order right here (chunks must never be reordered); hand whole lines on.
         let assembler = LineAssembler()
         outPipe.fileHandleForReading.readabilityHandler = { h in

@@ -259,6 +259,7 @@ struct SettingsSheet: View {
                             ForEach(st.styles, id: \.self) { Text($0).tag($0) }
                             if !st.style.isEmpty, !st.styles.contains(st.style) { Text(st.style).tag(st.style) }
                         }
+                        Button("Style Library…") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { store.showStyleLibrary = true } }
                     } footer: {
                         Text("A style sets the colour look, subtitle look and music levels. The colour look shows in exports; the preview here shows the cut, subtitles and sound.")
                             .font(.caption).foregroundStyle(.secondary)

@@ -30,6 +30,7 @@ struct EditorView: View {
         .navigationSubtitle(subtitle)
         .sheet(isPresented: $showExport) { ExportSheet().environmentObject(store) }
         .sheet(isPresented: $store.showSettings) { SettingsSheet().environmentObject(store) }
+        .sheet(isPresented: $store.showStyleLibrary) { StyleLibrary().environmentObject(store) }
         .onAppear { playerFocused = true; store.writeContext(force: true) }
         .onChange(of: engine.currentSegment) { _, _ in store.writeContext() }
         .onChange(of: engine.isPlaying) { _, playing in if !playing { store.writeContext(force: true) } }
@@ -43,6 +44,7 @@ struct EditorView: View {
             case .back: engine.step(-2)
             case .forward: engine.step(2)
             case .toggleClaude: showClaude.toggle()
+            case .showClaude: showClaude = true
             case .split: Task { await store.splitAtPlayhead() }
             case .zoomIn: pps = min(200, pps * 1.4)
             case .zoomOut: pps = max(2, pps / 1.4)

@@ -267,3 +267,24 @@ struct ProjectSettings: Decodable, Equatable {
 }
 
 struct SettingsReply: Decodable { var settings: ProjectSettings; var state: AppState }
+
+struct StyleItem: Decodable, Identifiable, Hashable {
+    struct Row: Decodable, Hashable { var label: String; var value: String }
+    struct UsedBy: Decodable, Hashable { var title: String; var edit_dir: String }
+    struct Levels: Decodable, Hashable { var bed_db: Double?; var duck_db: Double? }
+    var name: String
+    var `where`: String
+    var path: String
+    var card: String
+    var card_path: String
+    var summary: [Row]
+    var used_by: [UsedBy]
+    var music: Levels
+    var editable: Bool
+    var updated: Double
+    var id: String { name }
+}
+
+struct StylesReply: Decodable { var styles: [StyleItem]; var user_dir: String; var created: String? }
+
+struct StylePreviewReply: Decodable { var before: String?; var after: String?; var grade: String; var source: String; var source_time: Double }
