@@ -153,3 +153,131 @@ struct LiveFrame: View {
         }
     }
 }
+
+/// The ⤢ button on the preview (shows on hover): full-screen preview.
+struct FullScreenButton: View {
+    @EnvironmentObject var store: Store
+    @State private var hover = false
+    var body: some View {
+        Button { store.setTheater(true) } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body.weight(.semibold)).frame(width: 30, height: 30)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.white)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .opacity(hover ? 1 : 0.0001)
+        .padding(12)
+        .frame(width: 140, height: 100, alignment: .bottomTrailing)      // a generous hover area in the corner
+        .contentShape(Rectangle())
+        .onHover { h in withAnimation(.smooth(duration: 0.15)) { hover = h } }
+        .help("Full-screen preview (⇧⌘F)")
+        .accessibilityLabel("Full-screen preview")
+    }
+}
+
+/// Full-screen preview: just the film on black. Controls fade in when the pointer moves and hide after a moment.
+/// Space / K play-pause, J / L ±2 s, ← / → ±5 s, Esc or F leaves.
+struct TheaterView: View {
+    @EnvironmentObject var store: Store
+    let engine: PreviewEngine
+    let plan: Plan?
+    let canvas: CanvasSize
+    @State private var noDrawing = DrawingState()
+    @State private var controls = true
+    @State private var hideTask: Task<Void, Never>?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black
+            PlayerStage(engine: engine, plan: plan, canvas: canvas, drawing: $noDrawing)
+                .contentShape(Rectangle())
+                .onTapGesture { engine.toggle(); poke() }
+            if controls {
+                TheaterControls(engine: engine) { store.setTheater(false) }
+                    .frame(maxWidth: 720)
+                    .padding(.horizontal, 40).padding(.bottom, 36)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .onHover { h in if h { hideTask?.cancel() } else { poke() } }
+            }
+        }
+        .onContinuousHover { _ in poke() }
+        .pointerVisibility(controls ? .automatic : .hidden)
+        .focusable().focusEffectDisabled().focused($focused)
+        .onKeyPress(characters: CharacterSet(charactersIn: " kjlfKJLF")) { p in
+            switch p.characters.lowercased() {
+            case " ", "k": engine.toggle()
+            case "j": engine.step(-2)
+            case "l": engine.step(2)
+            case "f": store.setTheater(false)
+            default: return .ignored
+            }
+            poke(); return .handled
+        }
+        .onKeyPress(.leftArrow) { engine.step(-5); poke(); return .handled }
+        .onKeyPress(.rightArrow) { engine.step(5); poke(); return .handled }
+        .onExitCommand { store.setTheater(false) }
+        .onAppear { focused = true; poke() }
+        .onDisappear { hideTask?.cancel() }
+    }
+
+    func poke() {
+        if !controls { withAnimation(.smooth(duration: 0.2)) { controls = true } }
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled, engine.isPlaying else { return }
+            withAnimation(.smooth(duration: 0.4)) { controls = false }
+        }
+    }
+}
+
+struct TheaterControls: View {
+    let engine: PreviewEngine
+    let exit: () -> Void
+    var body: some View {
+        HStack(spacing: 14) {
+            Button { engine.toggle() } label: {
+                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill").font(.title2).frame(width: 28)
+            }
+            .help(engine.isPlaying ? "Pause (Space)" : "Play (Space)")
+            TheaterScrubber(engine: engine)
+            Button(action: exit) { Image(systemName: "arrow.down.right.and.arrow.up.left").font(.title3) }
+                .help("Exit full screen (Esc)")
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .glassEffect(.regular, in: .capsule)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// Time + a scrub bar — a leaf, so only it redraws with the playhead.
+struct TheaterScrubber: View {
+    let engine: PreviewEngine
+    @State private var dragging: Double?
+    var body: some View {
+        let total = max(0.01, engine.duration)
+        let t = dragging ?? engine.time
+        HStack(spacing: 12) {
+            Text(timecode(t)).monospacedDigit().font(.callout)
+            GeometryReader { g in
+                let w = g.size.width, f = min(1, max(0, t / total))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.25)).frame(height: 5)
+                    Capsule().fill(.white).frame(width: max(5, w * f), height: 5)
+                    Circle().fill(.white).frame(width: 13, height: 13).offset(x: w * f - 6.5)
+                        .opacity(dragging != nil ? 1 : 0.9)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in let nt = min(total, max(0, v.location.x / w * total)); dragging = nt; engine.seek(nt) }
+                    .onEnded { _ in dragging = nil })
+            }
+            .frame(height: 22)
+            Text(timecode(total)).monospacedDigit().font(.callout).foregroundStyle(.white.opacity(0.7))
+        }
+    }
+}

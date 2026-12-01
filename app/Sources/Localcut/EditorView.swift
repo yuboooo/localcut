@@ -33,6 +33,16 @@ struct EditorView: View {
                 }
         }
         .toolbar { toolbar }
+        .toolbar(store.theater ? .hidden : .visible, for: .windowToolbar)
+        .overlay {
+            if store.theater, let s = store.state {
+                TheaterView(engine: engine, plan: store.plan, canvas: s.project.canvas).ignoresSafeArea().transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: store.theater)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
+            if store.theater { store.setTheater(false) }                     // left full screen with the green button / ⌃⌘F
+        }
         .navigationTitle(store.state?.project.title ?? "localcut")
         .navigationSubtitle(subtitle)
         .sheet(isPresented: $showExport) { ExportSheet().environmentObject(store) }
@@ -45,6 +55,7 @@ struct EditorView: View {
             guard let c else { return }
             store.command = nil
             switch c {
+            case .theater: store.setTheater(!store.theater)
             case .export: showExport = true
             case .draw: drawing.active ? (drawing = DrawingState()) : startDrawing()
             case .playPause: engine.toggle()
@@ -97,6 +108,7 @@ struct EditorView: View {
                             return .handled
                         }
                         .overlay { if let tp = store.trimPreview { TrimTwoUp(preview: tp).clipShape(.rect(cornerRadius: 14)) } }
+                        .overlay(alignment: .bottomTrailing) { if !drawing.active { FullScreenButton() } }
                         .overlay(alignment: .topLeading) {
                             if store.reviewing {
                                 Text(store.showBefore ? "Before" : "After")
@@ -236,26 +248,55 @@ struct FloatingControls: View {
 struct ReviewCapsule: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        let n = store.review?.changes.count ?? 0
+        let all = store.review?.changes ?? []
+        let n = all.count
+        let k = min(store.reviewIndex, max(0, n - 1))
+        let c = n > 0 ? all[k] : nil
         let kept = n - store.rejected.count
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: "sparkles").foregroundStyle(.tint)
-            Text("\(n) change\(n == 1 ? "" : "s")").font(.callout.weight(.semibold))
-                .help("Click a change in the script or on the timeline to play it; ✓ / ✕ each one")
-            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                Button { store.stepReview(-1) } label: { Image(systemName: "chevron.left") }
+                    .keyboardShortcut("[", modifiers: .command).help("Previous change (⌘[)")
+                Text("\(k + 1) of \(n)").font(.callout.weight(.semibold)).monospacedDigit().frame(minWidth: 44)
+                Button { store.stepReview(1) } label: { Image(systemName: "chevron.right") }
+                    .keyboardShortcut("]", modifiers: .command).help("Next change (⌘])")
+            }
+            .buttonStyle(.borderless).disabled(n < 2)
+            if let c {
+                Label(c.detail.isEmpty ? c.label : "\(c.label) · \(c.detail)", systemImage: ChangeStyle.icon(c.kind))
+                    .font(.callout).foregroundStyle(ChangeStyle.color(c.kind))
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.jump(to: c) }
+                    .help("Play this change")
+                let rejected = store.rejected.contains(c.id), keptThis = store.kept.contains(c.id)
+                Button { store.decide(c, keep: false) } label: { Label("Undo", systemImage: rejected ? "xmark.circle.fill" : "xmark") }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .tint(rejected ? .red : nil)
+                    .keyboardShortcut(.delete, modifiers: .command).help("Undo this change (⌘⌫)")
+                Button { store.decide(c, keep: true) } label: { Label("Keep", systemImage: keptThis ? "checkmark.circle.fill" : "checkmark") }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .tint(keptThis ? .green : nil)
+                    .keyboardShortcut("y", modifiers: .command).help("Keep this change (⌘Y)")
+            }
+            Divider().frame(height: 18)
             Picker("", selection: Binding(get: { store.showBefore }, set: { v in Task { await store.setBefore(v) } })) {
                 Text("Before").tag(true)
                 Text("After").tag(false)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
             .help("Compare with the film before these changes")
-            Button("Reject All") { Task { await store.finishReview(rejectAll: true) } }
-                .buttonStyle(.borderless)
-            Button(kept == n ? "Accept All" : "Apply \(kept) of \(n)") { Task { await store.finishReview() } }
+            Menu {
+                Button("Reject All", role: .destructive) { Task { await store.finishReview(rejectAll: true) } }
+            } label: { Image(systemName: "ellipsis") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            Button(kept == n ? "Apply All" : "Apply \(kept) of \(n)") { Task { await store.finishReview() } }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
                 .keyboardShortcut(.return, modifiers: .command)
-                .help("⌘↩")
+                .help("Apply what's kept (⌘↩). Changes you haven't decided on are kept.")
         }
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 7)
         .glassEffect(.regular, in: .capsule)

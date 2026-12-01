@@ -32,6 +32,7 @@ struct LocalcutApp: App {
                 SidebarCommands()
                 CommandMenu("Film") {
                     Button("Play / Pause") { AppDelegate.shared?.store.command = .playPause }
+                    Button("Full-Screen Preview") { AppDelegate.shared?.store.command = .theater }.keyboardShortcut("f", modifiers: [.command, .shift])
                     Button("Back 2 Seconds") { AppDelegate.shared?.store.command = .back }.keyboardShortcut(.leftArrow, modifiers: .command)
                     Button("Forward 2 Seconds") { AppDelegate.shared?.store.command = .forward }.keyboardShortcut(.rightArrow, modifiers: .command)
                     Divider()
@@ -238,6 +239,19 @@ enum Debug {
         func labels() -> String { (store.state?.plan?.ranges ?? []).map { $0.label }.joined(separator: " | ") }
         for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(500)) }
         trace("ST loaded: \(store.state?.plan?.ranges.count ?? 0) shots")
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_THEATER"] != nil {  // read-only: full-screen preview in and out
+            for _ in 0..<60 where store.engine.building || store.engine.duration == 0 { try? await Task.sleep(for: .milliseconds(250)) }
+            store.command = .theater
+            try? await Task.sleep(for: .seconds(2))
+            store.engine.seek(20, play: true)
+            try? await Task.sleep(for: .seconds(2))
+            trace("ST theater on=\(store.theater) fullscreen=\(AppDelegate.shared?.window?.styleMask.contains(.fullScreen) == true) playing=\(store.engine.isPlaying)")
+            store.command = .theater
+            try? await Task.sleep(for: .seconds(2))
+            trace("ST theater off=\(!store.theater) fullscreen=\(AppDelegate.shared?.window?.styleMask.contains(.fullScreen) == true)")
+            trace("ST done (theater)")
+            return
+        }
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_FOLLOW"] != nil {   // read-only: zoom in, step the playhead right
             for _ in 0..<60 where store.engine.building || store.engine.duration == 0 { try? await Task.sleep(for: .milliseconds(250)) }
             for _ in 0..<6 { store.command = .zoomIn; try? await Task.sleep(for: .milliseconds(200)) }

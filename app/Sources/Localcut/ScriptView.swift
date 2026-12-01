@@ -97,17 +97,17 @@ struct Decision: View {
     @EnvironmentObject var store: Store
     let change: Change
     var body: some View {
-        let rejected = store.rejected.contains(change.id)
+        let rejected = store.rejected.contains(change.id), kept = store.kept.contains(change.id)
         HStack(spacing: 6) {
-            Button { if rejected { store.toggleReject(change) } } label: {
-                Image(systemName: rejected ? "checkmark.circle" : "checkmark.circle.fill")
+            Button { store.decide(change, keep: true, advance: false) } label: {
+                Image(systemName: kept ? "checkmark.circle.fill" : "checkmark.circle")
             }
-            .foregroundStyle(rejected ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.green))
+            .foregroundStyle(kept ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
             .help("Keep this change").accessibilityLabel("Keep")
-            Button { if !rejected { store.toggleReject(change) } } label: {
+            Button { store.decide(change, keep: false, advance: false) } label: {
                 Image(systemName: rejected ? "xmark.circle.fill" : "xmark.circle")
             }
-            .foregroundStyle(rejected ? AnyShapeStyle(.red) : AnyShapeStyle(.tertiary))
+            .foregroundStyle(rejected ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
             .help("Undo this change").accessibilityLabel("Undo")
         }
         .buttonStyle(.borderless)

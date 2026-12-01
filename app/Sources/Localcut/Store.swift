@@ -7,7 +7,7 @@ import SwiftUI
 struct SubRef: Equatable { var segment: Int; var line: Int }
 
 /// Menu-bar commands routed to the editor view.
-enum UICommand: Equatable { case export, draw, playPause, back, forward, toggleClaude, showClaude, split, zoomIn, zoomOut }
+enum UICommand: Equatable { case theater, export, draw, playPause, back, forward, toggleClaude, showClaude, split, zoomIn, zoomOut }
 
 @MainActor
 final class Store: ObservableObject {
@@ -51,6 +51,23 @@ final class Store: ObservableObject {
     // review of outside changes (Claude editing the cut list)
     @Published var rejected: Set<String> = []
     @Published var showBefore = false
+    @Published var kept: Set<String> = []          // changes the user explicitly kept (undecided ones are kept on Apply)
+    @Published var reviewIndex = 0                 // the change the review bar is on
+    @Published var theater = false                 // full-screen preview (see TheaterView)
+    private var theaterMadeFullScreen = false
+
+    func setTheater(_ on: Bool) {
+        guard on != theater, state != nil else { return }
+        let w = AppDelegate.shared?.window
+        if on {
+            theater = true
+            if let w, !w.styleMask.contains(.fullScreen) { theaterMadeFullScreen = true; w.toggleFullScreen(nil) }
+        } else {
+            theater = false
+            if theaterMadeFullScreen, let w, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
+            theaterMadeFullScreen = false
+        }
+    }
     private var beforePlan: Plan?
     private var watchedMTime: Date?
     private var watchTimer: Timer?
@@ -310,6 +327,8 @@ final class Store: ObservableObject {
 
     private func prepareReview() async {
         rejected = []
+        kept = []
+        reviewIndex = 0
         showBefore = false
         beforePlan = nil
         guard let rv = state?.review, rv.pending, let base = rv.base_segments else { return }
@@ -319,7 +338,25 @@ final class Store: ObservableObject {
         if let first = rv.changes.first, let t = first.t { engine.seek(max(0, t - 2)) }
     }
 
-    func toggleReject(_ c: Change) { if rejected.contains(c.id) { rejected.remove(c.id) } else { rejected.insert(c.id) } }
+    func toggleReject(_ c: Change) { decide(c, keep: rejected.contains(c.id), advance: false) }
+
+    /// Keep or undo one change; then (by default) move on to the next undecided one and play it.
+    func decide(_ c: Change, keep: Bool, advance: Bool = true) {
+        if keep { kept.insert(c.id); rejected.remove(c.id) } else { rejected.insert(c.id); kept.remove(c.id) }
+        guard advance, let all = review?.changes, !all.isEmpty else { return }
+        let start = all.firstIndex(where: { $0.id == c.id }) ?? reviewIndex
+        let order = (1...all.count).map { (start + $0) % all.count }
+        if let next = order.first(where: { !isDecided(all[$0]) }) { reviewIndex = next; jump(to: all[next]) }
+    }
+
+    func isDecided(_ c: Change) -> Bool { kept.contains(c.id) || rejected.contains(c.id) }
+
+    /// The review bar's ‹ ›: step through the changes, playing each one.
+    func stepReview(_ d: Int) {
+        guard let all = review?.changes, !all.isEmpty else { return }
+        reviewIndex = (reviewIndex + d + all.count) % all.count
+        jump(to: all[reviewIndex])
+    }
 
     func setBefore(_ before: Bool) async {
         guard before != showBefore, let s = state else { return }
@@ -328,6 +365,7 @@ final class Store: ObservableObject {
     }
 
     func jump(to c: Change) {
+        if let k = review?.changes.firstIndex(where: { $0.id == c.id }) { reviewIndex = k }
         if let t = c.t { engine.seek(max(0, t - 2), play: true) }
     }
 
