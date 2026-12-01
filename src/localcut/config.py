@@ -20,7 +20,9 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BUILTIN_STYLES = REPO_ROOT / "styles"
+# LOCALCUT_REPO: how to refer to the repository (e.g. a symlink path) — the same files, a different name shown
+# to agents and in messages; defaults to the real location.
+BUILTIN_STYLES = Path(os.environ.get("LOCALCUT_REPO") or REPO_ROOT) / "styles"
 # The user area: everything personal lives here, never in the repository.
 USER_DIR = Path(os.environ.get("LOCALCUT_HOME", Path.home() / ".config" / "localcut"))
 GLOBAL_CONFIG = USER_DIR / "config.toml"

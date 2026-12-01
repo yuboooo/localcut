@@ -39,6 +39,11 @@ enum Demo {
     }
 
     static func run(_ store: Store) async {
+        // a recorder can ask for a terminal wipe at the right moment (panel visible, final size)
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("dev.localcut.demo.clearTerminal"),
+                                                            object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { store.agent.view.feed(text: "\u{1b}[3J\u{1b}[2J\u{1b}[H"); trace("DEMO terminal wiped") }
+        }
         // the agent panel starts hidden: the agent's own start-up banner never reaches the screen
         UserDefaults.standard.set(false, forKey: "showClaude")
         for step in steps {
@@ -62,8 +67,9 @@ enum Demo {
             case "pushBanner":                               // keep the agent busy (panel hidden) until its start-up
                 // banner has scrolled out of the visible rows; each prompt is useful work, not filler
                 let prompts = step["prompts"] as? [String] ?? []
+                // (the hidden terminal is only a few rows tall, so "is it still visible" can't be judged here:
+                // send them all — long answers push the banner far above one screenful)
                 for p in prompts {
-                    if !bannerVisible(store) { break }
                     store.agent.say(p)
                     try? await Task.sleep(for: .seconds(4))
                     while Date().timeIntervalSince(store.agent.lastOutput) < 10 { try? await Task.sleep(for: .milliseconds(500)) }
@@ -113,7 +119,21 @@ enum Demo {
                 if bannerVisible(store) || !store.agent.running {
                     trace("DEMO ABORT banner visible or agent not running"); NSApp.terminate(nil)
                 }
-            case "panel":                                    // show / hide the agent panel
+            case "waitProject":                              // the user (or a driver) opens / creates a project
+                for _ in 0..<2400 where store.state == nil || store.editDir == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            case "acceptTrust":                              // the agent asks to trust a new folder: say yes
+                for _ in 0..<Int(num("tries", 3)) {
+                    let v = store.agent.view
+                    v.selectAll(); let t = (v.getSelection() ?? "").suffix(2500).lowercased(); v.selectNone()
+                    if t.contains("trust") && (t.contains("safety check") || t.contains("do you trust")) {
+                        v.send(txt: "1"); try? await Task.sleep(for: .seconds(1)); v.send(txt: "\r")
+                        trace("DEMO trust accepted")
+                    }
+                    try? await Task.sleep(for: .seconds(3))
+                }
+            case "waitNoReview":
+                for _ in 0..<2400 where store.reviewing { try? await Task.sleep(for: .milliseconds(250)) }
+                        case "panel":                                    // show / hide the agent panel
                 store.command = ((step["on"] as? Bool) ?? true) ? .showClaude : .hideClaude
             case "startAgent":                               // start the agent while its panel is hidden
                 if let d = store.editDir, let k = store.agents.agent(for: d) ?? AgentKind(rawValue: "claude") {

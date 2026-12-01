@@ -343,7 +343,9 @@ struct NewStyleSheet: View {
         if !references.isEmpty {
             msg += "First measure these reference videos with `localcut style new \(slugged) --from \(references.map { "\"\($0)\"" }.joined(separator: " "))`, look at the analysis it writes, then refine. "
         }
-        msg += "Follow the templates styles/_template.toml and styles/_template.md in the localcut repository: the colour look is [grades] base (an ffmpeg filter), "
+        // name the templates exactly, so the agent doesn't go looking through the disk for them
+        let tpl = store.styleBuiltinDir.isEmpty ? "the built-in styles folder (`localcut config paths`)" : store.styleBuiltinDir
+        msg += "Follow the templates _template.toml and _template.md in \(tpl): the colour look is [grades] base (an ffmpeg filter), "
             + "plus subtitles, music levels and loudness; the .md says in plain words how the style looks, cuts, titles and sounds. "
             + "Ask me anything that is unclear before writing, and keep it short."
         store.askClaudeAboutStyle(msg)
