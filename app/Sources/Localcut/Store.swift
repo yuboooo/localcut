@@ -6,6 +6,9 @@ import SwiftUI
 /// rebuild the preview. Undo/redo are snapshots of the segment list.
 struct SubRef: Equatable { var segment: Int; var line: Int }
 
+/// Menu-bar commands routed to the editor view.
+enum UICommand: Equatable { case export, draw, playPause, back, forward }
+
 @MainActor
 final class Store: ObservableObject {
     @Published var editDir: String?
@@ -16,6 +19,7 @@ final class Store: ObservableObject {
     @Published var recent: [ProjectEntry] = []
     @Published var renders: [RenderItem] = []
     @Published var staleTranslation: SubRef?
+    @Published var command: UICommand?
 
     // AI
     enum AIPhase: Equatable { case idle, thinking(String), proposal, failed(String) }
@@ -184,7 +188,7 @@ final class Store: ObservableObject {
         guard editDir != nil else { return }
         lastRequest = (text, t, image)
         ai = .thinking(text.isEmpty ? "Looking at your drawing…" : text)
-        engine.player.pause()
+        engine.pause()
         aiTask?.cancel()
         aiTask = Task {
             let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "AI edit")
@@ -244,7 +248,7 @@ final class Store: ObservableObject {
         exporting = true; exportDone = nil; exportLog = []
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Exporting video")
         defer { ProcessInfo.processInfo.endActivity(activity) }
-        engine.player.pause()
+        engine.pause()
         let steps: [(String, [String])] = [
             ("Making the full-quality video", ["render", "--final", "--cut", cut, "--edit-dir", editDir]),
             ("Checking it", ["verify", "--cut", cut, "--edit-dir", editDir]),
@@ -259,10 +263,13 @@ final class Store: ObservableObject {
                 guard let newest else { ok = false; break }
                 args = args.map { $0 == "__NEWEST__" ? newest.name : $0 }
             }
-            let rc = await Backend.stream(args, cwd: editDir) { line in
-                Task { @MainActor in
-                    self.exportLog.append(line)
-                    if self.exportLog.count > 400 { self.exportLog.removeFirst(100) }
+            var rc: Int32 = -1
+            for await ev in Backend.stream(args, cwd: editDir) {
+                switch ev {
+                case .line(let line):
+                    exportLog.append(line)
+                    if exportLog.count > 400 { exportLog.removeFirst(100) }
+                case .exit(let code): rc = code
                 }
             }
             if rc != 0 { ok = false; break }

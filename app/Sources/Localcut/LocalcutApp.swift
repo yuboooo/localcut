@@ -10,13 +10,22 @@ struct LocalcutApp: App {
         // background (e.g. by an agent); SwiftUI only opens a WindowGroup window once the app becomes active.
         Settings { EmptyView() }
             .commands {
+                CommandGroup(replacing: .appSettings) {}              // no empty Settings window
                 CommandGroup(replacing: .newItem) {
                     Button("Open Folder…") { AppDelegate.shared?.openPanel() }.keyboardShortcut("o")
                 }
-                CommandMenu("Playback") {
-                    Button("Play / Pause") { AppDelegate.shared?.store.engine.toggle() }.keyboardShortcut("k", modifiers: [])
-                    Button("Back 2 Seconds") { AppDelegate.shared?.store.engine.step(-2) }.keyboardShortcut("j", modifiers: [])
-                    Button("Forward 2 Seconds") { AppDelegate.shared?.store.engine.step(2) }.keyboardShortcut("l", modifiers: [])
+                // ⌘Z edits text while a text field is focused, otherwise undoes the last change to the film
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo") { AppDelegate.shared?.undo(redo: false) }.keyboardShortcut("z")
+                    Button("Redo") { AppDelegate.shared?.undo(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
+                }
+                CommandMenu("Film") {
+                    Button("Play / Pause") { AppDelegate.shared?.store.command = .playPause }
+                    Button("Back 2 Seconds") { AppDelegate.shared?.store.command = .back }.keyboardShortcut(.leftArrow, modifiers: .command)
+                    Button("Forward 2 Seconds") { AppDelegate.shared?.store.command = .forward }.keyboardShortcut(.rightArrow, modifiers: .command)
+                    Divider()
+                    Button("Draw on Frame") { AppDelegate.shared?.store.command = .draw }.keyboardShortcut("d")
+                    Button("Export…") { AppDelegate.shared?.store.command = .export }.keyboardShortcut("e")
                 }
             }
     }
@@ -31,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         AppDelegate.shared = self
         Debug.store = store
+        Task.detached(priority: .utility) { _ = Backend.environment }   // resolve the login PATH once, early
         NSApp.setActivationPolicy(.regular)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -76,6 +86,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func undo(redo: Bool) {
+        if let r = NSApp.keyWindow?.firstResponder as? NSText, r.isEditable {
+            NSApp.sendAction(redo ? Selector(("redo:")) : Selector(("undo:")), to: nil, from: nil)
+            return
+        }
+        Task { redo ? await store.redo() : await store.undo() }
+    }
+
     func openPanel() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false
@@ -118,7 +136,18 @@ enum Debug {
         guard let store else { return }
         func labels() -> String { (store.state?.plan?.ranges ?? []).map { $0.label }.joined(separator: " | ") }
         for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(500)) }
-        trace("ST loaded: \(labels())")
+        trace("ST loaded: \(store.state?.plan?.ranges.count ?? 0) shots")
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_READONLY"] != nil {   // never edits the project
+            for _ in 0..<60 where store.engine.building || store.engine.duration == 0 { try? await Task.sleep(for: .milliseconds(250)) }
+            store.engine.seek(7.5, play: true)
+            try? await Task.sleep(for: .seconds(3))
+            trace("ST playback: time=\(String(format: "%.2f", store.engine.time)) playing=\(store.engine.isPlaying) shot=\(store.engine.currentSegment.map(String.init) ?? "-")")
+            store.engine.pause()
+            snapshot(to: dir + "/real")
+            trace("ST done (read-only)")
+            return
+        }
+        trace("ST order: \(labels())")
         await store.move(from: IndexSet(integer: 0), to: 2)
         trace("ST moved 0→2: \(labels()) err=\(store.error ?? "-")")
         await store.undo()

@@ -5,11 +5,12 @@ import AppKit
 /// subtitle (Enter saves), right-click for more.
 struct ScriptView: View {
     @EnvironmentObject var store: Store
-    @ObservedObject var engine: PreviewEngine
+    let engine: PreviewEngine
 
     var body: some View {
         let ranges = store.plan?.ranges ?? []
-        let current = store.segmentIndex(at: engine.time)
+        let current = engine.currentSegment                     // changes once per shot, not every frame
+        let hints = store.showingProposal ? [:] : Dictionary(grouping: store.state?.hints ?? [], by: \.segment)
         ScrollViewReader { proxy in
             List {
                 if let problems = store.state?.problems, !problems.isEmpty, !store.showingProposal {
@@ -25,7 +26,7 @@ struct ScriptView: View {
                 Section {
                     ForEach(ranges) { r in
                         ShotRow(r: r, isCurrent: r.i == current,
-                                hints: (store.state?.hints ?? []).filter { $0.segment == r.i && !store.showingProposal },
+                                hints: hints[r.i] ?? [],
                                 editable: !store.showingProposal)
                             .id(r.i)
                             .listRowSeparator(.hidden)
@@ -65,7 +66,7 @@ struct ShotRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
                     Text(String(format: r.dur < 10 ? "%.1fs" : "%.0fs", r.dur))
-                        .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                        .font(.caption2.weight(.semibold)).monospacedDigit()
                         .padding(.horizontal, 4).padding(.vertical, 1)
                         .background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white).padding(3)
                 }
@@ -161,29 +162,67 @@ struct SubLine: View {
 struct Tag: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 1)
+        Text(text).font(.caption2.weight(.semibold)).padding(.horizontal, 5).padding(.vertical, 1)
             .background(.quaternary, in: Capsule())
     }
 }
 
 struct Thumb: View {
     let path: String?
+    @State private var image: CGImage?
     var body: some View {
-        if let path, let img = ThumbCache.shared.image(path) {
-            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-        } else {
-            Rectangle().fill(.quaternary)
+        Group {
+            if let image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill) }
+            else { Rectangle().fill(.quaternary) }
+        }
+        .task(id: path) {
+            guard let path else { image = nil; return }
+            image = await ImageStore.shared.image(path, maxPixel: 240)
         }
     }
 }
 
-final class ThumbCache {
-    static let shared = ThumbCache()
-    private let cache = NSCache<NSString, NSImage>()
-    func image(_ path: String) -> NSImage? {
-        if let i = cache.object(forKey: path as NSString) { return i }
-        guard let i = NSImage(contentsOfFile: path) else { return nil }
-        cache.setObject(i, forKey: path as NSString)
-        return i
+/// Decodes images off the main thread (ImageIO thumbnails) and caches them. Views only look results up.
+final class ImageStore: @unchecked Sendable {
+    static let shared = ImageStore()
+    private let cache = NSCache<NSString, CGImage>()
+    private let queue = DispatchQueue(label: "localcut.images", qos: .userInitiated, attributes: .concurrent)
+
+    init() { cache.totalCostLimit = 400 * 1024 * 1024 }
+
+    private func key(_ path: String, _ maxPixel: Int) -> NSString { "\(maxPixel)|\(path)" as NSString }
+
+    /// Already decoded? (never decodes — safe to call from a view body)
+    func cached(_ path: String, maxPixel: Int) -> CGImage? { cache.object(forKey: key(path, maxPixel)) }
+
+    func image(_ path: String, maxPixel: Int) async -> CGImage? {
+        if let c = cached(path, maxPixel: maxPixel) { return c }
+        return await withCheckedContinuation { cont in
+            queue.async {
+                let img = Self.decode(path, maxPixel: maxPixel)
+                if let img { self.cache.setObject(img, forKey: self.key(path, maxPixel), cost: img.bytesPerRow * img.height) }
+                cont.resume(returning: img)
+            }
+        }
+    }
+
+    /// Decode a list ahead of time (e.g. the frames of a graphics overlay).
+    func preload(_ paths: [String], maxPixel: Int) {
+        for p in paths where cached(p, maxPixel: maxPixel) == nil {
+            queue.async {
+                if let img = Self.decode(p, maxPixel: maxPixel) {
+                    self.cache.setObject(img, forKey: self.key(p, maxPixel), cost: img.bytesPerRow * img.height)
+                }
+            }
+        }
+    }
+
+    static func decode(_ path: String, maxPixel: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceShouldCacheImmediately: true]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 }

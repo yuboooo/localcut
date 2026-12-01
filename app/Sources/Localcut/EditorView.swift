@@ -3,16 +3,31 @@ import AppKit
 
 struct EditorView: View {
     @EnvironmentObject var store: Store
-    @ObservedObject var engine: PreviewEngine
+    let engine: PreviewEngine
     @State private var drawing = DrawingState()
     @State private var showExport = false
+    @FocusState private var playerFocused: Bool
 
     var body: some View {
         HSplitView {
             VStack(spacing: 14) {
                 if let s = store.state {
                     PlayerStage(engine: engine, plan: store.plan, canvas: s.project.canvas, drawing: $drawing)
-                        .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+                        .focusable()
+                        .focusEffectDisabled()
+                        .focused($playerFocused)
+                        .onTapGesture { playerFocused = true }
+                        // J / K / L and space only while no text field has focus (a focused field gets keys first)
+                        .onKeyPress(characters: CharacterSet(charactersIn: "jklJKL ")) { press in
+                            guard !drawing.active else { return .ignored }
+                            switch press.characters.lowercased() {
+                            case " ", "k": engine.toggle()
+                            case "j": engine.step(-2)
+                            case "l": engine.step(2)
+                            default: return .ignored
+                            }
+                            return .handled
+                        }
                         .overlay(alignment: .topLeading) {
                             if store.showingProposal {
                                 Label("Previewing the suggested change", systemImage: "sparkles")
@@ -38,10 +53,23 @@ struct EditorView: View {
         .toolbar { toolbar }
         .navigationTitle(store.state?.project.title ?? "localcut")
         .sheet(isPresented: $showExport) { ExportSheet().environmentObject(store) }
-        .onKeyPress(.space) {
-            guard !drawing.active else { return .ignored }
-            engine.toggle(); return .handled
+        .onAppear { playerFocused = true }
+        .onChange(of: store.command) { _, c in
+            guard let c else { return }
+            store.command = nil
+            switch c {
+            case .export: if !store.showingProposal { showExport = true }
+            case .draw: drawing.active ? (drawing = DrawingState()) : startDrawing()
+            case .playPause: engine.toggle()
+            case .back: engine.step(-2)
+            case .forward: engine.step(2)
+            }
         }
+    }
+
+    func startDrawing() {
+        engine.pause()
+        drawing = DrawingState(active: true, time: engine.time)
     }
 
     @ToolbarContentBuilder var toolbar: some ToolbarContent {
@@ -57,9 +85,9 @@ struct EditorView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             if store.saving || engine.building { ProgressView().controlSize(.small) }
             Button { Task { await store.undo() } } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                .disabled(!store.canUndo || store.showingProposal).keyboardShortcut("z", modifiers: .command)
+                .disabled(!store.canUndo || store.showingProposal).help("Undo (⌘Z)")
             Button { Task { await store.redo() } } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
-                .disabled(!store.canRedo || store.showingProposal).keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!store.canRedo || store.showingProposal).help("Redo (⇧⌘Z)")
             Menu {
                 let mine = store.renders.filter { $0.cut == store.cut }.sorted { $0.mtime > $1.mtime }
                 if mine.isEmpty { Text("Nothing exported yet") }
@@ -70,7 +98,7 @@ struct EditorView: View {
                 Button("Open exports folder") { store.revealExports() }
             } label: { Label("Exports", systemImage: "film.stack") }
             Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).help("Export (⌘E)")
                 .disabled(store.showingProposal)
         }
     }
@@ -79,7 +107,7 @@ struct EditorView: View {
 /// "Tell localcut what to change" — the one input. Pen = draw on the frame first.
 struct AskBar: View {
     @EnvironmentObject var store: Store
-    @ObservedObject var engine: PreviewEngine
+    let engine: PreviewEngine
     @Binding var drawing: DrawingState
     let canvas: Canvas
     @State private var text = ""
@@ -95,14 +123,16 @@ struct AskBar: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(drawing.active ? Color.accentColor : Color.secondary)
-            .help("Draw on the frame")
+            .help("Draw on the frame (⌘D)")
+            .accessibilityLabel(drawing.active ? "Stop drawing" : "Draw on the frame")
             .disabled(busy)
             if drawing.active {
                 ColorDots(selection: $drawing.color)
                 Button("Clear") { drawing.strokes = [] }.buttonStyle(.borderless).disabled(drawing.strokes.isEmpty)
             }
             HStack(spacing: 8) {
-                Text(timecode(drawing.active ? drawing.time : engine.time)).monospacedDigit().foregroundStyle(.secondary).font(.callout)
+                if drawing.active { Text(timecode(drawing.time)).monospacedDigit().foregroundStyle(.secondary).font(.callout) }
+                else { PlayheadLabel(engine: engine) }
                 TextField(drawing.active ? "What should this become? e.g. “a thin white frame like a Xiaohongshu post”"
                                          : "Tell localcut what to change — e.g. “cut this shorter”, “add a laugh reaction here”",
                           text: $text)
@@ -116,7 +146,8 @@ struct AskBar: View {
             .overlay(Capsule().strokeBorder(.quaternary))
             Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)) }
                 .buttonStyle(.plain).foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
-                .disabled(!canSend).keyboardShortcut(.return, modifiers: .command)
+                .disabled(!canSend)
+                .accessibilityLabel("Send")
         }
     }
 
@@ -124,7 +155,7 @@ struct AskBar: View {
 
     func toggleDraw() {
         if drawing.active { drawing = DrawingState() } else {
-            engine.player.pause()
+            engine.pause()
             drawing = DrawingState(active: true, time: engine.time)
         }
     }
@@ -146,6 +177,12 @@ struct AskBar: View {
         }
         text = ""
     }
+}
+
+/// The playhead time — a leaf view, so only it redraws 30×/s.
+struct PlayheadLabel: View {
+    let engine: PreviewEngine
+    var body: some View { Text(timecode(engine.time)).monospacedDigit().foregroundStyle(.secondary).font(.callout) }
 }
 
 struct ColorDots: View {
@@ -188,7 +225,8 @@ struct AICard: View {
                 Spacer(minLength: 8)
                 Button("Undo") { store.discardProposal() }.keyboardShortcut(.escape, modifiers: [])
                 Button("Try again") { store.tryAgain() }
-                Button("Keep") { Task { await store.keepProposal() } }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: [])
+                Button("Keep") { Task { await store.keepProposal() } }.buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.return, modifiers: .command).help("Keep (⌘↩)")
             }
             .card()
         case .failed(let msg):

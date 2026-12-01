@@ -16,7 +16,7 @@ struct AVPlayerViewRep: NSViewRepresentable {
 
 /// The video with everything the final render will burn in, drawn live: subtitles, title cards, graphics.
 struct PlayerStage: View {
-    @ObservedObject var engine: PreviewEngine
+    let engine: PreviewEngine
     let plan: Plan?
     let canvas: Canvas
     @Binding var drawing: DrawingState
@@ -28,8 +28,8 @@ struct PlayerStage: View {
                 Color.black
                 AVPlayerViewRep(player: engine.player)
                 ZStack {
-                    GraphicsLayer(plan: plan, time: engine.time)
-                    CaptionLayer(plan: plan, time: engine.time, scale: fitted.width / canvas.width)
+                    GraphicsLayer(plan: plan, engine: engine)
+                    CaptionLayer(plan: plan, engine: engine, scale: fitted.width / canvas.width)
                     if drawing.active { DrawingCanvas(state: $drawing) }
                 }
                 .frame(width: fitted.width, height: fitted.height)
@@ -48,10 +48,11 @@ struct PlayerStage: View {
 
 struct CaptionLayer: View {
     let plan: Plan?
-    let time: Double
+    let engine: PreviewEngine                 // read `time` here so only this layer redraws every frame
     let scale: Double
 
     var body: some View {
+        let time = engine.time
         let subs = (plan?.ranges ?? []).flatMap { $0.subs }.filter { time >= $0.t0 && time < $0.t1 }
         let caps = (plan?.captions ?? []).filter { time >= $0.start && time < $0.end }
         ZStack {
@@ -82,31 +83,29 @@ struct CaptionLayer: View {
     }
 }
 
-/// Graphics overlays: a PNG, or PNG frames played at the overlay's fps.
+/// Graphics overlays: a PNG, or PNG frames played at the overlay's fps. Frames are decoded ahead of time
+/// (ImageStore.preload); the body only looks them up.
 struct GraphicsLayer: View {
     let plan: Plan?
-    let time: Double
-    @State private var cache: [String: NSImage] = [:]
+    let engine: PreviewEngine
+    static let maxPixel = 1280
 
     var body: some View {
+        let time = engine.time
         let active = (plan?.overlays ?? []).filter { time >= $0.start_in_output && time < $0.start_in_output + $0.duration }
         ZStack {
             ForEach(active, id: \.self) { o in
                 if !o.frames.isEmpty {
                     let k = min(o.frames.count - 1, max(0, Int((time - o.start_in_output) * o.fps)))
-                    if let img = image(o.frames[k]) {
-                        Image(nsImage: img).resizable().scaledToFit()
+                    if let img = ImageStore.shared.cached(o.frames[k], maxPixel: Self.maxPixel) {
+                        Image(decorative: img, scale: 1).resizable().scaledToFit()
                     }
                 }
             }
         }
         .allowsHitTesting(false)
-    }
-
-    func image(_ path: String) -> NSImage? {
-        if let i = cache[path] { return i }
-        guard let i = NSImage(contentsOfFile: path) else { return nil }
-        DispatchQueue.main.async { cache[path] = i }
-        return i
+        .onChange(of: plan?.overlays ?? [], initial: true) { _, ovs in
+            ImageStore.shared.preload(ovs.flatMap { $0.frames }, maxPixel: Self.maxPixel)
+        }
     }
 }

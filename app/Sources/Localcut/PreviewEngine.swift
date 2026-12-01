@@ -2,31 +2,57 @@ import AVFoundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import AppKit
+import Observation
 
 /// Instant preview: plays the planned cut straight from the original footage — no rendering.
 /// One video track and one audio track hold every segment in order (speed, freeze, mute applied); a Core Image
 /// handler orients and fits each frame into the canvas (black, blurred or cropped fill); music is laid under it
 /// with dialogue ducking. Subtitles, captions and graphics are drawn on top by SwiftUI (see PlayerView).
-@MainActor
-final class PreviewEngine: ObservableObject {
-    let player = AVPlayer()
-    @Published var time: Double = 0
-    @Published var duration: Double = 0
-    @Published var isPlaying = false
-    @Published var building = false
+///
+/// @Observable so views depend only on what they read: the playhead (`time`) changes 30×/s and is read only by
+/// small leaf views; the script list reads `currentSegment`, which changes once per shot.
+@Observable @MainActor
+final class PreviewEngine {
+    @ObservationIgnored let player = AVPlayer()
+    var time: Double = 0
+    var duration: Double = 0
+    var isPlaying = false
+    var building = false
+    private(set) var currentSegment: Int?
 
-    private var assets: [String: AVURLAsset] = [:]
-    private var trackInfo: [String: (CGAffineTransform, CGSize)] = [:]
-    private var observer: Any?
-    private var generation = 0
+    @ObservationIgnored private var assets: [String: AVURLAsset] = [:]
+    @ObservationIgnored private var trackInfo: [String: (CGAffineTransform, CGSize)] = [:]
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var timeTask: Task<Void, Never>?
+    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var segmentStarts: [(t: Double, end: Double, i: Int)] = []
+    /// One reused Core Image context for every preview frame (Rec. 709 output).
+    @ObservationIgnored nonisolated static let ciContext = CIContext(options: [
+        .workingColorSpace: CGColorSpace(name: CGColorSpace.itur_709) as Any,
+        .outputColorSpace: CGColorSpace(name: CGColorSpace.itur_709) as Any,
+    ])
 
     init() {
         player.actionAtItemEnd = .pause
-        observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.time = t.seconds
-                self.isPlaying = self.player.rate != 0
+        statusObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] p, _ in
+            let playing = p.timeControlStatus != .paused
+            Task { @MainActor [weak self] in self?.isPlaying = playing }
+        }
+    }
+
+    private func setTime(_ t: Double) {
+        time = t
+        let seg = segmentStarts.first(where: { t >= $0.t && t < $0.end })?.i
+        if seg != currentSegment { currentSegment = seg }
+    }
+
+    /// Playhead updates for the current item (restarted whenever the item changes).
+    private func followTime(of item: AVPlayerItem) {
+        timeTask?.cancel()
+        timeTask = Task { @MainActor [weak self] in
+            for await t in item.integratedTimeline.periodicTimes(forInterval: CMTime(value: 1, timescale: 30)) {
+                guard let self, !Task.isCancelled else { return }
+                self.setTime(t.seconds)
             }
         }
     }
@@ -46,7 +72,6 @@ final class PreviewEngine: ObservableObject {
             player.replaceCurrentItem(with: nil); duration = 0; return
         }
         building = true
-        trace("engine: building \(plan.ranges.count)")
         defer { if gen == generation { building = false } }
         let keep = seekTo ?? time
         let wasPlaying = autoplay || player.rate != 0
@@ -98,7 +123,6 @@ final class PreviewEngine: ObservableObject {
             audioVolumes.append((outRange, Float(pow(10, r.gain_db / 20))))
             cursor = end
         }
-        trace("engine: tracks inserted, \(segs.count) segs, \(cursor.seconds)s")
         guard gen == generation else { return }
 
         // music bed, ducked under speech
@@ -106,17 +130,13 @@ final class PreviewEngine: ObservableObject {
         let srcParams = AVMutableAudioMixInputParameters(track: aTrack)
         for (range, vol) in audioVolumes { srcParams.setVolume(min(vol, 4), at: range.start) }
         mixParams.append(srcParams)
-        trace("engine: source mix ready; music=\(plan.music?.path ?? "none")")
         if let m = plan.music, FileManager.default.fileExists(atPath: m.path) {
             let ma = asset(m.path)
-            trace("engine: loading music tracks")
             if let mt = try? await ma.loadTracks(withMediaType: .audio).first,
                let mTrack = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
-                trace("engine: music track loaded")
                 let songLen = ((try? await mt.load(.timeRange))?.duration.seconds).flatMap { $0.isFinite ? $0 : nil } ?? 0
                 let total = cursor.seconds
                 let s0 = max(0, m.start)
-                trace("engine: song length \(songLen)")
                 var at = 0.0, loops = 0
                 while at < total - 0.01, songLen - s0 > 0.5, loops < 50 {   // loop the song if the film is longer
                     let len = min(songLen - s0, total - at)
@@ -125,7 +145,6 @@ final class PreviewEngine: ObservableObject {
                                                 of: mt, at: CMTime(seconds: at, preferredTimescale: ts))
                     at += len; loops += 1
                 }
-                trace("engine: music inserted x\(loops)")
                 let p = AVMutableAudioMixInputParameters(track: mTrack)
                 let bed = Float(pow(10, m.gain_db / 20)), duck = Float(pow(10, m.duck_db / 20))
                 p.setVolume(bed, at: .zero)
@@ -150,16 +169,16 @@ final class PreviewEngine: ObservableObject {
                                                            duration: CMTime(seconds: d, preferredTimescale: ts)))
                     cursorT = t + d
                 }
-                for (a, b) in merged where b + 0.4 < fadeStart {
+                var ducked = false
+                for (a, b) in merged where a + 0.2 < fadeStart {
                     ramp(bed, duck, a, 0.2)
-                    ramp(duck, bed, max(b, a + 0.2), 0.4)
+                    if b + 0.4 < fadeStart { ramp(duck, bed, max(b, a + 0.2), 0.4) } else { ducked = true; break }
                 }
-                ramp(bed, 0, fadeStart, endAt - fadeStart)
+                ramp(ducked ? duck : bed, 0, max(fadeStart, cursorT), endAt - max(fadeStart, cursorT))
                 mixParams.append(p)
             }
         }
 
-        trace("engine: music done")
         // frame fitting: orientation + canvas fill
         let size = CGSize(width: canvas.width, height: canvas.height)
         let info = trackInfo
@@ -173,13 +192,16 @@ final class PreviewEngine: ObservableObject {
                 img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
                 img = PreviewEngine.fit(img, into: size, mode: seg.fit)
             }
-            request.finish(with: img.cropped(to: CGRect(origin: .zero, size: size)), context: nil)
+            request.finish(with: img.cropped(to: CGRect(origin: .zero, size: size)), context: PreviewEngine.ciContext)
         }
-        guard let made = try? await AVMutableVideoComposition.videoComposition(with: comp, applyingCIFiltersWithHandler: handler) else { return }
-        let vc = made.mutableCopy() as! AVMutableVideoComposition
-        trace("engine: video composition made")
+        // (deprecated in the 26 SDK; the replacement can't set a custom render size without a custom compositor)
+        guard let vc = try? await AVMutableVideoComposition.videoComposition(with: comp, applyingCIFiltersWithHandler: handler) else { return }
         vc.renderSize = size
+        vc.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid      // otherwise frameDuration is ignored
         vc.frameDuration = CMTime(value: 1, timescale: 30)
+        vc.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+        vc.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+        vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
 
         let item = AVPlayerItem(asset: comp)
         item.videoComposition = vc
@@ -189,11 +211,12 @@ final class PreviewEngine: ObservableObject {
         item.audioTimePitchAlgorithm = .spectral
         guard gen == generation else { return }
         player.replaceCurrentItem(with: item)
-        trace("engine: item set")
+        segmentStarts = segs.map { (t: $0.0.start.seconds, end: $0.0.end.seconds, i: $0.2.i) }
+        followTime(of: item)
         duration = cursor.seconds
         await player.seek(to: CMTime(seconds: min(keep, max(0, duration - 0.05)), preferredTimescale: 600),
                           toleranceBefore: .zero, toleranceAfter: .zero)
-        trace("engine: seeked")
+        setTime(player.currentTime().seconds)
         if wasPlaying { player.play() }
     }
 
@@ -216,10 +239,17 @@ final class PreviewEngine: ObservableObject {
         case "black":
             return scaled(contain).composited(over: CIImage(color: .black).cropped(to: canvas))
         default:                                                   // blur: blurred, darkened copy behind
-            let bg = scaled(cover).clampedToExtent()
-                .applyingGaussianBlur(sigma: 40)
+            // blur a 1/8-size copy (cheap), then scale it back up behind the frame
+            let small = img.transformed(by: CGAffineTransform(scaleX: cover / 8, y: cover / 8))
+            let bg = small.clampedToExtent()
+                .applyingGaussianBlur(sigma: 5)
                 .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.15, kCIInputSaturationKey: 0.9])
-                .cropped(to: canvas)
+                .cropped(to: small.extent)
+                .transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+            let placed = bg.transformed(by: CGAffineTransform(translationX: (size.width - bg.extent.width) / 2 - bg.extent.minX,
+                                                              y: (size.height - bg.extent.height) / 2 - bg.extent.minY))
+                .clampedToExtent().cropped(to: canvas)
+            return scaled(contain).composited(over: placed)
             return scaled(contain).composited(over: bg)
         }
     }
@@ -231,6 +261,7 @@ final class PreviewEngine: ObservableObject {
         if play { player.play() }
     }
     func step(_ d: Double) { seek(time + d) }
+    func pause() { player.pause() }
 
     /// The current frame as the viewer sees it (for drawing on).
     func snapshot(at t: Double) async -> CGImage? {
