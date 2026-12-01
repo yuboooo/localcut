@@ -1,12 +1,13 @@
 #!/bin/zsh
 # Build the localcut Mac app → app/build/localcut.app
 #   app/build.sh                    build
-#   app/build.sh --install          build and copy to ~/Applications/localcut.app
+#   app/build.sh --install          build and move to ~/Applications/localcut.app (one copy on the Mac)
 #   app/build.sh --open [folder]    build and open (optionally a project folder)
 set -e
 cd "$(dirname "$0")"
 swift build -c release
 APP=build/localcut.app
+mkdir -p build && touch build/.metadata_never_index      # keep the build copy out of Spotlight / Launchpad
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Localcut "$APP/Contents/MacOS/localcut"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
@@ -30,7 +31,7 @@ PLIST
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 echo "built $PWD/$APP"
 if [[ "$1" == "--install" ]]; then
-  mkdir -p ~/Applications && rm -rf ~/Applications/localcut.app && cp -R "$APP" ~/Applications/
+  mkdir -p ~/Applications && rm -rf ~/Applications/localcut.app && mv "$APP" ~/Applications/
   echo "installed ~/Applications/localcut.app"
 fi
 if [[ "$1" == "--open" ]]; then

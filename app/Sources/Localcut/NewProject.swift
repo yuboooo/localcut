@@ -54,7 +54,7 @@ struct NewProjectSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What happens next").font(.subheadline.weight(.semibold))
                     step(1, "The project opens right away with all \(info.videos ?? 0) videos on the timeline, in the order you shot them.")
-                    step(2, "localcut prepares the footage in the background — about \(estimate) — so subtitles, waveforms and Claude can use it. You can keep working.")
+                    step(2, "localcut prepares the footage in the background — about \(estimate) — so subtitles, waveforms and \(store.agentName) can use it. You can keep working.")
                     step(3, "Your videos stay where they are and are never changed; localcut works in an “edit” folder inside.")
                 }
                 .font(.callout).foregroundStyle(.secondary)
@@ -181,9 +181,9 @@ struct PrepDetails: View {
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
-                row(1, "Listening to speech", "Turns every spoken word into text with timings — this is what subtitles and Claude read.",
+                row(1, "Listening to speech", "Turns every spoken word into text with timings — this is what subtitles and \(store.agentName) read.",
                     stage: "speech", p: p)
-                row(2, "Finding shots", "Detects every camera cut and saves frames, so the timeline and Claude can see the footage.",
+                row(2, "Finding shots", "Detects every camera cut and saves frames, so the timeline and \(store.agentName) can see the footage.",
                     stage: "shots", p: p)
                 row(3, "Building the script", "Writes the readable overview of all takes.", stage: "reading", p: p)
             }
@@ -194,7 +194,7 @@ struct PrepDetails: View {
             }
             Text(store.prepRunning
                  ? "Runs on this Mac — nothing is uploaded. You can keep editing; subtitles and waveforms fill in as it goes."
-                 : "Needed for subtitles, waveforms and for Claude to understand the footage. Runs on this Mac; nothing is uploaded.")
+                 : "Needed for subtitles, waveforms and for \(store.agentName) to understand the footage. Runs on this Mac; nothing is uploaded.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Keep this Mac awake while preparing", isOn: Binding(
                 get: { UserDefaults.standard.bool(forKey: "keepAwakeWhilePreparing") },
@@ -279,6 +279,7 @@ struct SettingsSheet: View {
                         Text("A style sets the colour look, subtitle look and music levels. The colour look shows in exports; the preview here shows the cut, subtitles and sound.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    if let d = store.editDir { AgentSettings(agents: store.agents, editDir: d) }
                     Section("Music") {
                         Picker("Track", selection: Binding(get: { st.music.file ?? "" }, set: { change(["music_file": .string($0)]) })) {
                             Text("No music").tag("")
@@ -312,7 +313,7 @@ struct SettingsSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 520, height: 560)
+        .frame(width: 520, height: 640)
         .task { await store.loadSettings(); sync() }
         .onChange(of: store.settings) { _, _ in sync() }
     }
@@ -357,5 +358,33 @@ struct OpeningCard: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 22))
         }
         .transition(.opacity)
+    }
+}
+
+
+/// Settings → Agent: who edits this project, and the default for every project.
+struct AgentSettings: View {
+    @ObservedObject var agents: Agents
+    let editDir: String
+    var body: some View {
+        Section {
+            Picker("This project", selection: Binding(get: { agents.projectChoice(editDir) },
+                                                      set: { agents.setProjectChoice($0, for: editDir) })) {
+                Text("Default (\(agents.defaultAgent?.name ?? "not set"))").tag(AgentKind?.none)
+                ForEach(AgentKind.allCases) { k in
+                    Text(k.name + (agents.installed.contains(k) ? "" : " — not installed")).tag(AgentKind?.some(k))
+                }
+            }
+            Picker("Default for all projects", selection: $agents.defaultAgent) {
+                if agents.defaultAgent == nil { Text("Not set").tag(AgentKind?.none) }
+                ForEach(AgentKind.allCases) { k in
+                    Text(k.name + (agents.installed.contains(k) ? "" : " — not installed")).tag(AgentKind?.some(k))
+                }
+            }
+        } header: { Text("Agent") } footer: {
+            Text("The AI that edits with you, running on this Mac. Switching starts it fresh in this project.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .task { if !agents.checked { await agents.detect() } }
     }
 }

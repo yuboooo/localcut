@@ -455,10 +455,14 @@ def main(cmd: str, argv: list[str], edit: Path, fcpxml_args=None) -> None:
         ap.add_argument("--yes", action="store_true", help="actually do it (default: dry run)")
     if cmd == "status":
         ap.add_argument("--brief", action="store_true", help="a few lines for an agent: what is ready, what to do now")
+        ap.add_argument("--quiet-outside", action="store_true",
+                        help="print nothing (and succeed) when not inside a localcut project — for global agent hooks")
     args = ap.parse_args(argv)
     brief = getattr(args, "brief", False)
     L = Layout(args.edit_dir.resolve() if args.edit_dir else edit)
     if not L.project_toml.exists():
+        if getattr(args, "quiet_outside", False):
+            return
         raise SystemExit(f"not a localcut project (no project.toml): {L.edit}")
     if cmd == "status":
         if brief:

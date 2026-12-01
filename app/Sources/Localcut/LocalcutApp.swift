@@ -26,7 +26,7 @@ struct LocalcutApp: App {
                     Button("Redo") { AppDelegate.shared?.undo(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
                 }
                 CommandGroup(after: .sidebar) {
-                    Button("Show / Hide Claude") { AppDelegate.shared?.store.command = .toggleClaude }
+                    Button("Show / Hide Agent") { AppDelegate.shared?.store.command = .toggleClaude }
                         .keyboardShortcut("i", modifiers: [.command, .option])
                 }
                 SidebarCommands()
@@ -61,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "localcut"
-        w.titlebarAppearsTransparent = false
+        w.titlebarAppearsTransparent = true               // macOS 26: content runs under the glass toolbar,
+        w.titlebarSeparatorStyle = .none                   // no hairline — the scroll edge effect separates instead
         w.toolbarStyle = .unified
         w.minSize = NSSize(width: 960, height: 640)
         let host = NSHostingView(rootView: RootView().environmentObject(store))
@@ -110,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ n: Notification) {
-        store.claude.stop()
+        store.agent.stop()
         Task { await BackendServer.shared.stop() }
     }
 
@@ -312,15 +313,15 @@ enum Debug {
         }
                 // end to end: ask the embedded Claude for a change → its edit shows up for review
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_CLAUDE"] != nil {
-            for _ in 0..<40 where !store.claude.running { try? await Task.sleep(for: .milliseconds(500)) }
+            for _ in 0..<40 where !store.agent.running { try? await Task.sleep(for: .milliseconds(500)) }
             try? await Task.sleep(for: .seconds(6))                       // let Claude Code finish starting
             store.engine.seek(10.0)
             try? await Task.sleep(for: .milliseconds(500))
             store.tellClaude("Make this last shot about one second shorter.")
             for _ in 0..<240 where !store.reviewing { try? await Task.sleep(for: .milliseconds(500)) }
             trace("ST claude review: pending=\(store.reviewing) changes=\((store.review?.changes ?? []).map { "\($0.label): \($0.detail)" })")
-            store.claude.view.selectAll()
-            try? (store.claude.view.getSelection() ?? "").write(toFile: dir + "/terminal.txt", atomically: true, encoding: .utf8)
+            store.agent.view.selectAll()
+            try? (store.agent.view.getSelection() ?? "").write(toFile: dir + "/terminal.txt", atomically: true, encoding: .utf8)
             snapshot(to: dir + "/5-claude")
             trace("ST done (claude)")
             return
@@ -350,11 +351,11 @@ enum Debug {
             await store.nudge(segment: 0, edge: "out", frames: 3)
             trace("ST nudge: first out=\(store.state?.segments.first?["out"]?.double ?? -1)")
             store.selection = 0
-            trace("ST claude running=\(store.claude.running) note=\(store.claude.exitNote ?? "-")")
+            trace("ST claude running=\(store.agent.running) note=\(store.agent.exitNote ?? "-")")
             try? await Task.sleep(for: .seconds(8))
             snapshot(to: dir + "/4-after")
-            store.claude.view.selectAll()
-            let text = store.claude.view.getSelection() ?? "(empty)"
+            store.agent.view.selectAll()
+            let text = store.agent.view.getSelection() ?? "(empty)"
             try? text.write(toFile: dir + "/terminal.txt", atomically: true, encoding: .utf8)
             trace("ST done (review)")
             return

@@ -54,7 +54,10 @@ final class Store: ObservableObject {
     private var beforePlan: Plan?
     private var watchedMTime: Date?
     private var watchTimer: Timer?
-    let claude = ClaudeSession()
+    let agent = AgentSession()
+    let agents = Agents()
+    /// What the UI calls the agent in sentences ("Tell Claude …").
+    var agentName: String { (agent.kind ?? agents.agent(for: editDir))?.short ?? "the agent" }
     @Published var selection: Int?
 
     private var undoStack: [[JSON]] = []
@@ -104,7 +107,7 @@ final class Store: ObservableObject {
         opening = (URL(fileURLWithPath: d).deletingLastPathComponent().lastPathComponent)
         defer { opening = nil }
         trace("open \(d)")
-        if d != editDir { claude.stop() }
+        if d != editDir { agent.stop() }
         editDir = d
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil {      // tests never become "last project"
             UserDefaults.standard.set(d, forKey: "lastProject")
@@ -138,12 +141,12 @@ final class Store: ObservableObject {
         let flag = dir + "/work/app/greeted"
         guard !FileManager.default.fileExists(atPath: flag) else { return }
         Task {
-            for _ in 0..<60 where !claude.running { try? await Task.sleep(for: .milliseconds(500)) }
+            for _ in 0..<60 where !agent.running { try? await Task.sleep(for: .milliseconds(500)) }
             try? await Task.sleep(for: .seconds(5))                          // let Claude Code finish starting
-            guard claude.running, editDir == dir else { return }
+            guard agent.running, editDir == dir else { return }
             try? FileManager.default.createDirectory(atPath: dir + "/work/app", withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: flag, contents: Data())
-            claude.say("(from the localcut app) I just created this project. Welcome me in a few short lines, in my language: "
+            agent.say("(from the localcut app) I just created this project. Welcome me in a few short lines, in my language: "
                        + "what is ready now and what is still being prepared, then the choices I can make — what kind of film, "
                        + "a style, music — and ask what I'd like. Don't change anything yet.")
         }
@@ -242,7 +245,7 @@ final class Store: ObservableObject {
     /// Back to the project gallery.
     func closeProject() {
         watchTimer?.invalidate()
-        claude.stop()
+        agent.stop()
         engine.pause()
         state = nil
         editDir = nil
@@ -448,7 +451,7 @@ final class Store: ObservableObject {
         where_ += "]"
         var msg = "\(where_) \(text)"
         if let drawing { msg += " [I drew on this frame: \(drawing)]" }
-        claude.say(msg)
+        agent.say(msg)
     }
 
     func loadSettings() async {
@@ -501,7 +504,7 @@ final class Store: ObservableObject {
     /// Hand a style job to Claude (it writes the files in the style library; the library refreshes on its own).
     func askClaudeAboutStyle(_ message: String) {
         command = .showClaude
-        claude.say(message)
+        agent.say(message)
     }
 
     func loadHistory() async {

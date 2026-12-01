@@ -16,12 +16,19 @@ struct EditorView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
+            // Every column's content gets a fixed minimum width (frame(minWidth:) overrides what's inside):
+            // when content changed its own minimum (e.g. the review bar appearing as an edit lands), the split
+            // view re-measured, re-laid out, and AppKit aborted on the constraint-update loop.
             ScriptView(engine: engine)
+                .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
                 .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 420)
         } detail: {
             detail
+                .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 .inspector(isPresented: $showClaude) {
-                    ClaudePanel(session: store.claude)
+                    AgentPanel(session: store.agent, agents: store.agents)
+                        .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
                         .inspectorColumnWidth(min: 300, ideal: 380, max: 600)
                 }
         }
@@ -175,8 +182,8 @@ struct EditorView: View {
                 .help("Project Settings (⌘,) — name, shape, style, music")
         }
         ToolbarItem(placement: .primaryAction) {
-            Button { showClaude.toggle() } label: { Label("Claude", systemImage: "sidebar.trailing") }
-                .help(showClaude ? "Hide Claude (⌥⌘I)" : "Show Claude (⌥⌘I)")
+            Button { showClaude.toggle() } label: { Label(store.agentName, systemImage: "sidebar.trailing") }
+                .help(showClaude ? "Hide \(store.agentName) (⌥⌘I)" : "Show \(store.agentName) (⌥⌘I)")
         }
     }
 }
@@ -280,11 +287,11 @@ struct AskCapsule: View {
             if drawing.active { Text(timecode(drawing.time)).monospacedDigit().foregroundStyle(.secondary) }
             else { PlayheadLabel(engine: engine) }
             TextField(drawing.active ? "What should this become? e.g. “a thin white frame”"
-                                     : (store.prepRunning ? "Tell Claude what to change (footage still being prepared)" : "Tell Claude what to change here"),
+                                     : (store.prepRunning ? "Tell \(store.agentName) what to change (footage still being prepared)" : "Tell \(store.agentName) what to change here"),
                       text: $text)
                 .textFieldStyle(.plain)
                 .onSubmit(send)
-                .disabled(!store.claude.running)
+                .disabled(!store.agent.running)
             Button(action: send) { Image(systemName: "arrow.up").font(.body.weight(.semibold)) }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.circle)
@@ -295,7 +302,7 @@ struct AskCapsule: View {
         .glassEffect(.regular, in: .capsule)
     }
 
-    var canSend: Bool { store.claude.running && (!text.trimmingCharacters(in: .whitespaces).isEmpty || !drawing.strokes.isEmpty) }
+    var canSend: Bool { store.agent.running && (!text.trimmingCharacters(in: .whitespaces).isEmpty || !drawing.strokes.isEmpty) }
 
     func toggleDraw() {
         if drawing.active { drawing = DrawingState() } else {

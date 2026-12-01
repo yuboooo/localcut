@@ -166,7 +166,7 @@ struct StyleDetail: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Description").font(.headline)
-                Text("— the words that define this style; Claude follows them when it edits").font(.caption).foregroundStyle(.secondary)
+                Text("— the words that define this style; \(store.agentName) follows them when it edits").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if dirty {
                     Button("Revert") { card = style.card }.buttonStyle(.borderless)
@@ -194,14 +194,14 @@ struct StyleDetail: View {
 
     var claudeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Change it with Claude").font(.headline)
+            Text("Change it with \(store.agentName)").font(.headline)
             HStack {
                 TextField("e.g. “warmer, a bit more contrast, subtitles smaller”", text: $ask)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(sendAsk)
                 Button("Send", action: sendAsk).disabled(ask.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            Text("Claude updates the settings and the description together; the preview refreshes when it's done.")
+            Text("\(store.agentName) updates the settings and the description together; the preview refreshes when it's done.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -274,7 +274,7 @@ struct NewStyleSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("New Style").font(.title2.weight(.semibold))
-            Text("Describe the look and feel. Claude asks what it needs to know, then writes the style into your library.")
+            Text("Describe the look and feel. \(store.agentName) asks what it needs to know, then writes the style into your library.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField("Name", text: $name, prompt: Text("e.g. soft-japanese"))
                 .textFieldStyle(.roundedBorder)
@@ -306,14 +306,14 @@ struct NewStyleSheet: View {
                     .font(.callout)
                 }
                 if !references.isEmpty {
-                    Text("localcut measures their cut rhythm, speech, loudness and look first; Claude turns that into the style.")
+                    Text("localcut measures their cut rhythm, speech, loudness and look first; \(store.agentName) turns that into the style.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Create with Claude") { create() }
+                Button("Create with \(store.agentName)") { create() }
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(slugged.isEmpty || (description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && references.isEmpty))
