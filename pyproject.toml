@@ -1,6 +1,6 @@
 [project]
 name = "localcut"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first, conversation-driven video editing for Apple Silicon: on-device ASR (zh/en), shot detection, music-synced planning, self-verifying renders, FCPXML export."
 readme = "README.md"
 license = { text = "MIT" }

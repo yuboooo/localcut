@@ -9,8 +9,9 @@
     ├── exports/           ★ deliverables only — what you publish / hand to Resolve
     ├── renders/<cut>/     every render, numbered, never overwritten: <cut>-v003-draft.mp4
     │   └── .meta/<render>/   its EDL snapshot, verify report + images, cut sheet
-    ├── review/            comments and approvals from the review app
-    └── work/              derived, regenerable: transcripts, shots, plans, clips, temp
+    ├── review/            comments and approvals from the web review app
+    └── work/              derived, regenerable: transcripts, shots, plans, clips, temp;
+                           work/app/ holds the Mac app's state (context for the agent, last reviewed cut list)
                            (`localcut clean` removes the heavy, cheap-to-rebuild parts)
 
 Rule of thumb: you edit the top level, you publish from exports/, you compare in renders/, and you never need to
@@ -41,12 +42,13 @@ This is a localcut project. Your footage (the folder above) is never modified; e
 | **`exports/`** | **Finished deliverables only** — approved masters, Resolve timelines, covers | `localcut deliver` |
 | `renders/<cut>/` | Every render, numbered and never overwritten: `<cut>-v003-draft.mp4` | `localcut render` |
 | `renders/<cut>/.meta/` | Per render: the exact cut it was made from, the self-check report, the cut sheet | automatic |
-| `review/` | Your comments and approvals from `localcut review` | the review app |
-| `work/` | Transcripts, shot detection, plans, per-segment clips, temp files — all regenerable | automatic |
+| `review/` | Your comments and approvals from `localcut review` (web review app) | the review app |
+| `work/` | Transcripts, shot detection, plans, per-segment clips, temp files — all regenerable; `work/app/` is the Mac app's state | automatic |
 
 - Looking for the finished video? → `exports/`.
 - Comparing versions? → `renders/<cut>/` (higher number = newer; `localcut status` shows which are outdated).
 - Running out of disk? → `localcut clean` (removes the cheap-to-rebuild parts of `work/`).
+- Editing? → open this folder in the localcut Mac app (`localcut open`), or ask your agent (Claude Code / Codex).
 """
 
 

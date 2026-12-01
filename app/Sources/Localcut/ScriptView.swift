@@ -241,11 +241,12 @@ struct SubLine: View {
             if store.staleTranslation == SubRef(segment: segment, line: line) {
                 Button {
                     store.staleTranslation = nil
-                    store.ask("I changed the first-language subtitle of segment #\(segment + 1), line \(line + 1) to “\(zh)”. "
-                              + "Update its second-language (English) subtitle to match. Change nothing else.", at: sub.t0)
+                    store.engine.seek(sub.t0)
+                    store.tellClaude("I changed the first-language subtitle of segment #\(segment + 1), line \(line + 1) to “\(zh)”. "
+                                     + "Update its second-language (English) subtitle to match. Change nothing else.")
                 } label: { Label("Update English", systemImage: "sparkles").font(.caption) }
                 .buttonStyle(.borderless)
-                .help("Let localcut rewrite the translation to match")
+                .help("Ask \(store.agentName) to rewrite the translation to match")
             }
         }
         .onAppear { zh = sub.zh; en = sub.en }

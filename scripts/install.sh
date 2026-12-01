@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # localcut installer — idempotent; safe to re-run.
-#   scripts/install.sh [--yes] [--no-skill] [--no-models] [--no-link]
+#   scripts/install.sh [--yes] [--agent claude|codex|both] [--no-skill] [--no-models] [--no-link] [--app]
 #     --yes        don't prompt before `brew install` (for agents that already asked the user)
-#     --no-skill   don't register the Claude Code skill
+#     --agent A    register the localcut skill for Claude Code, Codex or both
+#                  (default: every one of them that is installed; Claude Code if neither is)
+#     --no-skill   don't register the skill for any agent
+#     --app        also build and install the Mac app (macOS 26 + Xcode) → ~/Applications/localcut.app
 #     --no-models  don't pre-download the ASR models (~6 GB; they download on first use instead)
 #     --no-link    don't symlink `localcut` into ~/.local/bin
-#     --force-skill replace an existing ~/.claude/skills/localcut that points somewhere else
+#     --force-skill replace an existing skill link that points somewhere else
 set -euo pipefail
-YES=0; SKILL=1; MODELS=1; LINK=1; FORCE_SKILL=0
-for a in "$@"; do case "$a" in
+YES=0; SKILL=1; MODELS=1; LINK=1; FORCE_SKILL=0; AGENT=auto; APP=0
+while (($#)); do case "$1" in
   --yes) YES=1;; --no-skill) SKILL=0;; --no-models) MODELS=0;; --no-link) LINK=0;; --force-skill) FORCE_SKILL=1;;
-  *) echo "unknown option: $a"; exit 2;; esac; done
+  --app) APP=1;;
+  --agent) shift; AGENT="${1:-}"; [[ "$AGENT" =~ ^(claude|codex|both)$ ]] || { echo "--agent: claude, codex or both"; exit 2; };;
+  *) echo "unknown option: $1"; exit 2;; esac; shift; done
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 say() { printf '\n==> %s\n' "$*"; }
 
@@ -51,17 +56,33 @@ if ((MODELS)); then
 else say "6/7 skipped model download"; fi
 
 if ((SKILL)); then
-  say "7/7 Claude Code skill"
-  mkdir -p "$HOME/.claude/skills"
-  dst="$HOME/.claude/skills/localcut"
-  if [[ -e "$dst" || -L "$dst" ]] && [[ "$(readlink "$dst")" != "$REPO/skill" ]] && ((FORCE_SKILL == 0)); then
-    echo "!! $dst already exists and points to: $(readlink "$dst" || echo '(not a symlink)')"
-    echo "   Not replacing it. Re-run with --force-skill to replace, or --no-skill to skip."
-    exit 1
-  fi
-  ln -sfn "$REPO/skill" "$dst"
-  echo "registered $dst → $REPO/skill  (restart Claude Code to load it)"
+  say "7/7 agent skill"
+  agents=()
+  case "$AGENT" in
+    claude) agents=(claude);; codex) agents=(codex);; both) agents=(claude codex);;
+    auto) command -v claude >/dev/null && agents+=(claude); command -v codex >/dev/null && agents+=(codex)
+          ((${#agents[@]})) || agents=(claude);;
+  esac
+  for ag in "${agents[@]}"; do
+    if [[ $ag == claude ]]; then dir="$HOME/.claude/skills"; name="Claude Code"
+    else dir="${CODEX_HOME:-$HOME/.codex}/skills"; name="Codex"; fi
+    mkdir -p "$dir"; dst="$dir/localcut"
+    if [[ -e "$dst" || -L "$dst" ]] && [[ "$(readlink "$dst")" != "$REPO/skill" ]] && ((FORCE_SKILL == 0)); then
+      echo "!! $dst already exists and points to: $(readlink "$dst" || echo '(not a symlink)')"
+      echo "   Not replacing it. Re-run with --force-skill to replace, or --no-skill to skip."
+      exit 1
+    fi
+    ln -sfn "$REPO/skill" "$dst"
+    echo "registered $dst → $REPO/skill  (restart $name to load it)"
+  done
 else say "7/7 skipped skill registration"; fi
+
+if ((APP)); then
+  say "Mac app"
+  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -lt 26 ]]; then echo "the Mac app needs macOS 26 — skipped (everything else works)"
+  elif ! command -v swift >/dev/null; then echo "the Mac app needs Xcode (swift) — skipped; install Xcode and run app/build.sh --install"
+  else "$REPO/app/build.sh" --install; fi
+fi
 
 say "verify"
 "$REPO/.venv/bin/localcut" doctor

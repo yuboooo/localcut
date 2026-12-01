@@ -1,9 +1,9 @@
 import SwiftUI
 import AppKit
 
-/// The editing window (macOS 26): script as the sidebar, the film in the middle, Claude as the inspector.
+/// The editing window (macOS 26): script as the sidebar, the film in the middle, the agent as the inspector.
 /// Sidebar, inspector and toolbar get Liquid Glass from the system; the only custom glass is the floating
-/// control layer over the content (review + "tell Claude").
+/// control layer over the content (review + "tell the agent").
 struct EditorView: View {
     @EnvironmentObject var store: Store
     let engine: PreviewEngine
@@ -295,7 +295,7 @@ struct ReviewCapsule: View {
     }
 }
 
-/// "Tell Claude what to change here" — sends to the Claude panel with the time and shot attached.
+/// "Tell <agent> what to change here" — sends to the agent panel with the time and shot attached.
 struct AskCapsule: View {
     @EnvironmentObject var store: Store
     let engine: PreviewEngine

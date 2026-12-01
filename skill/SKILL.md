@@ -64,15 +64,15 @@ Run commands from the project's edit dir or pass `--edit-dir`.
   PREPARING or NOT PREPARED, say so plainly with what is missing and how long is left — never tell the user the
   footage is ready or start planning/cutting by content until it says READY. Pending review changes mean the user
   hasn't accepted your last edit yet: don't pile new edits on top without saying so.
-- **Inside the Mac app** (env `LOCALCUT_APP=1`, you run in the app's Claude panel): first read
+- **Inside the Mac app** (env `LOCALCUT_APP=1`, you run in the app's agent panel — Claude Code or Codex): first read
   `work/app/context.json` — playhead, current shot (number, label, source, source time, subtitles), selected
   shot, and the path of the user's latest drawing (open it). "Here" / "this shot" means that. Then edit
   `cuts/<cut>.yaml` directly with the smallest change that does what was asked; do not ask for confirmation and
-  do not render — the app shows each changed shot to the user, who keeps or undoes it. Graphics go in as
-  `overlays` (transparent PNG frames under `work/overlays/<name>/`). Answer in one or two short sentences.
-- The user may edit in the Mac app (`localcut open`) or the review app: reorder / remove shots, edit subtitles,
-  accept AI changes, export. The Mac app's AI requests run `localcut app propose`, which briefs a headless agent
-  to edit a proposal copy of the cut list only.
+  do not render — the app shows the user each change, one at a time, to keep or undo (the last reviewed version is
+  `work/app/accepted-<cut>.json`). Graphics go in as `overlays` (transparent PNG frames under
+  `work/overlays/<name>/`). Answer in one or two short sentences.
+- The user may edit in the Mac app (`localcut open`) or the web review app: reorder / remove / trim / split shots,
+  edit subtitles, keep or undo your changes, export.
 - The user can reorder / remove shots and start draft, final, check and export runs from the review app. Always
   re-read `cuts/<cut>.yaml` and `localcut status` before changing anything — never overwrite their edits with an
   older copy you remember.

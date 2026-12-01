@@ -33,11 +33,22 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 - [ ] **P2 · Hot-word / name hints** per project (people, places) passed to the ASR as context.
 - [ ] **P3 · Filler and false-start tagging** (um, retakes) for talking-head edits.
 
-## Review app
+## Mac app
+
+- [x] **P1 · Edit the film in a native editor**: script, timeline (trim / reorder / split / subtitles), instant
+      preview, undo / history, export — `app/`.
+- [x] **P1 · Your own agent inside the app** (Claude Code or Codex) with per-change review (keep / undo each).
+- [ ] **P1 · Signed, notarized download** so the app installs without Xcode.
+- [ ] **P2 · More agents** (any CLI agent that can run in a terminal and read the skill).
+- [ ] **P2 · Settings coverage**: everything in `config show --json` editable in Project Settings (today: name,
+      shape, style, music).
+
+## Review app (web)
 
 - [ ] **P1 · Edit settings in the UI** on top of `config show --json` (today it is read-only), writing to the
       right layer (project / user / style) with a preview of the effect.
 - [ ] **P1 · Edit the cut sheet in the UI** (trim / reorder / drop / fix subtitle text) → writes `cuts/<cut>.yaml`.
+      (Done in the Mac app; the web app still only reorders / removes.)
 - [ ] **P2 · Version compare**: two renders side by side with the changed segments highlighted.
 - [ ] **P2 · Music picker** (candidates, beats, license) and **cover picker** (candidate frames, title preview).
 - [ ] **P2 · Footage wall actions**: mark shots "want" / "don't use", visible to the agent.
