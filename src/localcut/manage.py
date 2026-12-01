@@ -146,7 +146,7 @@ def readiness(L: Layout) -> dict:
     stems = {v.stem for v in videos}
     tr = {p.stem for p in L.transcripts.glob("*.json")} & stems if L.transcripts.is_dir() else set()
     sc = {p.stem for p in L.scenes.glob("*.json")} & stems if L.scenes.is_dir() else set()
-    prep = _read(L.work / "app" / "prep.json", None)
+    prep = _read(L.app_state / "prep.json", None)
     running = False
     if prep and prep.get("state") == "running":
         try:
@@ -167,7 +167,7 @@ def status_brief(L: Layout) -> str:
     """A short, current status for an agent working on the project — what is ready and what it may do now."""
     from . import cutdiff
     import yaml
-    ctx = _read(L.work / "app" / "context.json", {}) or {}
+    ctx = _read(L.app_state / "context.json", {}) or {}
     cut = ctx.get("cut") or (L.cut_names() or [DEFAULT_CUT])[0]
     lines = ["[localcut project status — refreshed for every message; trust this over anything said earlier]"]
     segs = []
@@ -206,7 +206,7 @@ def status_brief(L: Layout) -> str:
     style = raw.get("project", {}).get("style") or "none"
     music = Path(str(raw.get("music", {}).get("file") or "")).name or "none"
     lines.append(f"Style: {style} · music: {music}")
-    base = _read(L.work / "app" / f"accepted-{cut}.json", None)
+    base = _read(L.app_state / f"accepted-{cut}.json", None)
     if base is not None and L.cut_file(cut).exists():
         pending = len(cutdiff.diff(base, segs))
         if pending:
@@ -220,7 +220,7 @@ def status_brief(L: Layout) -> str:
         lines.append("→ " + guide)
     # next steps for a new project — offered once, in plain words (many users don't know these exist)
     todo = []
-    assembly = _read(L.work / "app" / "assembly.json", None)
+    assembly = _read(L.app_state / "assembly.json", None)
     if assembly is not None and segs == assembly:
         todo.append("the cut is still the starting point (every clip, whole, in shooting order) — ask what kind of "
                     "film they want: length, mood, who it's for, which moments matter")

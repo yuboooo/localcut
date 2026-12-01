@@ -2,5 +2,4 @@
 __pycache__/
 *.egg-info/
 .pytest_cache/
-examples/quickstart/localcut-quickstart/
 .DS_Store

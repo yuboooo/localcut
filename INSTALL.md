@@ -47,8 +47,9 @@ file top to bottom. Humans can do the same steps by hand.
    `~/.codex/skills/localcut` → (with `--app`) builds `~/Applications/localcut.app` → runs `localcut doctor`.
    **First run takes 5–20 minutes** (model download, progress is printed). Run it with a long timeout
    (≥ 30 min) or in the background and wait for it to finish.
-4. Verify end to end with the synthetic sample (≈2 minutes). The sample is written to
-   `~/localcut-quickstart` — never inside the repository:
+4. Verify end to end with the synthetic sample (≈2 minutes), from the repository folder. The sample is written to
+   `~/localcut-quickstart` — never inside the repository. If `localcut` is not on PATH yet, use
+   `<repo>/.venv/bin/localcut` (see below):
    ```bash
    examples/quickstart/make_sample.sh                 # needs a Chinese system voice; the script says how to add one
    localcut init ~/localcut-quickstart --style xiaohongshu-vlog
@@ -83,9 +84,9 @@ cd <repo> && git pull --ff-only && scripts/install.sh --yes --no-models   # add 
 ```
 
 ## Uninstalling
-Remove `~/.claude/skills/localcut`, `~/.codex/skills/localcut`, `~/.local/bin/localcut`,
+Remove `~/.claude/skills/localcut`, `$CODEX_HOME/skills/localcut` (default `~/.codex`), `~/.local/bin/localcut`,
 `~/Applications/localcut.app` and the repo folder; if the Mac app added the Codex status hook, remove the
-`localcut status --brief --quiet-outside` entries from `~/.codex/hooks.json` (a backup of the file from before is
+`localcut status --brief --quiet-outside` entries from `$CODEX_HOME/hooks.json` (default `~/.codex`) (a backup of the file from before is
 next to it, `hooks.json.before-localcut`). The user area
 `~/.config/localcut/` holds the user's own styles and preferences — ask before deleting it. Models are in the
 Hugging Face cache (`~/.cache/huggingface/hub/models--Qwen--Qwen3-*`).

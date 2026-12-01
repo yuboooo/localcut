@@ -87,4 +87,4 @@ fi
 say "verify"
 "$REPO/.venv/bin/localcut" doctor
 echo
-echo "Installed. Try the quickstart:  cd $REPO/examples/quickstart && ./make_sample.sh   (see README)"
+echo "Installed. Try the quickstart:  cd $REPO && examples/quickstart/make_sample.sh   (then follow README → Quickstart)"

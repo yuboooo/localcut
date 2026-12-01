@@ -1,7 +1,7 @@
 """localcut — local-first, conversation-driven video editing toolkit.
 
     localcut doctor                      check ffmpeg / models / fonts / GPU
-    localcut init <videos_dir>           create <videos_dir>/edit (project.toml, cuts/main.yaml, README.md)
+    localcut init <videos_dir>           create <videos_dir>/edit (project.toml, project.md, cuts/main.yaml, README.md)
     localcut ingest [--edit-dir DIR]     transcribe + shots + pack (cached)
     localcut transcribe <video>          one file (local Qwen3-ASR, zh/en/mixed)
     localcut scenes <video|dir>          shot detection + frames + contact sheets
@@ -14,7 +14,7 @@
     localcut verify [<render>]           self-check report + images (default: the newest render)
     localcut sheet [--cut C]             plan → cut sheet (markdown)
     localcut export fcpxml [--cut C]     plan → DaVinci Resolve / FCP timeline
-    localcut status                      cuts, renders (current / outdated / exported), comments, disk use
+    localcut status                      cuts, renders (current / outdated / verified / exported), comments, disk use
     localcut status --brief              a few lines for an agent: footage ready?, pending review, next steps
     localcut deliver [--cut C]           approved final → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
     localcut clean [--renders] [--yes]   free disk (regenerable clips, proxies, temp; superseded drafts)

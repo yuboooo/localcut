@@ -1,5 +1,5 @@
 # Quickstart cut: opening line → silent scenery shot → mixed zh/en line → closing line.
-# Copy into ~/localcut-quickstart/edit/ after `localcut init`, then: localcut plan && localcut render --draft
+# Copy to ~/localcut-quickstart/edit/cuts/main.yaml after `localcut init`, then: localcut plan && localcut render --draft
 grade: base
 segments:
 - src: "0001"

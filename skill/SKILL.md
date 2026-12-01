@@ -12,14 +12,24 @@ description: Local-first, conversation-driven video editing on Apple Silicon. Tr
 ## Tooling (always use these)
 
 Every tool is a `localcut` subcommand. The binary is `localcut` on PATH (linked to `~/.local/bin` by the
-installer) or `<repo>/.venv/bin/localcut`, where `<repo>` is the parent of this skill folder. If neither works,
-the install is incomplete: follow `<repo>/INSTALL.md`. Run `localcut doctor` at the start of a session.
-Run commands from the project's edit dir or pass `--edit-dir`.
+installer) or `<repo>/.venv/bin/localcut`. `<repo>` is the repository this skill lives in: the skill folder is
+usually a symlink (`~/.claude/skills/localcut` or `~/.codex/skills/localcut`), so resolve it first —
+`<repo>` = the parent of `$(readlink -f <this skill folder>)`. If neither binary works, the install is incomplete:
+follow `<repo>/INSTALL.md` (`localcut doctor` says what is missing). Run commands from the project's edit dir or
+pass `--edit-dir`.
+
+Other tools you may call directly: ffmpeg / ffprobe are Homebrew's keg-only `ffmpeg-full` —
+`$(brew --prefix ffmpeg-full)/bin/ffprobe` (a plain `ffprobe` on PATH may lack libass / zscale); Python with PIL,
+numpy and the localcut package is `<repo>/.venv/bin/python`.
+
+**First thing in every session:** `localcut status --brief` (in the Mac app it already arrives with each message),
+then `localcut status` for the details when you need them.
 
 | Command | What it does |
 |---|---|
 | `localcut init <videos_dir> --style <name>` | create `<videos_dir>/edit/` (`project.toml`, `project.md`, `cuts/main.yaml`, `README.md`) |
-| `localcut status` | **start every session with this**: cuts, renders (current / outdated / verified / exported), comments, disk |
+| `localcut status --brief` | a few lines: footage READY / PREPARING / NOT PREPARED, pending review, next steps — **start with this** |
+| `localcut status` | cuts, renders (current / outdated / verified / exported), comments, disk |
 | `localcut ingest` | transcribe every source (Qwen3-ASR-1.7B fp16 + forced aligner, on-device, zh/en/mixed) + shot detection + `work/takes_packed.md` (all cached) |
 | `localcut scenes <video\|dir>` | shots, 3 frames per shot (one every 8 s in long takes), contact sheets `work/scenes/*_sheet.jpg` |
 | `localcut beats <music>` | tempo, beats, bar starts, energy sections (→ `work/beats/`) |
@@ -37,7 +47,9 @@ Run commands from the project's edit dir or pass `--edit-dir`.
 | `localcut migrate [--yes]` | move an old flat project (`cut.yaml`, `draft_v2.mp4` … in `edit/`) into this layout |
 | `localcut style list` / `style new <name> [--from <videos>]` | list styles / learn a user style from reference videos |
 | `localcut config show --explain` / `config paths` | merged settings and where each comes from |
-| `localcut review` | the user's app (loopback only): versions, player, drag-and-drop story strip, notes, one-button draft → final → export |
+| `localcut review` | the user's web review app (loopback only): versions, player, drag-and-drop story strip, notes, one-button draft → final → export |
+| `localcut open [<edit dir>]` | open the project in the Mac app (if installed) |
+| `localcut transcribe <video>` / `localcut subs [--cut C]` | one file's transcript / the subtitles for a cut (render runs `subs` itself) |
 | `localcut feedback [--done ID …]` | read the user's comments / approval gates; mark comments done after addressing them |
 
 ## Project layout (fixed — do not invent your own)
@@ -49,8 +61,10 @@ Run commands from the project's edit dir or pass `--edit-dir`.
 ├── music/                                   tracks + LICENSE.md
 ├── exports/                                 deliverables only (localcut deliver / cover)
 ├── renders/<cut>/<cut>-v003-draft.mp4       every render, numbered; .meta/<render>/ = EDL snapshot, verify, cut sheet
-├── review/                                  the user's comments and approvals
-└── work/                                    derived: transcripts/, scenes/, takes_packed.md, plans/, clips/, tmp/
+├── review/                                  the user's comments and approvals (web review app)
+└── work/                                    derived: transcripts/, scenes/, takes_packed.md, plans/, clips/, tmp/,
+                                             overlays/<name>/ (graphics: PNG frames), animations/slot_<id>/,
+                                             app/ (Mac app state: context.json, accepted-<cut>.json, prep.json)
 ```
 
 - One film, several versions → one cut list each (`cuts/short.yaml`), never copies of the project.
@@ -129,10 +143,12 @@ engines (`npx` HyperFrames / Remotion), fonts. Never upload footage or transcrip
 ## Mandatory workflow
 
 1. **Never modify, move, rename or delete source footage.** Everything is written under `<videos_dir>/edit/`.
-2. On start: run `localcut status`; read `~/.config/localcut/preferences.md` and `edit/project.md` (obey both; the project wins on
+2. On start: run `localcut status --brief` (then `localcut status` as needed); read `~/.config/localcut/preferences.md` and `edit/project.md` (obey both; the project wins on
    conflict), the style files named in `project.toml`, and the matching SOP in `sops/`. Summarise the last
    session in one sentence.
-3. **Propose the plan in plain language and wait for approval** before cutting.
+3. **Propose the plan in plain language and wait for approval** before cutting. Exception — inside the Mac app,
+   a request about the current film ("make this shorter") *is* the approval for that change: edit, and the app's
+   per-change review lets the user keep or undo it. New films and big restructurings still get a plan first.
 4. Draft first (`--draft`, 720p). **Run `localcut verify` and look at its images before showing anything.**
    Then suggest the user review it in `localcut review` (they can comment at exact moments and approve gates).
    When the user says they are done reviewing (or asks to "apply my review comments in <dir>"), and at the
@@ -170,8 +186,11 @@ These are the things where deviation produces silent failures or broken output. 
 7. **Pad every cut edge.** Working window: 30–200ms. Forced-aligner timestamps drift ~50–100ms — padding absorbs the drift. Tighter for fast-paced, looser for cinematic.
 8. **Word-level ASR only.** Never SRT/phrase mode (loses sub-second gap data).
 9. **Cache transcripts per source.** Never re-transcribe unless the source file itself changed.
-10. **Parallel sub-agents for multiple animations.** Never sequential. Spawn N at once via the `Agent` tool; total wall time ≈ slowest one.
-11. **Strategy confirmation before execution.** Never touch the cut until the user has approved the plain-English plan.
+10. **Parallel sub-agents for multiple animations** when your agent can spawn them (Claude Code: the `Agent` tool;
+    other agents: their own mechanism) — total wall time ≈ slowest one. Without sub-agents, build them one after
+    another with the same self-contained briefs.
+11. **Strategy confirmation before execution.** Never touch the cut until the user has approved the plain-English
+    plan (inside the Mac app, see workflow step 3).
 12. **All session outputs in `<videos_dir>/edit/`, in the layout above.** Never write inside the localcut repository.
 
 Everything else in this document is a worked example. Deviate whenever the material calls for it.
@@ -183,7 +202,7 @@ Everything else in this document is a worked example. Deviate whenever the mater
 - **Speaker handoffs** benefit from air between utterances. Common values: 400–600ms. Less for fast-paced, more for cinematic. Taste call.
 - **Audio events as signals.** `(laughs)`, `(sighs)`, `(applause)` mark beats. Extend past them.
 - **Silence gaps are cut candidates.** Silences ≥400ms are usually the cleanest. 150–400ms phrase boundaries are usable with a visual check. <150ms is unsafe (mid-phrase).
-- **Example cut padding** (the launch video shipped with this): 50ms before the first kept word, 80ms after the last. Tighter for montage energy, looser for documentary. Stay in the 30–200ms working window (Hard Rule 7).
+- **Example cut padding** (from one finished film): 50ms before the first kept word, 80ms after the last. Tighter for montage energy, looser for documentary. Stay in the 30–200ms working window (Hard Rule 7).
 - **Never reason audio and video independently.** Every cut must work on both tracks.
 
 ## The packed transcript (primary reading view)
@@ -193,8 +212,8 @@ Everything else in this document is a worked example. Deviate whenever the mater
 Example line:
 ```
 ## C0103  (duration: 43.0s, 8 phrases)
-  [002.52-005.36] S0 Ninety percent of what a web agent does is completely wasted.
-  [006.08-006.74] S0 We fixed this.
+  [002.52-005.36] S0 Most of what we packed for this trip we never even opened.
+  [006.08-006.74] S0 Lesson learned.
 ```
 
 ## Editor sub-agent brief (for multi-take selection)
@@ -244,7 +263,7 @@ Mental model is ASC CDL. Per channel: `out = (in * slope + offset) ** power`, th
 
 **Example filter chains** (`localcut grade` has `--list-presets`; use them as starting points or mix your own):
 
-- **`warm_cinematic`** — retro/technical, subtle teal/orange split, desaturated. Shipped in a real launch video. Safe for talking heads.
+- **`warm_cinematic`** — retro/technical, subtle teal/orange split, desaturated. Used on a finished product video. Safe for talking heads.
 - **`neutral_punch`** — minimal corrective: contrast bump + gentle S-curve. No hue shifts.
 - **`none`** — straight copy. Default when the user hasn't asked.
 
@@ -262,9 +281,9 @@ Pick the engine per animation slot. Do not default to Remotion just because the 
 
 - **HyperFrames** — Browser-native HTML/CSS/GSAP video compositions: product UI motion, website-to-video or mockup-to-video captures, kinetic typography, landing-page/storyboard promos, data-driven UI states, transparent WebM overlays, and clips that need deterministic frame capture plus HyperFrames lint/validate/render checks. Best when the animation should be authored and verified like a web composition instead of a React component tree.
 - **Remotion** — React/CSS compositions with component state, reusable React primitives, or an existing Remotion brand system. Best when the user specifically asks for React/Remotion or when React composition is the simpler authoring model.
-- **PIL + PNG sequence + ffmpeg** — simple overlay cards: counters, typewriter text, single bar reveals, progressive draws. Fast to iterate, any aesthetic you want. The launch video used this.
+- **PIL + PNG sequence + ffmpeg** — simple overlay cards: counters, typewriter text, single bar reveals, progressive draws. Fast to iterate, any aesthetic you want.
 
-For HyperFrames slots, scaffold the slot inside `edit/animations/slot_<id>/` with `npx --yes hyperframes init . --example blank --non-interactive --skip-skills`, build the HTML composition there, run the HyperFrames checks that fit the slot (`lint`, `validate`, and a draft render when practical), then produce the final overlay video with `npx --yes hyperframes render . -o render.mp4` or `--format webm -o render.webm` when alpha is required. Point the EDL overlay `file` at the actual rendered path.
+For HyperFrames slots, scaffold the slot inside `edit/work/animations/slot_<id>/` with `npx --yes hyperframes init . --example blank --non-interactive --skip-skills`, build the HTML composition there, run the HyperFrames checks that fit the slot (`lint`, `validate`, and a draft render when practical), then produce the final overlay video with `npx --yes hyperframes render . -o render.mp4` or `--format webm -o render.webm` when alpha is required. Point the EDL overlay `file` at the actual rendered path.
 
 For Remotion slots, keep the Remotion project isolated inside the same slot directory, scaffold with `npx create-video@latest` or install Remotion locally there, render the composition to `render.mp4` with the project-local `remotion render` command, and verify duration and dimensions with `ffprobe`.
 
@@ -272,7 +291,7 @@ None is mandatory. Invent hybrids if useful (e.g., PIL background with a HyperFr
 
 **Duration rules of thumb, context-dependent:**
 
-- **Sync-to-narration explanations.** A viewer needs to parse the content at 1×. Rough floor 3s, typical 5–7s for simple cards, 8–14s for complex diagrams. The launch video shipped at 5–7s per simple card.
+- **Sync-to-narration explanations.** A viewer needs to parse the content at 1×. Rough floor 3s, typical 5–7s for simple cards, 8–14s for complex diagrams. One finished product video used 5–7s per simple card.
 - **Beat-synced accents** (music video, fast montage). 0.5–2s is fine — they're visual accents, not information. The "readable at 1×" rule becomes *"recognizable at 1×"*, not *"fully parseable."*
 - **Hold the final frame ≥ 1s** before the cut (universal).
 - **Over voiceover:** total duration ≥ `narration_length + 1s` (universal).
@@ -293,7 +312,7 @@ def ease_in_out_cubic(t):
 
 **Typing text anchor trick:** center on the FULL string's width, not the partial-string width — otherwise text slides left during reveal.
 
-**Example palette** (the launch video — one aesthetic among infinite):
+**Example palette** (one product video — one aesthetic among infinite):
 - Background `(10, 10, 10)` near-black
 - Accent `#FF5A00` / `(255, 90, 0)` orange
 - Labels `(110, 110, 110)` dim gray
@@ -305,12 +324,12 @@ This is one style. If the brand is warm and serif, use that. If it's colorful an
 
 **Fonts fail silently.** A web font that didn't load renders in a fallback face with no error — the video ships in "almost Arial". In HyperFrames/Remotion, await the font load and then assert it: `if (!document.fonts.check('700 76px "Inter"')) throw new Error(...)`. In PIL, pass an explicit font path; never rely on the default.
 
-**Worked example — "show the edit" hook** (a launch video for this tool). Instead of a title card, the first 3s visualize the editing itself: each transcript word pops in on its timestamp, with bars under it drawn from the real audio envelope; a filler ("ummm") grows letter by letter while it is spoken, turns orange and is cut out on screen at the same frame the audio cuts, and the next line lands immediately. It works because the picture is *driven by the same data as the sound* — one composition (Remotion) reads frame-exact word/envelope JSON produced in Python, so nothing can drift. Use the idea whenever the story is "we removed something": make the removal visible.
+**Worked example — "show the edit" hook** (a product video). Instead of a title card, the first 3s visualize the editing itself: each transcript word pops in on its timestamp, with bars under it drawn from the real audio envelope; a filler ("ummm") grows letter by letter while it is spoken, turns orange and is cut out on screen at the same frame the audio cuts, and the next line lands immediately. It works because the picture is *driven by the same data as the sound* — one composition (Remotion) reads frame-exact word/envelope JSON produced in Python, so nothing can drift. Use the idea whenever the story is "we removed something": make the removal visible.
 
-**Parallel sub-agent brief** — each animation is one sub-agent spawned via the `Agent` tool. Each prompt is self-contained (sub-agents have no parent context). Include:
+**Parallel sub-agent brief** — each animation is one sub-agent (Claude Code: the `Agent` tool), or one step of your own if your agent can't spawn sub-agents. Each prompt is self-contained (sub-agents have no parent context). Include:
 
 1. One-sentence goal: *"Build ONE animation: [spec]. Nothing else."*
-2. Absolute output path (`<edit>/animations/slot_<id>/render.mp4`)
+2. Absolute output path (`<edit>/work/animations/slot_<id>/render.mp4`)
 3. Exact technical spec: resolution, fps, codec, pix_fmt, CRF, duration
 4. Style palette as concrete values (RGB tuples, hex, or reference to a design system)
 5. Font path with index
@@ -347,7 +366,7 @@ Things that consistently fail regardless of style:
 - **Stock SFX on every transition.** Tie each effect to a visible event; cap the count.
 - **Hard audio cuts at segment boundaries.** Audible pops. (Hard Rule 3.)
 - **Typing text centered on the partial string.** Text slides left as it grows.
-- **Sequential sub-agents for multiple animations.** Always parallel.
+- **Sequential sub-agents for multiple animations** when parallel ones are available.
 - **Editing before confirming the strategy.** Never.
 - **Re-transcribing cached sources.** Immutable outputs of immutable inputs.
 - **Assuming what kind of video it is.** Look first, ask second, edit last.
