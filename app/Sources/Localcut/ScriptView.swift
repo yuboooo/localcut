@@ -116,7 +116,7 @@ struct SubLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             if editable {
-                TextField("", text: $zh).textFieldStyle(.plain).font(.callout)
+                TextField("", text: $zh, prompt: Text("Subtitle")).textFieldStyle(.plain).font(.callout)
                     .focused($focus, equals: 2).onSubmit { save(2) }
                 TextField("", text: $en, prompt: Text("Translation")).textFieldStyle(.plain).font(.caption).foregroundStyle(.secondary)
                     .focused($focus, equals: 3).onSubmit { save(3) }

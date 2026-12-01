@@ -50,7 +50,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         // Development aid: LOCALCUT_SNAPSHOT=/dir writes the window (and the current video frame) as PNGs.
         //   (or: defaults write dev.localcut.app LocalcutSnapshot /dir)
-        if let dir = ProcessInfo.processInfo.environment["LOCALCUT_SNAPSHOT"] ?? UserDefaults.standard.string(forKey: "LocalcutSnapshot") {
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] != nil,
+           let dir = ProcessInfo.processInfo.environment["LOCALCUT_SNAPSHOT"] {
+            Debug.activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated], reason: "selftest")
+            Task { @MainActor in await Debug.selftest(dir: dir) }
+        } else if let dir = ProcessInfo.processInfo.environment["LOCALCUT_SNAPSHOT"] ?? UserDefaults.standard.string(forKey: "LocalcutSnapshot") {
             let delay = Double(ProcessInfo.processInfo.environment["LOCALCUT_SNAPSHOT_DELAY"] ?? "")
                 ?? (UserDefaults.standard.object(forKey: "LocalcutSnapshotDelay") as? Double) ?? 10
             Debug.activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "snapshot")
@@ -99,6 +103,7 @@ struct RootView: View {
 func trace(_ msg: String) {
     guard let dir = ProcessInfo.processInfo.environment["LOCALCUT_SNAPSHOT"] else { return }
     let line = "\(String(format: "%.2f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000))) \(Thread.isMainThread ? "M" : "-") \(msg)\n"
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     let url = URL(fileURLWithPath: dir + "/trace.txt")
     if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
     else { try? line.write(to: url, atomically: true, encoding: .utf8) }
@@ -108,6 +113,48 @@ func trace(_ msg: String) {
 enum Debug {
     static weak var store: Store?
     static var activity: NSObjectProtocol?
+    /// Drives the real Store actions on the opened project (use a throwaway copy) and writes trace + snapshots.
+    static func selftest(dir: String) async {
+        guard let store else { return }
+        func labels() -> String { (store.state?.plan?.ranges ?? []).map { $0.label }.joined(separator: " | ") }
+        for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(500)) }
+        trace("ST loaded: \(labels())")
+        await store.move(from: IndexSet(integer: 0), to: 2)
+        trace("ST moved 0→2: \(labels()) err=\(store.error ?? "-")")
+        await store.undo()
+        trace("ST undo: \(labels()) canRedo=\(store.canRedo)")
+        if let r = store.state?.plan?.ranges.first(where: { !$0.subs.isEmpty }) {
+            await store.editSubtitle(segment: r.i, line: 0, lang: 3, text: "Edited in the selftest")
+            trace("ST subtitle: \(store.state?.plan?.ranges[r.i].subs.first?.en ?? "?") hints=\(store.state?.hints.count ?? -1)")
+            await store.undo()
+        }
+        if let r = store.state?.plan?.ranges.first(where: { $0.subs.count >= 2 }) {
+            await store.removeSentence(segment: r.i, line: 0)
+            trace("ST removeSentence: shots=\(store.state?.plan?.ranges.count ?? -1) \(labels())")
+            await store.undo()
+        }
+        store.engine.seek(1.0)
+        try? await Task.sleep(for: .seconds(1))
+        snapshot(to: dir + "/1-loaded")
+        // drawing → PNG the AI editor reads
+        let strokes = [Stroke(points: [CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.9, y: 0.1), CGPoint(x: 0.9, y: 0.9),
+                                       CGPoint(x: 0.1, y: 0.9), CGPoint(x: 0.1, y: 0.1)], color: .red, width: 0.006)]
+        let frame = await store.engine.snapshot(at: 1.0)
+        if let path = DrawingExport.write(frame: frame, strokes: strokes, size: CGSize(width: 1920, height: 1080)) {
+            try? FileManager.default.copyItem(atPath: path, toPath: dir + "/drawing.png")
+            trace("ST drawing: \(path) frame=\(frame != nil)")
+        }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NOAI"] != nil { trace("ST done (no AI)"); return }
+        store.ask("Make the last shot about one second shorter", at: 1.0)
+        for _ in 0..<240 { if case .thinking = store.ai { try? await Task.sleep(for: .milliseconds(500)) } else { break } }
+        trace("ST ai: \(store.ai) summary=\(store.proposal?.summary ?? "-") total=\(store.plan?.total ?? -1)")
+        try? await Task.sleep(for: .seconds(2))
+        snapshot(to: dir + "/2-proposal")
+        await store.keepProposal()
+        trace("ST kept: total=\(store.state?.plan?.total ?? -1) canUndo=\(store.canUndo)")
+        trace("ST done")
+    }
+
     static func snapshot(to dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let info = "windows=\(NSApp.windows.map { "\($0.className) vis=\($0.isVisible) \($0.frame)" }) store=\(store != nil) state=\(store?.state != nil) err=\(store?.error ?? "-") dur=\(store?.engine.duration ?? -1)\n"
