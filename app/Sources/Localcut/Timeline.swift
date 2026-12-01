@@ -85,10 +85,11 @@ struct TimelineView: View {
                         .frame(width: w, height: Self.subH, alignment: .leading)
                         .background(Color.yellow.opacity(0.22), in: .rect(cornerRadius: 5))
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.yellow.opacity(0.5)))
-                        .offset(x: x(s.t0))
+                        .contentShape(Rectangle())
                         .help("\(s.zh)\n\(s.en)\nDouble-click to edit")
                         .onTapGesture(count: 2) { editingSub = SubEdit(segment: r.i, line: k, zh: s.zh, en: s.en) }
                         .onTapGesture { engine.seek(s.t0 + 0.01) }
+                        .padding(.leading, x(s.t0))
                 }
             }
         }
@@ -98,25 +99,31 @@ struct TimelineView: View {
         ZStack(alignment: .topLeading) {
             ForEach(ranges) { r in
                 let (bx, bw) = geometry(r)
-                ClipBlock(r: r, width: bw, selected: store.selection == r.i, change: store.reviewing ? store.change(forShot: r.i) : nil,
-                          rejected: store.change(forShot: r.i).map { store.rejected.contains($0.id) } ?? false)
+                let change = store.reviewing ? store.change(forShot: r.i) : nil
+                ClipBlock(r: r, width: bw, selected: store.selection == r.i, change: change,
+                          rejected: change.map { store.rejected.contains($0.id) } ?? false)
                     .frame(width: bw, height: Self.videoH)
-                    .offset(x: bx)
-                    .zIndex(move?.index == r.i ? 2 : (store.selection == r.i ? 1 : 0))
-                    .opacity(move?.index == r.i ? 0.85 : 1)
+                    // trim handles live inside the clip's own frame, so they are always exactly on its edges
+                    .overlay(alignment: .leading) { if editable { TrimHandle(left: true, selected: store.selection == r.i, active: trim?.index == r.i && trim?.left == true).highPriorityGesture(trimGesture(r, left: true)) } }
+                    .overlay(alignment: .trailing) { if editable { TrimHandle(left: false, selected: store.selection == r.i, active: trim?.index == r.i && trim?.left == false).highPriorityGesture(trimGesture(r, left: false)) } }
+                    .overlay(alignment: .top) {
+                        if let t = trim, t.index == r.i { TrimReadout(r: r, deltaSeconds: trimSeconds(r, left: t.left, dx: t.dx), left: t.left).offset(y: -26) }
+                    }
+                    .contentShape(Rectangle())
                     .onTapGesture {
                         store.selection = r.i
                         if engine.time < r.t || engine.time >= r.t + r.dur { engine.seek(r.t + 0.01) }
                     }
                     .gesture(moveGesture(r), including: editable ? .all : .none)
-                    .overlay(alignment: .leading) { if editable { edgeHandle(r, left: true) } }
-                    .overlay(alignment: .trailing) { if editable { edgeHandle(r, left: false) } }
                     .contextMenu { clipMenu(r) }
+                    .zIndex(move?.index == r.i || trim?.index == r.i ? 2 : (store.selection == r.i ? 1 : 0))
+                    .opacity(move?.index == r.i ? 0.85 : 1)
+                    .padding(.leading, bx)                       // real layout position (hit-testing matches)
             }
             if let m = move, let r = ranges.first(where: { $0.i == m.index }) {
                 let target = dropIndex(r, dx: m.dx, ranges)
                 let tx = target < ranges.count ? x(ranges[target].t) : x(store.plan?.total ?? 0)
-                Capsule().fill(Color.accentColor).frame(width: 3, height: Self.videoH + 8).offset(x: tx - 1.5, y: -4)
+                Capsule().fill(Color.accentColor).frame(width: 3, height: Self.videoH + 8).padding(.leading, max(0, tx - 1.5)).offset(y: -4)
             }
         }
     }
@@ -131,7 +138,7 @@ struct TimelineView: View {
                     .overlay(alignment: .topLeading) {
                         if r.mute { Image(systemName: "speaker.slash.fill").font(.caption2).foregroundStyle(.secondary).padding(3) }
                     }
-                    .offset(x: bx)
+                    .padding(.leading, bx)
             }
         }
     }
@@ -160,29 +167,46 @@ struct TimelineView: View {
     func geometry(_ r: PlanRange) -> (Double, Double) {
         var bx = x(r.t), bw = max(4, r.dur * pps)
         if let t = trim {
+            let d = trimSeconds(byIndex: t.index, left: t.left, dx: t.dx) / max(0.01, speedOf(t.index)) * pps   // clamped, in px
             if t.index == r.i {
-                if t.left { bw = max(4, bw - t.dx) } else { bw = max(4, bw + t.dx) }
+                bw = max(4, t.left ? bw - d : bw + d)
             } else if t.index < r.i {
-                bx += t.left ? -t.dx : t.dx                       // ripple: later shots follow
+                bx += t.left ? -d : d                          // ripple: later shots follow
             }
         }
         if let m = move, m.index == r.i { bx += m.dx }
         return (bx, bw)
     }
 
-    func edgeHandle(_ r: PlanRange, left: Bool) -> some View {
-        Rectangle().fill(Color.white.opacity(0.001))
-            .frame(width: 8)
-            .overlay(Capsule().fill(.white.opacity(store.selection == r.i ? 0.9 : 0)).frame(width: 3, height: 22))
-            .onHover { h in if h { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-            .gesture(DragGesture(minimumDistance: 1)
-                .onChanged { v in trim = (r.i, left, v.translation.width) }
-                .onEnded { v in
-                    guard abs(v.translation.width) >= 2 else { trim = nil; return }      // a click, not a trim
-                    let dSrc = v.translation.width / pps * r.speed
-                    store.selection = r.i
-                    Task { await store.trim(segment: r.i, edge: left ? "in" : "out", delta: dSrc); trim = nil }
-                })
+    func speedOf(_ i: Int) -> Double { store.plan?.ranges.first(where: { $0.i == i })?.speed ?? 1 }
+
+    /// Source seconds a trim drag means, clamped: a shot can't shrink below 0.1 s or grow past its footage.
+    func trimSeconds(_ r: PlanRange, left: Bool, dx: Double) -> Double {
+        let raw = dx / pps * r.speed
+        let dur = r.end - r.start
+        if left {                                         // drag right = later start (shorter)
+            return min(dur - 0.1, max(-r.start, raw))
+        }
+        let room = engine.sourceDurations[r.path ?? ""].map { max(0, $0 - r.end) } ?? 600
+        return min(room, max(-(dur - 0.1), raw))
+    }
+
+    func trimSeconds(byIndex i: Int, left: Bool, dx: Double) -> Double {
+        guard let r = store.plan?.ranges.first(where: { $0.i == i }) else { return 0 }
+        return trimSeconds(r, left: left, dx: dx)
+    }
+
+    func trimGesture(_ r: PlanRange, left: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { v in
+                if trim == nil { store.selection = r.i; engine.pause() }
+                trim = (r.i, left, v.translation.width)
+            }
+            .onEnded { v in
+                let d = trimSeconds(r, left: left, dx: v.translation.width)
+                guard abs(d) >= 0.001 else { trim = nil; return }           // a click on the edge, not a trim
+                Task { await store.trim(segment: r.i, edge: left ? "in" : "out", delta: d); trim = nil }
+            }
     }
 
     func moveGesture(_ r: PlanRange) -> some Gesture {
@@ -457,5 +481,48 @@ struct TimecodeLabel: View {
         let t = engine.time
         Text(String(format: "%d:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60)) + "  /  " + timecode(total))
             .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+    }
+}
+
+/// The grab area on a clip edge: a yellow bracket when hovered, selected or dragging; resize cursor.
+struct TrimHandle: View {
+    let left: Bool
+    let selected: Bool
+    let active: Bool
+    @State private var hover = false
+    var body: some View {
+        let shown = hover || selected || active
+        ZStack(alignment: left ? .leading : .trailing) {
+            Color.clear.frame(width: 12)                                     // generous hit area
+            UnevenRoundedRectangle(topLeadingRadius: left ? 6 : 0, bottomLeadingRadius: left ? 6 : 0,
+                                   bottomTrailingRadius: left ? 0 : 6, topTrailingRadius: left ? 0 : 6)
+                .fill(Color.yellow)
+                .frame(width: active || hover ? 6 : 4)
+                .overlay(Capsule().fill(.black.opacity(0.55)).frame(width: 1.5, height: 14))
+                .opacity(shown ? 1 : 0)
+        }
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .pointerStyle(.frameResize(position: left ? .leading : .trailing))
+        .help(left ? "Drag to change where this shot starts" : "Drag to change where this shot ends")
+        .animation(.easeOut(duration: 0.12), value: shown)
+    }
+}
+
+/// Shown above a clip while trimming: its new length and how much changed.
+struct TrimReadout: View {
+    let r: PlanRange
+    let deltaSeconds: Double            // source seconds (+ = later in the source)
+    let left: Bool
+    var body: some View {
+        let outDelta = (left ? -deltaSeconds : deltaSeconds) / max(0.01, r.speed)
+        let newDur = max(0.1, r.dur + outDelta)
+        Text(String(format: "%.1f s  (%@%.1f)", newDur, outDelta >= 0 ? "+" : "−", abs(outDelta)))
+            .font(.caption.monospacedDigit().weight(.semibold))
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(.yellow, in: Capsule())
+            .foregroundStyle(.black)
+            .fixedSize()
     }
 }

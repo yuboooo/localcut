@@ -23,6 +23,8 @@ final class PreviewEngine {
     @ObservationIgnored private var assets: [String: AVURLAsset] = [:]
     @ObservationIgnored private var trackInfo: [String: (CGAffineTransform, CGSize)] = [:]
     @ObservationIgnored private var tracks: [String: (video: AVAssetTrack?, audio: AVAssetTrack?)] = [:]
+    /// Length of each source file (s) — trimming can't go past the end of the footage.
+    @ObservationIgnored private(set) var sourceDurations: [String: Double] = [:]
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var timeTask: Task<Void, Never>?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
@@ -95,6 +97,7 @@ final class PreviewEngine {
             if tracks[path] == nil {
                 tracks[path] = (try? await a.loadTracks(withMediaType: .video).first,
                                 try? await a.loadTracks(withMediaType: .audio).first)
+                if let d = try? await a.load(.duration), d.seconds.isFinite { sourceDurations[path] = d.seconds }
             }
             let v = tracks[path]?.video
             let au = r.mute ? nil : tracks[path]?.audio

@@ -207,6 +207,13 @@ enum Debug {
             await store.moveShot(1, to: 1)                       // dropped in place → no undo step
             await store.trim(segment: 0, edge: "out", delta: 0.0001)                 // below a millisecond: no edit
             trace("ST TL no-ops: undo stack unchanged=\(store.canUndo == before)")
+            await store.loadHistory()
+            trace("ST TL history: \(store.history.count) saves, oldest \(store.history.last?.shots ?? -1) shots")
+            if let oldest = store.history.last { await store.restore(oldest) }
+            trace("ST TL restored: \(durs())")
+            store.selection = 2
+            try? await Task.sleep(for: .seconds(1.5))
+            snapshot(to: dir + "/7-handles")
             trace("ST done (timeline)")
             return
         }

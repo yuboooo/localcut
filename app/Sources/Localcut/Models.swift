@@ -181,3 +181,20 @@ func timecode(_ t: Double) -> String {
     let m = Int(t) / 60, s = Int(t) % 60
     return String(format: "%d:%02d", m, s)
 }
+
+struct SavedVersion: Decodable, Identifiable, Hashable {
+    var id: String
+    var saved: String
+    var shots: Int
+    var length: Double
+    /// "Today 18:20" / "Nov 29 21:04"
+    var when: String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        guard let d = f.date(from: saved) else { return saved }
+        let out = DateFormatter()
+        out.dateFormat = Calendar.current.isDateInToday(d) ? "'Today' HH:mm:ss" : "MMM d HH:mm"
+        return out.string(from: d)
+    }
+}
+
+struct HistoryReply: Decodable { var versions: [SavedVersion] }

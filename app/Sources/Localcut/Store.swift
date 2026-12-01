@@ -20,6 +20,7 @@ final class Store: ObservableObject {
     @Published var renders: [RenderItem] = []
     @Published var staleTranslation: SubRef?
     @Published var command: UICommand?
+    @Published var history: [SavedVersion] = []
 
     // AI
     enum AIPhase: Equatable { case idle, thinking(String), proposal, failed(String) }
@@ -295,6 +296,21 @@ final class Store: ObservableObject {
         var msg = "\(where_) \(text)"
         if let drawing { msg += " [I drew on this frame: \(drawing)]" }
         claude.say(msg)
+    }
+
+    func loadHistory() async {
+        if let h = try? await server.json(HistoryReply.self, "history", baseArgs()) { history = h.versions }
+    }
+
+    /// Go back to an earlier saved version (an ordinary edit: ⌘Z undoes it).
+    func restore(_ v: SavedVersion) async {
+        guard let old = currentSegments, !reviewing else { return }
+        do {
+            let s = try await server.json(AppState.self, "restore", baseArgs(body: .object(["id": .string(v.id)])))
+            if s.segments != old { undoStack.append(old); redoStack = [] }
+            await apply(s)
+            await loadHistory()
+        } catch { self.error = error.localizedDescription }
     }
 
     func refreshRenders() async {

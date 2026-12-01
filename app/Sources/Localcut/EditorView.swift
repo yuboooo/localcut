@@ -142,15 +142,23 @@ struct EditorView: View {
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
-                let mine = store.renders.filter { $0.cut == store.cut }.sorted { $0.mtime > $1.mtime }
-                if mine.isEmpty { Text("Nothing exported yet") }
-                ForEach(mine) { r in
-                    Button("\(r.exported ? "★ " : "")\(r.label)") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.path)]) }
+                Section("Go back to an earlier save") {
+                    if store.history.isEmpty { Text("No earlier saves yet") }
+                    ForEach(store.history.prefix(15)) { v in
+                        Button("\(v.when) — \(v.shots) shots · \(timecode(v.length))") { Task { await store.restore(v) } }
+                    }
                 }
-                Divider()
-                Button("Open Exports Folder") { store.revealExports() }
-            } label: { Label("Versions", systemImage: "film.stack") }
-            .help("Rendered versions")
+                Section("Rendered videos") {
+                    let mine = store.renders.filter { $0.cut == store.cut }.sorted { $0.mtime > $1.mtime }
+                    if mine.isEmpty { Text("Nothing rendered yet") }
+                    ForEach(mine) { r in
+                        Button("\(r.exported ? "★ " : "")\(r.label)") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.path)]) }
+                    }
+                    Button("Open Exports Folder") { store.revealExports() }
+                }
+            } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+            .help("Earlier saves of this cut, and rendered videos")
+            .onChange(of: store.planVersion) { _, _ in Task { await store.loadHistory() } }
             Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
                 .buttonStyle(.glassProminent)
                 .disabled(store.reviewing)

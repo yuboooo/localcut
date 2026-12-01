@@ -117,6 +117,16 @@ class AppApi(unittest.TestCase):
         self.assertEqual(ctx["playhead"], 1.5)
         self.assertEqual(ctx["cut_list"], "cuts/main.yaml")
 
+    def test_history_and_restore(self):
+        app_api.save(self.L, "main", {"segments": [self.segs[1]]})
+        app_api.save(self.L, "main", {"segments": [self.segs[0]]})
+        versions = app_api.history(self.L, "main")["versions"]
+        self.assertEqual([v["shots"] for v in versions], [1, 2])          # newest first: the 1-shot list, the original
+        st = app_api.restore(self.L, "main", {"id": versions[1]["id"]})
+        self.assertEqual([s["label"] for s in st["segments"]], ["hello", "view"])
+        with self.assertRaises(ValueError):
+            app_api.restore(self.L, "main", {"id": "../../project.toml"})
+
     def test_serve_protocol(self):
         import io
         import sys

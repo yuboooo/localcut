@@ -339,7 +339,11 @@ def write_cut(L: Layout, cut: str, data: dict, note: str = "edited in the localc
     if path.exists():
         hist = L.tmp / "cut-history"
         hist.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, hist / f"{cut}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.yaml")
+        stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
+        dst, k = hist / f"{cut}-{stamp}.yaml", 1
+        while dst.exists():                                  # never overwrite an earlier version
+            dst, k = hist / f"{cut}-{stamp}{k}.yaml", k + 1
+        shutil.copy2(path, dst)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(f"# Cut list '{cut}' — {note} {time.strftime('%Y-%m-%d %H:%M')}\n")
@@ -367,6 +371,32 @@ def resolve(L: Layout, cut: str, body: dict) -> dict:
         write_cut(L, cut, data, note="review finished in the localcut app")
     set_baseline(L, cut, data["segments"])
     return state(L, cut, data, write_plan=True)
+
+
+def history(L: Layout, cut: str, limit: int = 30) -> dict:
+    """Earlier saved versions of a cut list (every save keeps the previous one), newest first."""
+    out = []
+    hist = L.tmp / "cut-history"
+    for f in sorted(hist.glob(f"{cut}-*.yaml"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)[:limit]:
+        try:
+            segs = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("segments") or []
+        except yaml.YAMLError:
+            continue
+        length = sum(max(0.0, (float(x.get("out", 0)) - float(x.get("in", 0))) / float(x.get("speed", 1) or 1)) for x in segs
+                     if isinstance(x, dict))
+        out.append({"id": f.name, "saved": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(f.stat().st_mtime)),
+                    "shots": len(segs), "length": round(length, 1)})
+    return {"versions": out}
+
+
+def restore(L: Layout, cut: str, body: dict) -> dict:
+    """Bring back an earlier saved version (itself saved as a new edit, so it can be undone)."""
+    name = str(body.get("id", ""))
+    if not re.match(r"^[A-Za-z0-9_-]+-\d{8}-\d{6}(-\d+)?\.yaml$", name):
+        raise ValueError("bad version id")
+    f = L.tmp / "cut-history" / name
+    data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+    return save(L, cut, {"segments": data.get("segments") or []})
 
 
 def write_context(L: Layout, cut: str, body: dict) -> dict:
@@ -539,6 +569,10 @@ def _dispatch(method: str, a: dict):
         return resolve(L, cut, body)
     if method == "context":
         return write_context(L, cut, body)
+    if method == "history":
+        return history(L, cut)
+    if method == "restore":
+        return restore(L, cut, body)
     if method == "waveform":
         return waveform(L, a["source"])
     if method == "renders":
