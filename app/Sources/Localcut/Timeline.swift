@@ -196,13 +196,32 @@ struct TimelineView: View {
         return trimSeconds(r, left: left, dx: dx)
     }
 
+    /// The two frames meeting at the edit point while trimming (like a two-up trim view in an NLE).
+    func preview(_ r: PlanRange, left: Bool, delta: Double) -> TrimPreview {
+        let ranges = store.plan?.ranges ?? []
+        let k = ranges.firstIndex(where: { $0.i == r.i }) ?? 0
+        let frame = 1.0 / 30
+        let name = { (x: PlanRange) in x.label.isEmpty ? x.source : x.label }
+        if left {                                        // new first frame of this shot; last frame of the one before
+            let prev = k > 0 ? ranges[k - 1] : nil
+            return TrimPreview(leftPath: prev?.path, leftTime: (prev?.end ?? 0) - frame, leftLabel: prev.map { "End of \(name($0))" } ?? "Start of film",
+                               rightPath: r.path, rightTime: r.start + delta, rightLabel: "Start of \(name(r))", draggingLeft: false)
+        }
+        let next = k + 1 < ranges.count ? ranges[k + 1] : nil
+        return TrimPreview(leftPath: r.path, leftTime: r.end + delta - frame, leftLabel: "End of \(name(r))",
+                           rightPath: next?.path, rightTime: next?.start ?? 0, rightLabel: next.map { "Start of \(name($0))" } ?? "End of film",
+                           draggingLeft: true)
+    }
+
     func trimGesture(_ r: PlanRange, left: Bool) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { v in
                 if trim == nil { store.selection = r.i; engine.pause() }
                 trim = (r.i, left, v.translation.width)
+                store.trimPreview = preview(r, left: left, delta: trimSeconds(r, left: left, dx: v.translation.width))
             }
             .onEnded { v in
+                store.trimPreview = nil
                 let d = trimSeconds(r, left: left, dx: v.translation.width)
                 guard abs(d) >= 0.001 else { trim = nil; return }           // a click on the edge, not a trim
                 Task { await store.trim(segment: r.i, edge: left ? "in" : "out", delta: d); trim = nil }
@@ -284,7 +303,7 @@ struct ClipBlock: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Thumb(path: r.thumb).frame(width: width, height: TimelineView.videoH).clipped()
+            Filmstrip(r: r, width: width)
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
             HStack(spacing: 4) {
                 if let change { Image(systemName: ChangeStyle.icon(change.kind)) }
@@ -296,6 +315,7 @@ struct ClipBlock: View {
             .frame(width: width, alignment: .leading)
             .clipped()
         }
+        .frame(width: width, height: TimelineView.videoH, alignment: .leading)
         .clipShape(.rect(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6)
             .strokeBorder(borderColor, style: StrokeStyle(lineWidth: selected || change != nil ? 2 : 1, dash: rejected ? [4, 3] : [])))
@@ -305,6 +325,32 @@ struct ClipBlock: View {
     var borderColor: Color {
         if let change { return ChangeStyle.color(change.kind).opacity(rejected ? 0.5 : 1) }
         return selected ? .accentColor : .black.opacity(0.25)
+    }
+}
+
+/// Frames at a fixed aspect ratio, one per tile, each from its own moment of the shot — a longer shot shows more
+/// frames instead of a stretched picture. Frames come from shot detection (already on disk).
+struct Filmstrip: View {
+    let r: PlanRange
+    let width: Double
+    var body: some View {
+        let tileW = TimelineView.videoH * 16 / 9
+        let n = max(1, min(60, Int((width / tileW).rounded(.up))))
+        HStack(spacing: 0) {
+            ForEach(0..<n, id: \.self) { k in
+                let t = r.start + (Double(k) + 0.5) * tileW / max(1, width) * (r.end - r.start)
+                Thumb(path: nearest(min(r.end, t)))
+                    .frame(width: tileW, height: TimelineView.videoH)
+                    .clipped()
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .clipped()
+    }
+
+    func nearest(_ t: Double) -> String? {
+        guard let fs = r.frames, !fs.isEmpty else { return r.thumb }
+        return fs.min(by: { abs($0.t - t) < abs($1.t - t) })?.path
     }
 }
 

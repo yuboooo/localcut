@@ -86,6 +86,7 @@ struct EditorView: View {
                             }
                             return .handled
                         }
+                        .overlay { if let tp = store.trimPreview { TrimTwoUp(preview: tp).clipShape(.rect(cornerRadius: 14)) } }
                         .overlay(alignment: .topLeading) {
                             if store.reviewing {
                                 Text(store.showBefore ? "Before" : "After")

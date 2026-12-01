@@ -109,3 +109,47 @@ struct GraphicsLayer: View {
         }
     }
 }
+
+
+/// While an edge is dragged: the outgoing and incoming frames side by side, updating live.
+struct TrimTwoUp: View {
+    let preview: TrimPreview
+    var body: some View {
+        HStack(spacing: 2) {
+            pane(preview.leftPath, preview.leftTime, preview.leftLabel, active: preview.draggingLeft)
+            pane(preview.rightPath, preview.rightTime, preview.rightLabel, active: !preview.draggingLeft)
+        }
+        .background(.black)
+    }
+
+    func pane(_ path: String?, _ t: Double, _ label: String, active: Bool) -> some View {
+        ZStack(alignment: .bottom) {
+            Color.black
+            if let path { LiveFrame(path: path, time: t) }
+            VStack(spacing: 2) {
+                Text(label).font(.caption.weight(.semibold))
+                Text(String(format: "%d:%05.2f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60))).font(.caption.monospacedDigit())
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(active ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.black.opacity(0.55)), in: Capsule())
+            .foregroundStyle(active ? .black : .white)
+            .padding(10)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(active ? Color.yellow : .clear, lineWidth: 2))
+    }
+}
+
+struct LiveFrame: View {
+    let path: String
+    let time: Double
+    @State private var image: CGImage?
+    var body: some View {
+        ZStack {                                  // never empty: an empty view would never run its .task
+            Color.black
+            if let image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit) }
+        }
+        .task(id: "\(path)|\(Int((time * 30).rounded()))") {
+            if let img = await FrameFetcher.shared.frame(path, at: time) { image = img }
+        }
+    }
+}

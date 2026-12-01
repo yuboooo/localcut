@@ -288,3 +288,37 @@ final class PreviewEngine {
         return try? await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
     }
 }
+
+
+/// Exact frames straight from a source file (for the trim view). Latest request wins: a new request for the
+/// same file cancels the one in flight, so dragging never queues up stale frames.
+actor FrameFetcher {
+    static let shared = FrameFetcher()
+    private var generators: [String: AVAssetImageGenerator] = [:]
+    private var cache: [String: CGImage] = [:]
+    private var order: [String] = []
+
+    private func generator(_ path: String) -> AVAssetImageGenerator {
+        if let g = generators[path] { return g }
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+        g.appliesPreferredTrackTransform = true
+        g.maximumSize = CGSize(width: 960, height: 960)
+        let tol = CMTime(value: 1, timescale: 60)
+        g.requestedTimeToleranceBefore = tol
+        g.requestedTimeToleranceAfter = tol
+        generators[path] = g
+        return g
+    }
+
+    func frame(_ path: String, at t: Double) async -> CGImage? {
+        let key = "\(path)|\(Int((t * 30).rounded()))"
+        if let c = cache[key] { return c }
+        let g = generator(path)
+        g.cancelAllCGImageGeneration()
+        guard let img = try? await g.image(at: CMTime(seconds: max(0, t), preferredTimescale: 600)).image else { return nil }
+        cache[key] = img
+        order.append(key)
+        if order.count > 120 { cache.removeValue(forKey: order.removeFirst()) }
+        return img
+    }
+}

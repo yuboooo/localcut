@@ -281,12 +281,17 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
             items = thumbs.get(r["source"], [])
             mid = (r["start"] + r["end"]) / 2
             thumb = min(items, key=lambda x: abs(x[0] - mid))[1] if items else None
+            # frames for the timeline filmstrip: everything inside the range, plus the nearest one on each side
+            inside = [(t, f) for t, f in items if r["start"] <= t <= r["end"]]
+            before = [x for x in items if x[0] < r["start"]][-1:]
+            after = [x for x in items if x[0] > r["end"]][:1]
+            frames = [[round(t, 2), f] for t, f in before + inside + after]
             ranges.append({
                 "i": i, "source": r["source"], "path": edl["sources"].get(r["source"]),
                 "start": r["start"], "end": r["end"], "speed": sp, "hold": float(r.get("hold_end", 0.0)),
                 "t": r["_t"], "dur": round(dur, 4), "fit": r.get("fit"), "mute": bool(r.get("mute")),
                 "gain_db": float(r.get("gain_db", 0.0)), "label": r.get("beat", ""),
-                "type": src_seg.get("type", "dialogue"), "subs": subs, "thumb": thumb,
+                "type": src_seg.get("type", "dialogue"), "subs": subs, "thumb": thumb, "frames": frames,
                 "heard": _heard(words, r["start"], r["end"]),
             })
         music = None

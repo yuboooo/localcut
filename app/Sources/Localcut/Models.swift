@@ -73,6 +73,7 @@ struct PlanRange: Decodable, Identifiable {
     var type: String
     var subs: [Sub]
     var thumb: String?
+    var frames: [FrameRef]?
     var heard: String
     var id: Int { i }
 }
@@ -198,3 +199,25 @@ struct SavedVersion: Decodable, Identifiable, Hashable {
 }
 
 struct HistoryReply: Decodable { var versions: [SavedVersion] }
+
+/// A frame from shot detection: [source time, image path].
+struct FrameRef: Decodable, Hashable {
+    var t: Double
+    var path: String
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        t = try c.decode(Double.self)
+        path = try c.decode(String.self)
+    }
+}
+
+/// What the viewer shows while an edge is being dragged: the two frames that meet at the edit point.
+struct TrimPreview: Equatable {
+    var leftPath: String?
+    var leftTime: Double
+    var leftLabel: String
+    var rightPath: String?
+    var rightTime: Double
+    var rightLabel: String
+    var draggingLeft: Bool          // which side is the one being changed
+}

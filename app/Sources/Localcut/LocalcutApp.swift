@@ -158,6 +158,14 @@ enum Debug {
             trace("ST playback: time=\(String(format: "%.2f", store.engine.time)) playing=\(store.engine.isPlaying) shot=\(store.engine.currentSegment.map(String.init) ?? "-")")
             store.engine.pause()
             snapshot(to: dir + "/real")
+            if let rs = store.state?.plan?.ranges, rs.count > 2 {          // simulate dragging shot 2's end edge
+                let r = rs[1], n = rs[2]
+                store.trimPreview = TrimPreview(leftPath: r.path, leftTime: r.end + 1.5, leftLabel: "End of \(r.label)",
+                                                rightPath: n.path, rightTime: n.start, rightLabel: "Start of \(n.label)", draggingLeft: true)
+                try? await Task.sleep(for: .seconds(2.5))
+                snapshot(to: dir + "/trim")
+                store.trimPreview = nil
+            }
             trace("ST done (read-only)")
             return
         }

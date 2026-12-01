@@ -21,6 +21,7 @@ final class Store: ObservableObject {
     @Published var staleTranslation: SubRef?
     @Published var command: UICommand?
     @Published var history: [SavedVersion] = []
+    @Published var trimPreview: TrimPreview?
 
     // AI
     enum AIPhase: Equatable { case idle, thinking(String), proposal, failed(String) }
