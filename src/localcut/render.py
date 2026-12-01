@@ -307,6 +307,38 @@ def probe_source_fps(video: Path) -> str | None:
 # -------- Per-segment extraction (Rule 2 + Rule 3) --------------------------
 
 
+def zoom_keys(zoom) -> list[tuple[float, float, float, float]]:
+    """Cut-list `zoom`: keyframes [t, cx, cy, scale] — t in seconds from the segment's start (output time),
+    (cx, cy) the point to centre on as a fraction of the frame (0.5, 0.5 = middle), scale ≥ 1 (2 = twice as big).
+    Between keyframes the camera eases (smoothstep); before the first / after the last it holds."""
+    keys = []
+    for k in zoom or []:
+        t, cx, cy, sc = (float(x) for x in k)
+        keys.append((max(0.0, t), min(1.0, max(0.0, cx)), min(1.0, max(0.0, cy)), max(1.0, sc)))
+    return sorted(keys)
+
+
+def _zoom_expr(keys, i: int, var: str = "t") -> str:
+    """An ffmpeg expression for component i (1 cx, 2 cy, 3 scale) of the zoom at time `var`."""
+    expr = f"{keys[-1][i]:.5f}"
+    for (t0, *a), (t1, *b) in reversed(list(zip(keys, keys[1:]))):
+        v0, v1 = a[i - 1], b[i - 1]
+        d = max(1e-3, t1 - t0)
+        u = f"(({var}-{t0:.4f})/{d:.4f})"
+        seg = f"{v0:.5f}+({v1 - v0:.5f})*{u}*{u}*(3-2*{u})"
+        expr = f"if(lt({var},{t1:.4f}),{seg},{expr})"
+    return f"if(lt({var},{keys[0][0]:.4f}),{keys[0][i]:.5f},{expr})"
+
+
+def zoom_filter(zoom, cw: int, ch: int) -> str:
+    """Scale to cover the canvas × the zoom, per frame, then crop the canvas around the zoom centre."""
+    keys = zoom_keys(zoom)
+    S, CX, CY = _zoom_expr(keys, 3), _zoom_expr(keys, 1), _zoom_expr(keys, 2)
+    cover = f"max({cw}/iw,{ch}/ih)*({S})"
+    return (f"scale=w='2*trunc(iw*{cover}/2)':h='2*trunc(ih*{cover}/2)':eval=frame:flags=bicubic,"
+            f"crop={cw}:{ch}:x='clip(({CX})*iw-{cw}/2,0,iw-{cw})':y='clip(({CY})*ih-{ch}/2,0,ih-{ch})'")
+
+
 def extract_segment(
     source: Path,
     seg_start: float,
@@ -322,6 +354,7 @@ def extract_segment(
     mute: bool = False,
     fit: str | None = None,
     canvas: tuple[int, int] | None = None,
+    zoom: list | None = None,
 ) -> None:
     """Extract a cut range as its own MP4 with grade + 30ms audio fades baked in.
 
@@ -335,6 +368,8 @@ def extract_segment(
                 (vertical phone clips in a 16:9 video, or vice versa).
                 "crop": scale to cover the canvas and centre-crop.
                 "black": centred on a black background (pillarbox / letterbox).
+      zoom      camera moves inside the shot: keyframes [t, cx, cy, scale] (see zoom_keys) — punch in on a
+                detail, pan, pull back out. Fills the canvas (like "crop") while it applies.
 
     `-ss` before `-i` for fast accurate seeking. Scale to 1080p from 4K.
     Portrait sources (height > width) are scaled by height to preserve orientation.
@@ -358,7 +393,9 @@ def extract_segment(
         vf_parts.append(TONEMAP_CHAIN)
     if speed != 1.0:
         vf_parts.append(f"setpts=PTS/{speed:.6f}")
-    if fit in ("blur", "crop", "black") and canvas:
+    if zoom and canvas:
+        vf_parts.append(zoom_filter(zoom, *canvas))
+    elif fit in ("blur", "crop", "black") and canvas:
         cw, ch = canvas
         if fit == "black":
             # pad AFTER the grade, or a lifting grade (night) turns the bars grey
@@ -523,7 +560,7 @@ def extract_all_segments(
         extract_segment(src_path, start, duration, seg_filter, out_path, preview=preview, draft=draft,
                         rate=out_rate, speed=float(r.get("speed", 1.0)), gain_db=float(r.get("gain_db", 0.0)),
                         hold_end=float(r.get("hold_end", 0.0)), mute=bool(r.get("mute", False)),
-                        fit=fit, canvas=canvas)
+                        fit=fit, canvas=canvas, zoom=r.get("zoom"))
         seg_paths.append(out_path)
 
     return seg_paths

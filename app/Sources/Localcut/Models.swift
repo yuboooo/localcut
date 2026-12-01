@@ -67,6 +67,7 @@ struct PlanRange: Decodable, Identifiable {
     var t: Double
     var dur: Double
     var fit: String?
+    var zoom: [[Double]]?          // camera moves: [t, cx, cy, scale] keyframes (see render.zoom_keys)
     var mute: Bool
     var gain_db: Double
     var label: String
