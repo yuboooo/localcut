@@ -61,6 +61,30 @@ struct CaptionLayer: View {
     let scale: Double
 
     var body: some View {
+        if let images = plan?.caption_images { rendered(images) } else { drawn }
+    }
+
+    /// The export's own subtitles (libass images) — what you see is what the film will have.
+    func rendered(_ images: [CaptionImage]) -> some View {
+        let time = engine.time
+        let active = images.filter { time >= $0.start && time < $0.end }
+        return ZStack {
+            ForEach(active, id: \.self) { e in
+                let rel = time - e.start
+                if let k = e.keys.last(where: { $0.t <= rel + 0.001 }) ?? e.keys.first,
+                   let img = ImageStore.shared.cachedOrDecode(k.path, maxPixel: 1920) {
+                    Image(decorative: img, scale: 1).resizable().scaledToFit()
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .onChange(of: images, initial: true) { _, imgs in
+            ImageStore.shared.preload(imgs.compactMap { $0.keys.first?.path }, maxPixel: 1920)
+        }
+    }
+
+    /// Fallback when the backend couldn't render them: an approximation drawn by the app.
+    @ViewBuilder var drawn: some View {
         let time = engine.time
         let subs = (plan?.ranges ?? []).flatMap { $0.subs }.filter { time >= $0.t0 && time < $0.t1 }
         let caps = (plan?.captions ?? []).filter { time >= $0.start && time < $0.end }

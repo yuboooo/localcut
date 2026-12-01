@@ -387,7 +387,9 @@ localcut open                     # open the current project in it (or drop a fo
   for speed / sound / framing, double-click a subtitle to edit it; pinch or ⌘+/⌘− to zoom. The timeline follows
   the playhead and scrolls on its own when you scrub past an edge.
 - **Instant preview** — the cut plays straight from your original footage (speed, freezes, vertical clips,
-  music ducking), with subtitles, titles and graphics drawn on top. No rendering while you edit. Space / K play,
+  music ducking), with subtitles, titles and graphics on top — subtitles and titles are rendered by libass from the
+  same `.ass` as the export, so fonts, sizes, outlines, positions and animations look exactly like the film (cached
+  per line; only what changed is re-rendered). The colour grade still shows only in exports. No rendering while you edit. Space / K play,
   J / L and ⌘← / ⌘→ skip 2 s. **Full screen** with ⇧⌘F or the ⤢ button; there, K / J / L and ← / → (5 s), Esc or F
   to leave.
 - **Draw** (⌘D) on the frame to show the agent what you mean; **⌥⌘I** shows / hides the agent panel.

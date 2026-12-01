@@ -344,6 +344,14 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
             overlays.append({**o, "frames": frames})
         plan = {"ranges": ranges, "captions": edl.get("captions", []), "overlays": overlays, "music": music,
                 "total": edl["total_duration_s"]}
+        # subtitles + captions exactly as the export draws them (libass), so the preview matches the film
+        try:
+            from . import caption_images
+            cv = _canvas(cfg)
+            plan["caption_images"] = caption_images.render(L, edl, size=(int(cv["width"]), int(cv["height"])))
+        except Exception as e:                    # never block editing on a preview nicety
+            plan["caption_images"] = None
+            print(f"caption images: {e}", file=sys.stderr)
     if on_disk and plan:
         write_summary(L, cut, plan)
     rv = review(L, cut, segs, plan) if on_disk else {"changes": [], "pending": False,

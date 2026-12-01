@@ -54,6 +54,26 @@ struct Plan: Decodable {
     var overlays: [Overlay]
     var music: Music?
     var total: Double
+    /// Subtitles + captions rendered by libass exactly as the export draws them (caption_images.py). When present
+    /// the preview shows these instead of drawing text itself.
+    var caption_images: [CaptionImage]?
+}
+
+/// One subtitle / caption event as images: `keys` = (seconds into the event, png); show the latest key ≤ now.
+struct CaptionImage: Decodable, Hashable {
+    var start: Double
+    var end: Double
+    var keys: [CaptionKey]
+}
+
+struct CaptionKey: Decodable, Hashable {
+    var t: Double
+    var path: String
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        t = try c.decode(Double.self)
+        path = try c.decode(String.self)
+    }
 }
 
 struct PlanRange: Decodable, Identifiable {
