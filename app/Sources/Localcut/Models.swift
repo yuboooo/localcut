@@ -68,6 +68,7 @@ struct PlanRange: Decodable, Identifiable {
     var dur: Double
     var fit: String?
     var zoom: [[Double]]?          // camera moves: [t, cx, cy, scale] keyframes (see render.zoom_keys)
+    var window: WindowSpec?        // shown in a rounded window on a designed backdrop (see render.window_spec)
     var mute: Bool
     var gain_db: Double
     var label: String
@@ -93,6 +94,12 @@ struct Caption: Decodable, Hashable {
     var end: Double
     var style: String
     var text: String
+}
+
+/// A shot's `window` presentation: frame.png (backdrop with a transparent hole) and the hole, in 1920x1080 px.
+struct WindowSpec: Decodable, Hashable {
+    var frame: String
+    var rect: [Double]
 }
 
 struct Overlay: Decodable, Hashable {

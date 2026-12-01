@@ -300,7 +300,10 @@ Other fields: `speed`, `mute`, `hold` (freeze last frame, s), `bars` (b-roll of 
 camera moves inside a shot (punch in on a detail, pan, pull back): keyframes `[t, cx, cy, scale]`, e.g.
 `zoom: [[0, 0.5, 0.5, 1], [1.2, 0.72, 0.3, 2.2], [3, 0.72, 0.3, 2.2], [3.8, 0.5, 0.5, 1]]` (`t` seconds into the
 shot, `cx`/`cy` the point to centre as a fraction of the frame, `scale` ≥ 1; eased between keyframes). Ideal for
-screen recordings. Preview and render both apply it; the FCPXML timeline does not carry it yet. Caption styles: `Sub`, `SubEN`, `Title`, `Day`, `Genre`, `Quote`,
+screen recordings. Preview and render both apply it; the FCPXML timeline does not carry it yet. `window: work/windows/<name>` puts the
+shot in a rounded window on a designed backdrop (launch-video look): the folder holds `frame.png` (the backdrop,
+1920×1080, with a transparent window hole, its shadow and edge baked in) and `window.json` `{"rect": [x, y, w, h]}`
+(the hole, in 1920×1080 pixels). Caption styles: `Sub`, `SubEN`, `Title`, `Day`, `Genre`, `Quote`,
 `Credits`, `End` (override in a style's `[subtitles.styles.<Name>]`).
 
 How planning works:

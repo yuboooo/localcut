@@ -106,7 +106,8 @@ struct GraphicsLayer: View {
             ForEach(active, id: \.self) { o in
                 if !o.frames.isEmpty {
                     let k = min(o.frames.count - 1, max(0, Int((time - o.start_in_output) * o.fps)))
-                    if let img = ImageStore.shared.cached(o.frames[k], maxPixel: Self.maxPixel) {
+                    // a long sequence can be evicted from the cache: decode the frame on a miss instead of skipping it
+                    if let img = ImageStore.shared.cachedOrDecode(o.frames[k], maxPixel: Self.maxPixel) {
                         Image(decorative: img, scale: 1).resizable().scaledToFit()
                     }
                 }
@@ -114,7 +115,9 @@ struct GraphicsLayer: View {
         }
         .allowsHitTesting(false)
         .onChange(of: plan?.overlays ?? [], initial: true) { _, ovs in
-            ImageStore.shared.preload(ovs.flatMap { $0.frames }, maxPixel: Self.maxPixel)
+            // only the first frames of each overlay: preloading every frame of long sequences overflows the cache
+            // and evicts the frames that are about to play
+            ImageStore.shared.preload(ovs.flatMap { $0.frames.prefix(24) }, maxPixel: Self.maxPixel)
         }
     }
 }

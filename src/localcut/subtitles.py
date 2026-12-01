@@ -128,7 +128,10 @@ def build(edl: dict) -> str:
     out += ["", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     for t0, t1, style, text in events:
         layer = 0 if style == "Sub" else 1
-        blur = "{\\blur2}" if style == "Sub" else "{\\blur5}"
+        # \blur softens the outline / shadow; on a style without either it blurs the letters themselves
+        st = styles.get(style, {})
+        edged = float(st.get("Outline", 0) or 0) > 0 or float(st.get("Shadow", 0) or 0) > 0
+        blur = ("{\\blur2}" if style == "Sub" else "{\\blur5}") if edged else ""
         out.append(f"Dialogue: {layer},{ts(t0)},{ts(t1)},{style},,0,0,0,,{blur}{text}")
     return "\n".join(out) + "\n"
 

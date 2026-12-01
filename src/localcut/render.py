@@ -339,6 +339,26 @@ def zoom_filter(zoom, cw: int, ch: int) -> str:
             f"crop={cw}:{ch}:x='clip(({CX})*iw-{cw}/2,0,iw-{cw})':y='clip(({CY})*ih-{ch}/2,0,ih-{ch})'")
 
 
+def window_spec(folder: str | Path, edit_dir: Path) -> tuple[Path, list[float]]:
+    """A `window` presentation folder: frame.png (the backdrop with a transparent rounded hole, shadow and edge
+    baked in, drawn at 1920x1080) + window.json {"rect": [x, y, w, h]} (the hole, in 1920x1080 pixels)."""
+    d = resolve_path(str(folder), edit_dir)
+    frame, meta = d / "frame.png", d / "window.json"
+    if not frame.exists() or not meta.exists():
+        raise SystemExit(f"window: {d} needs frame.png and window.json")
+    return frame, [float(v) for v in json.loads(meta.read_text())["rect"]]
+
+
+def window_filter(frame: Path, rect: list[float], cw: int, ch: int) -> str:
+    """Shrink the (canvas-sized) picture into the window rect and lay the frame (backdrop with a hole) on top."""
+    k = cw / 1920
+    x, y, w, h = (int(round(v * k / 2) * 2) for v in rect)
+    f = str(frame).replace("\\", "\\\\").replace("'", "\\'").replace(":", "\\:")
+    return (f"scale={w}:{h}:flags=lanczos,pad={cw}:{ch}:{x}:{y}:color=black[_win];"
+            f"movie=filename='{f}':loop=0,scale={cw}:{ch},format=rgba,setpts=N/(30*TB)[_frm];"
+            f"[_win][_frm]overlay=0:0:shortest=1")
+
+
 def extract_segment(
     source: Path,
     seg_start: float,
@@ -355,6 +375,7 @@ def extract_segment(
     fit: str | None = None,
     canvas: tuple[int, int] | None = None,
     zoom: list | None = None,
+    window: tuple[Path, list[float]] | None = None,
 ) -> None:
     """Extract a cut range as its own MP4 with grade + 30ms audio fades baked in.
 
@@ -370,6 +391,8 @@ def extract_segment(
                 "black": centred on a black background (pillarbox / letterbox).
       zoom      camera moves inside the shot: keyframes [t, cx, cy, scale] (see zoom_keys) — punch in on a
                 detail, pan, pull back out. Fills the canvas (like "crop") while it applies.
+      window    (frame.png, rect) from window_spec: the picture (after zoom) sits in a rounded window on a
+                designed backdrop instead of filling the screen.
 
     `-ss` before `-i` for fast accurate seeking. Scale to 1080p from 4K.
     Portrait sources (height > width) are scaled by height to preserve orientation.
@@ -393,6 +416,8 @@ def extract_segment(
         vf_parts.append(TONEMAP_CHAIN)
     if speed != 1.0:
         vf_parts.append(f"setpts=PTS/{speed:.6f}")
+    if window and canvas and not zoom and fit is None:
+        fit = "crop"                                   # the window holds a canvas-shaped picture
     if zoom and canvas:
         vf_parts.append(zoom_filter(zoom, *canvas))
     elif fit in ("blur", "crop", "black") and canvas:
@@ -415,6 +440,8 @@ def extract_segment(
         vf_parts.append(grade_filter)
     if fit == "black" and canvas:
         vf_parts.append(post_grade_pad)
+    if window and canvas:
+        vf_parts.append(window_filter(window[0], window[1], *canvas))
     out_dur = duration / speed + hold_end
     if hold_end > 0:
         vf_parts.append(f"tpad=stop_mode=clone:stop_duration={hold_end:.3f}")
@@ -560,7 +587,8 @@ def extract_all_segments(
         extract_segment(src_path, start, duration, seg_filter, out_path, preview=preview, draft=draft,
                         rate=out_rate, speed=float(r.get("speed", 1.0)), gain_db=float(r.get("gain_db", 0.0)),
                         hold_end=float(r.get("hold_end", 0.0)), mute=bool(r.get("mute", False)),
-                        fit=fit, canvas=canvas, zoom=r.get("zoom"))
+                        fit=fit, canvas=canvas, zoom=r.get("zoom"),
+                        window=window_spec(r["window"], edit_dir) if r.get("window") else None)
         seg_paths.append(out_path)
 
     return seg_paths

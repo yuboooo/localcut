@@ -26,6 +26,8 @@ final class PreviewEngine {
     @ObservationIgnored private var assets: [String: AVURLAsset] = [:]
     @ObservationIgnored private var trackInfo: [String: (CGAffineTransform, CGSize)] = [:]
     @ObservationIgnored private var tracks: [String: (video: AVAssetTrack?, audio: AVAssetTrack?)] = [:]
+    /// Modification date of each source when it was loaded — a changed file is reopened.
+    @ObservationIgnored private var sourceMTimes: [String: Date?] = [:]
     /// Length of each source file (s) — trimming can't go past the end of the footage.
     @ObservationIgnored private(set) var sourceDurations: [String: Double] = [:]
     @ObservationIgnored private var generation = 0
@@ -82,6 +84,16 @@ final class PreviewEngine {
         defer { if gen == generation { building = false }; trace("engine: load \(plan.ranges.count) shots in \(Int(Date().timeIntervalSince(tLoad) * 1000)) ms") }
         let keep = seekTo ?? time
         let wasPlaying = autoplay || player.rate != 0
+
+        // a source file rewritten since it was loaded (e.g. still being copied when the project opened) must be
+        // reopened, or the preview keeps reading the old, incomplete file and shows black from that shot on
+        for path in Set(plan.ranges.compactMap { $0.path }) {
+            let m = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+            if let old = sourceMTimes[path], old != m {
+                assets[path] = nil; tracks[path] = nil; trackInfo[path] = nil
+            }
+            sourceMTimes[path] = m
+        }
 
         // prepare every new source in parallel first (tracks, transform, duration) — the slow part on big projects
         let missing = Array(Set(plan.ranges.compactMap { $0.path })).filter { tracks[$0] == nil }
@@ -226,7 +238,17 @@ final class PreviewEngine {
         // frame fitting: orientation + canvas fill
         let size = CGSize(width: canvas.width, height: canvas.height)
         let info = trackInfo
-        let lookup = segs.map { (start: $0.0.start.seconds, end: $0.0.end.seconds, path: $0.1, fit: $0.2.fit, zoom: $0.2.zoom) }
+        let lookup = segs.map { (start: $0.0.start.seconds, end: $0.0.end.seconds, path: $0.1, fit: $0.2.fit, zoom: $0.2.zoom,
+                                 window: $0.2.window) }
+        // window frames (backdrop with a hole), decoded once and scaled to the canvas
+        var frameImages: [String: CIImage] = [:]
+        for w in Set(segs.compactMap { $0.2.window?.frame }) {
+            if let i = CIImage(contentsOf: URL(fileURLWithPath: w)), i.extent.width > 0 {
+                frameImages[w] = i.transformed(by: CGAffineTransform(scaleX: size.width / i.extent.width,
+                                                                     y: size.height / i.extent.height))
+            }
+        }
+        let frames = frameImages
         let handler: @Sendable (AVAsynchronousCIImageFilteringRequest) -> Void = { request in
             let t = request.compositionTime.seconds
             let seg = lookup.first(where: { t >= $0.start - 0.001 && t < $0.end + 0.001 }) ?? lookup.last
@@ -239,7 +261,17 @@ final class PreviewEngine {
                     img = PreviewEngine.fit(img, into: size, mode: "crop")
                     img = PreviewEngine.zoom(img, canvas: size, keys: z, at: t - seg.start)
                 } else {
-                    img = PreviewEngine.fit(img, into: size, mode: seg.fit)
+                    img = PreviewEngine.fit(img, into: size, mode: seg.window != nil ? (seg.fit ?? "crop") : seg.fit)
+                }
+                if let w = seg.window, w.rect.count == 4, let fr = frames[w.frame] {
+                    // shrink the picture into the window and lay the backdrop (with its hole) on top
+                    let k = size.width / 1920
+                    let r = CGRect(x: w.rect[0] * k, y: size.height - (w.rect[1] + w.rect[3]) * k,
+                                   width: w.rect[2] * k, height: w.rect[3] * k)
+                    let pic = img.cropped(to: canvasRect)
+                        .transformed(by: CGAffineTransform(scaleX: r.width / size.width, y: r.height / size.height))
+                        .transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY))
+                    img = fr.composited(over: pic.composited(over: CIImage(color: .black).cropped(to: canvasRect)))
                 }
             }
             var out = img.cropped(to: canvasRect)

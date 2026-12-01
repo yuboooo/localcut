@@ -89,6 +89,18 @@ def _words(L: Layout, stem: str) -> list[dict]:
         return []
 
 
+def _window(edit: Path, folder) -> dict | None:
+    """A shot's `window` presentation for the app preview: the frame image and the window rect (1920x1080 px)."""
+    if not folder:
+        return None
+    d = Path(folder) if Path(folder).is_absolute() else (edit / folder)
+    try:
+        rect = json.loads((d / "window.json").read_text())["rect"]
+    except (OSError, ValueError, KeyError):
+        return None
+    return {"frame": str((d / "frame.png").resolve()), "rect": [float(v) for v in rect]}
+
+
 def _heard(words: list[dict], t0: float, t1: float) -> str:
     ws = [w for w in words if w.get("type", "word") == "word" and w["start"] < t1 and w["end"] > t0]
     out = ""
@@ -313,7 +325,8 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
             ranges.append({
                 "i": i, "source": r["source"], "path": edl["sources"].get(r["source"]),
                 "start": r["start"], "end": r["end"], "speed": sp, "hold": float(r.get("hold_end", 0.0)),
-                "t": r["_t"], "dur": round(dur, 4), "fit": r.get("fit"), "zoom": r.get("zoom"), "mute": bool(r.get("mute")),
+                "t": r["_t"], "dur": round(dur, 4), "fit": r.get("fit"), "zoom": r.get("zoom"), "window": _window(L.edit, r.get("window")),
+                "mute": bool(r.get("mute")),
                 "gain_db": float(r.get("gain_db", 0.0)), "label": r.get("beat", ""),
                 "type": src_seg.get("type", "dialogue"), "subs": subs, "thumb": thumb, "frames": frames,
                 "heard": _heard(words, r["start"], r["end"]),
