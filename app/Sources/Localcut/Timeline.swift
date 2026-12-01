@@ -38,7 +38,7 @@ struct TimelineView: View {
                     .padding(.top, 4)
                     // anchors for auto-scroll
                     ForEach(ranges) { r in
-                        Color.clear.frame(width: 1, height: 1).offset(x: Self.lead + r.t * pps).id("shot-\(r.i)")
+                        Color.clear.frame(width: 1, height: 1).padding(.leading, Self.lead + r.t * pps).id("shot-\(r.i)")   // layout position (not .offset), or scrollTo lands at 0
                     }
                     TimelinePlayhead(engine: engine, pps: pps).frame(height: Self.height, alignment: .topLeading)
                 }
