@@ -54,7 +54,7 @@ struct TimelineView: View {
             }
             .onEnded { _ in zoomStart = nil })
         .frame(height: Self.height)
-        .onGeometryChange(for: Double.self) { $0.size.width } action: { viewport = $0; fitIfNew() }
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { viewport = $0; if Debug.followTrace { trace("timeline width \(Int($0)) window \(Int(NSApp.windows.first?.frame.width ?? 0))") }; fitIfNew() }
         .onChange(of: store.plan?.total) { _, _ in fitIfNew() }
         .onChange(of: store.planVersion) { _, _ in trim = nil; move = nil }     // the new layout has landed
         .popover(item: $editingSub) { e in SubEditor(edit: e) { editingSub = nil } }
@@ -419,6 +419,7 @@ struct PlayheadFollower: View {
         let left = span.minX, right = span.minX + w
         let margin = min(60, w * 0.1)
         let maxX = max(0, contentWidth - w)
+        if Debug.followTrace { trace("follow t=\(String(format: "%.1f", t)) x=\(Int(x)) view=\(Int(left))..\(Int(right)) content=\(Int(contentWidth))") }
         if engine.isPlaying {
             guard Date().timeIntervalSince(span.userScrolledAt) > 3, x > right - margin || x < left else { return }
             scrollTo(min(maxX, max(0, x - w * 0.2)))                       // page: playhead near the left again

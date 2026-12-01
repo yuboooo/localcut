@@ -167,6 +167,7 @@ func trace(_ msg: String) {
 
 @MainActor
 enum Debug {
+    nonisolated(unsafe) static var followTrace = false
     static weak var store: Store?
     static var activity: NSObjectProtocol?
     /// Drives the real Store actions on the opened project (use a throwaway copy) and writes trace + snapshots.
@@ -237,6 +238,15 @@ enum Debug {
         func labels() -> String { (store.state?.plan?.ranges ?? []).map { $0.label }.joined(separator: " | ") }
         for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(500)) }
         trace("ST loaded: \(store.state?.plan?.ranges.count ?? 0) shots")
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_FOLLOW"] != nil {   // read-only: zoom in, step the playhead right
+            for _ in 0..<60 where store.engine.building || store.engine.duration == 0 { try? await Task.sleep(for: .milliseconds(250)) }
+            for _ in 0..<6 { store.command = .zoomIn; try? await Task.sleep(for: .milliseconds(200)) }
+            Debug.followTrace = true
+            for k in 0..<40 { store.engine.seek(Double(k) * 2); try? await Task.sleep(for: .milliseconds(80)) }
+            Debug.followTrace = false
+            trace("ST done (follow)")
+            return
+        }
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_READONLY"] != nil {   // never edits the project
             for _ in 0..<60 where store.engine.building || store.engine.duration == 0 { try? await Task.sleep(for: .milliseconds(250)) }
             store.engine.seek(7.5, play: true)

@@ -24,7 +24,7 @@ struct EditorView: View {
                 .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 420)
         } detail: {
             detail
-                .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
                 .inspector(isPresented: $showClaude) {
                     AgentPanel(session: store.agent, agents: store.agents)
