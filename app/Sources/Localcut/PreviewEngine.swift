@@ -18,6 +18,9 @@ final class PreviewEngine {
     var duration: Double = 0
     var isPlaying = false
     var building = false
+    /// While a project opens: source files prepared so far / in total.
+    var loadDone = 0
+    var loadTotal = 0
     private(set) var currentSegment: Int?
 
     @ObservationIgnored private var assets: [String: AVURLAsset] = [:]
@@ -75,9 +78,42 @@ final class PreviewEngine {
             player.replaceCurrentItem(with: nil); duration = 0; return
         }
         building = true
-        defer { if gen == generation { building = false } }
+        let tLoad = Date()
+        defer { if gen == generation { building = false }; trace("engine: load \(plan.ranges.count) shots in \(Int(Date().timeIntervalSince(tLoad) * 1000)) ms") }
         let keep = seekTo ?? time
         let wasPlaying = autoplay || player.rate != 0
+
+        // prepare every new source in parallel first (tracks, transform, duration) — the slow part on big projects
+        let missing = Array(Set(plan.ranges.compactMap { $0.path })).filter { tracks[$0] == nil }
+        if !missing.isEmpty {
+            loadTotal = missing.count
+            loadDone = 0
+            let assetsByPath = Dictionary(uniqueKeysWithValues: missing.map { ($0, asset($0)) })
+            await withTaskGroup(of: (String, AVAssetTrack?, AVAssetTrack?, CGAffineTransform, CGSize, Double?).self) { group in
+                var it = missing.makeIterator()
+                func add() -> Bool {
+                    guard let path = it.next(), let a = assetsByPath[path] else { return false }
+                    group.addTask {
+                        let v = try? await a.loadTracks(withMediaType: .video).first
+                        let au = try? await a.loadTracks(withMediaType: .audio).first
+                        let (tf, size) = (try? await v?.load(.preferredTransform, .naturalSize)) ?? (.identity, CGSize(width: 1920, height: 1080))
+                        let d = (try? await a.load(.duration))?.seconds
+                        return (path, v, au, tf ?? .identity, size ?? CGSize(width: 1920, height: 1080), d)
+                    }
+                    return true
+                }
+                for _ in 0..<8 { if !add() { break } }
+                for await (path, v, au, tf, size, d) in group {
+                    tracks[path] = (v, au)
+                    trackInfo[path] = (tf, size)
+                    if let d, d.isFinite { sourceDurations[path] = d }
+                    loadDone += 1
+                    _ = add()
+                }
+            }
+            loadTotal = 0
+        }
+        guard gen == generation else { return }
 
         let comp = AVMutableComposition()
         guard let vTrack = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),

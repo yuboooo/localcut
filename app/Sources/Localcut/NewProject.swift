@@ -24,10 +24,18 @@ struct NewProjectSheet: View {
             if (info.videos ?? 0) == 0 {
                 noVideos
             } else {
-                Label {
-                    Text("\(info.videos ?? 0) video\(info.videos == 1 ? "" : "s") · \(duration(info.duration ?? 0)) of footage")
-                } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                .font(.callout)
+                if let d = info.duration {
+                    Label {
+                        Text("\(info.videos ?? 0) video\(info.videos == 1 ? "" : "s") · \(duration(d)) of footage")
+                    } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    .font(.callout)
+                } else {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("\(info.videos ?? 0) video\(info.videos == 1 ? "" : "s") · measuring how long they are…")
+                    }
+                    .font(.callout).foregroundStyle(.secondary)
+                }
 
                 Form {
                     TextField("Name", text: $name, prompt: Text("my-film"))
@@ -72,10 +80,12 @@ struct NewProjectSheet: View {
             name = info.name ?? ""
             orientation = info.orientation ?? "landscape"
         }
+        .onChange(of: info.orientation) { _, o in if let o { orientation = o } }   // measured shape arrives
     }
 
     var estimate: String {
         // measured: speech ≈ 4 s per minute of audio, shots ≈ 1/3 of real time
+        guard info.duration != nil else { return "a while, depending on how much footage there is" }
         let s = (info.duration ?? 0) * (4.0 / 60 + 1.0 / 3) + 10
         return s < 90 ? "a minute" : "\(Int((s / 60).rounded())) minutes"
     }
@@ -317,5 +327,30 @@ struct SettingsSheet: View {
         p.allowedContentTypes = [.audio]
         p.message = "Choose a music track (it is copied into the project; the original stays where it is)"
         if p.runModal() == .OK, let u = p.url { change(["music_import": .string(u.path)]) }
+    }
+}
+
+
+/// Shown while a project opens: what is happening, and how far along.
+struct OpeningCard: View {
+    let title: String
+    let engine: PreviewEngine
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.background.opacity(0.6))
+            VStack(spacing: 14) {
+                Text("Opening “\(title)”").font(.title3.weight(.semibold))
+                if engine.loadTotal > 0 {
+                    ProgressView(value: Double(engine.loadDone), total: Double(max(1, engine.loadTotal))).frame(width: 260)
+                    Text("Loading clips · \(engine.loadDone) of \(engine.loadTotal)").font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                } else {
+                    ProgressView().controlSize(.regular)
+                    Text("Reading the cut…").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .padding(28)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        }
+        .transition(.opacity)
     }
 }

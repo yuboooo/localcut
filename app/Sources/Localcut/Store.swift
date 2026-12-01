@@ -29,6 +29,8 @@ final class Store: ObservableObject {
     @Published var prepWarnings: [String] = []
     @Published var prepFinishedAt: Date?
     @Published var needsPrep = false
+    /// Title of the project being opened (shows the "Opening…" view until the preview is ready).
+    @Published var opening: String?
     @Published var settings: ProjectSettings?
     @Published var showSettings = false
     private var prepTask: Task<Void, Never>?
@@ -83,12 +85,24 @@ final class Store: ObservableObject {
         var d = dir
         if FileManager.default.fileExists(atPath: d + "/edit/project.toml") { d += "/edit" }
         guard FileManager.default.fileExists(atPath: d + "/project.toml") else {
+            // show the New Project sheet right away (count from the folder listing); measurements fill in after
+            let exts: Set<String> = ["mp4", "mov", "mkv", "m4v", "avi", "mts", "mxf"]
+            let n = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [])
+                .filter { exts.contains(($0 as NSString).pathExtension.lowercased()) }.count
+            let base = (dir as NSString).lastPathComponent
+            let slug = base.lowercased().replacingOccurrences(of: "[^a-z0-9.]+", with: "-", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+            newProject = FolderInfo(folder: dir, is_project: false, edit_dir: nil, videos: n, duration: nil, orientation: nil,
+                                    name: slug.isEmpty ? "my-film" : slug, title: base, styles: nil, subfolders_with_videos: nil)
             do {
                 let info = try await server.json(FolderInfo.self, "inspect", ["folder": .string(dir)])
-                if info.is_project, let e = info.edit_dir { await open(e) } else { newProject = info }
+                if info.is_project, let e = info.edit_dir { newProject = nil; await open(e) }
+                else if newProject?.folder == dir || newProject?.folder == info.folder { newProject = info }
             } catch { self.error = error.localizedDescription }
             return
         }
+        opening = (URL(fileURLWithPath: d).deletingLastPathComponent().lastPathComponent)
+        defer { opening = nil }
         trace("open \(d)")
         if d != editDir { claude.stop() }
         editDir = d

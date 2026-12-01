@@ -129,6 +129,7 @@ struct RootView: View {
         Group {
             if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
         }
+        .overlay { if let title = store.opening { OpeningCard(title: title, engine: store.engine) } }
         .frame(minWidth: 960, minHeight: 640)
         .sheet(item: $store.newProject) { info in NewProjectSheet(info: info).environmentObject(store) }
         .task {
@@ -185,7 +186,11 @@ enum Debug {
             return
         }
                 if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NEWPROJECT"] != nil {
-            for _ in 0..<40 where store.newProject == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            let tSheet = Date()
+            for _ in 0..<200 where store.newProject == nil { try? await Task.sleep(for: .milliseconds(20)) }
+            trace("ST NP sheet shown after \(Int(Date().timeIntervalSince(tSheet) * 1000)) ms (duration known: \(store.newProject?.duration != nil))")
+            for _ in 0..<200 where store.newProject?.duration == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            trace("ST NP measured after \(Int(Date().timeIntervalSince(tSheet) * 1000)) ms")
             guard let info = store.newProject else { trace("ST NP: no sheet (error=\(store.error ?? "-"))"); return }
             trace("ST NP sheet: \(info.videos ?? -1) videos, \(Int(info.duration ?? 0)) s, name=\(info.name ?? "-"), shape=\(info.orientation ?? "-")")
             try? await Task.sleep(for: .seconds(1))
@@ -193,6 +198,12 @@ enum Debug {
             let t0 = Date()
             await store.createProject(info, name: "Weekend Trip", orientation: "landscape", style: "")
             trace("ST NP created in \(Int(Date().timeIntervalSince(t0) * 1000)) ms: shots=\(store.state?.plan?.ranges.count ?? -1) total=\(store.state?.plan?.total ?? -1) prepRunning=\(store.prepRunning)")
+            if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NOPREP"] != nil {
+                store.stopPreparing()
+                trace("ST NP engine: building=\(store.engine.building) duration=\(store.engine.duration)")
+                trace("ST done (new project, no prep)")
+                return
+            }
             var seen: [String] = []
             for _ in 0..<480 where store.prepRunning || store.prepFinishedAt == nil {
                 if let p = store.prep {

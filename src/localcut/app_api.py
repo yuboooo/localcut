@@ -571,7 +571,30 @@ def accept(L: Layout, cut: str, pid: str) -> dict:
 # ---------------------------------------------------------------- new project
 
 
+_probe_cache: dict[tuple, dict] = {}
+
+
 def _probe(video: Path) -> dict:
+    """Duration and orientation of a video (cached by path + size + mtime for the life of the process)."""
+    try:
+        st = video.stat()
+        key = (str(video), st.st_size, st.st_mtime)
+    except OSError:
+        key = (str(video), 0, 0)
+    if key in _probe_cache:
+        return _probe_cache[key]
+    _probe_cache[key] = _probe_uncached(video)
+    return _probe_cache[key]
+
+
+def _probe_many(videos: list[Path]) -> list[dict]:
+    """Probe in parallel — a 100-clip folder takes about a second instead of six."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        return list(ex.map(_probe, videos))
+
+
+def _probe_uncached(video: Path) -> dict:
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", str(video)],
                        capture_output=True, text=True)
@@ -601,7 +624,7 @@ def inspect_folder(folder: str) -> dict:
     cfg = C.load(None)
     C.activate_tools(cfg)
     videos = sorted(p for p in f.iterdir() if p.is_file() and p.suffix.lower() in P.VIDEO_EXTS)
-    probes = [_probe(v) for v in videos]
+    probes = _probe_many(videos)
     sub_with_videos = [d.name for d in sorted(f.iterdir()) if d.is_dir() and not d.name.startswith(".")
                        and d.name != "edit" and P.count_videos(d) > 0] if not videos else []
     portrait = sum(1 for x in probes if x["portrait"])
@@ -623,6 +646,8 @@ def create_project(body: dict) -> dict:
     folder = Path(str(body.get("folder", ""))).expanduser().resolve()
     style = str(body.get("style", "") or "")
     edit = P.init_project(folder, style, verbose=False)
+    if os.environ.get("LOCALCUT_SELFTEST"):                  # app self-tests never show up in the user's projects
+        P.forget(str(edit.resolve()))
     _invalidate_projects()
     toml = edit / "project.toml"
     text = toml.read_text(encoding="utf-8")
@@ -642,6 +667,7 @@ def create_project(body: dict) -> dict:
         def when(v):
             st = planner.shooting_time(v)
             return (st.timestamp() if st else v.stat().st_mtime, v.name)
+        _probe_many(videos)                                    # warm (usually already cached by inspect)
         segs = []
         for v in sorted(videos, key=when):
             d = _probe(v)["duration"]
@@ -663,7 +689,7 @@ def ingest_with_progress(L: Layout) -> None:
     transcribe.configure(cfg["asr"])
     vd = C.videos_dir(cfg, L.edit)
     videos = sorted(p for p in vd.iterdir() if p.is_file() and p.suffix.lower() in P.VIDEO_EXTS)
-    durs = {v: max(1.0, _probe(v)["duration"]) for v in videos}
+    durs = {v: max(1.0, x["duration"]) for v, x in zip(videos, _probe_many(videos))}
     total_media = sum(durs.values())
     # measured on Apple Silicon: speech ≈ 4 s per minute of audio, shots ≈ 1/3 of real time
     w_tr, w_sc = 4 / 60, 1 / 3
