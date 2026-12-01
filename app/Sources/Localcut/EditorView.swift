@@ -13,7 +13,6 @@ struct EditorView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var pps: Double = 14                  // timeline zoom (pixels per second)
     @FocusState private var playerFocused: Bool
-    @State private var playerHover = false
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -102,9 +101,7 @@ struct EditorView: View {
                             return .handled
                         }
                         .overlay { if let tp = store.trimPreview { TrimTwoUp(preview: tp).clipShape(.rect(cornerRadius: 14)) } }
-                        .onHover { playerHover = $0 }
-                        .overlay(alignment: .bottomTrailing) { if !drawing.active { FullScreenButton(shown: playerHover) } }
-                        .overlay(alignment: .topLeading) {
+                                                .overlay(alignment: .topLeading) {
                             if store.reviewing {
                                 Text(store.showBefore ? "Before" : "After")
                                     .font(.callout.weight(.semibold))

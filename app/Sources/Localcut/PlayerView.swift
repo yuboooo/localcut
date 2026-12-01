@@ -21,6 +21,8 @@ struct PlayerStage: View {
     let canvas: CanvasSize
     @Binding var drawing: DrawingState
     var cornerRadius: CGFloat = 14
+    var fullScreenButton = true
+    @State private var hover = false
 
     var body: some View {
         GeometryReader { geo in
@@ -35,7 +37,13 @@ struct PlayerStage: View {
                 }
                 .frame(width: fitted.width, height: fitted.height)
                 .allowsHitTesting(drawing.active)
+                if fullScreenButton && !drawing.active {
+                    // inside the picture, so moving onto the button never counts as leaving the film
+                    FullScreenButton(shown: hover)
+                        .frame(width: fitted.width, height: fitted.height, alignment: .bottomTrailing)
+                }
             }
+            .onHover { hover = $0 }
         }
         .aspectRatio(canvas.width / canvas.height, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -155,22 +163,27 @@ struct LiveFrame: View {
     }
 }
 
-/// The ⤢ button on the preview: appears while the pointer is over the film (also in the transport row, ⇧⌘F).
+/// The ⤢ button in the film's corner: appears while the pointer is over the film (also in the transport row, ⇧⌘F).
+/// A dark translucent disc with a white glyph — readable on any picture.
 struct FullScreenButton: View {
     @EnvironmentObject var store: Store
     let shown: Bool
+    @State private var pressed = false
     var body: some View {
         Button { store.setTheater(true) } label: {
-            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.title3.weight(.semibold)).frame(width: 40, height: 40)
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(.black.opacity(0.55)))
+                .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                .contentShape(Circle())
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.white)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .environment(\.colorScheme, .dark)
-        .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
-        .padding(14)
+        .buttonStyle(.plain)
+        .padding(12)
         .opacity(shown ? 1 : 0)
-        .animation(.smooth(duration: 0.18), value: shown)
+        .allowsHitTesting(shown)
+        .animation(.easeOut(duration: 0.15), value: shown)
         .help("Full-screen preview (⇧⌘F)")
         .accessibilityLabel("Full-screen preview")
     }
@@ -191,7 +204,7 @@ struct TheaterView: View {
     var body: some View {
         ZStack {
             Color.black
-            PlayerStage(engine: engine, plan: plan, canvas: canvas, drawing: $noDrawing, cornerRadius: 0)
+            PlayerStage(engine: engine, plan: plan, canvas: canvas, drawing: $noDrawing, cornerRadius: 0, fullScreenButton: false)
         }
         .contentShape(Rectangle())
         .onTapGesture { engine.toggle(); poke() }
