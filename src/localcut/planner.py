@@ -337,6 +337,10 @@ def main(argv: list[str] | None = None) -> None:
     t = edl["total_duration_s"]
     print(f"{name}: {len(edl['ranges'])} segments, {int(t // 60)}:{t % 60:04.1f} → {L.rel(out)}")
     probs = check(edl, cfg)
+    missing = sorted({r["source"] for r in edl["ranges"]} - {p.stem for p in L.transcripts.glob("*.json")})
+    if missing:
+        print(f"  ! footage not fully prepared: {len(missing)} of the clips in this cut have no transcript yet "
+              f"(e.g. {missing[0]}) — subtitles and dialogue edges can't be checked for them")
     for p in probs:
         print(f"  ! {p}")
     if probs and any(p.startswith("repeated") for p in probs):

@@ -676,6 +676,8 @@ def create_project(body: dict) -> dict:
         if segs:
             write_cut(L, DEFAULT_CUT, {"grade": "base", "segments": segs}, note="every video in shooting order (starting point)")
             set_baseline(L, DEFAULT_CUT, segs)
+            (L.work / "app").mkdir(parents=True, exist_ok=True)       # lets `status --brief` tell "untouched assembly"
+            (L.work / "app" / "assembly.json").write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
     return {"edit_dir": str(edit)}
 
 
@@ -699,6 +701,9 @@ def ingest_with_progress(L: Layout) -> None:
 
     smooth = {"eta": None}
 
+    prep_file = L.work / "app" / "prep.json"
+    prep_file.parent.mkdir(parents=True, exist_ok=True)
+
     def emit(stage, file=None, done=0, total=0, note=None):
         frac = min(0.999, done_s / budget) if stage != "done" else 1.0
         elapsed = time.time() - started
@@ -707,8 +712,14 @@ def ingest_with_progress(L: Layout) -> None:
         # smoothed, and never jumping up by much: a countdown people can trust
         eta = raw if prev is None else min(prev + 5, 0.6 * prev + 0.4 * raw)
         smooth["eta"] = eta
-        print(json.dumps({"stage": stage, "file": file, "done": done, "total": total, "fraction": round(frac, 4),
-                          "eta_s": round(max(0, eta)), "note": note}, ensure_ascii=False), flush=True)
+        line = {"stage": stage, "file": file, "done": done, "total": total, "fraction": round(frac, 4),
+                "eta_s": round(max(0, eta)), "note": note}
+        print(json.dumps(line, ensure_ascii=False), flush=True)
+        if stage != "warning":     # the shared status (read by `localcut status --brief`, i.e. by Claude)
+            tmp = prep_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({**line, "state": "done" if stage == "done" else "running", "pid": os.getpid(),
+                                       "videos": len(videos), "updated": time.time()}), encoding="utf-8")
+            os.replace(tmp, prep_file)
 
     base = L.analysis_root
     emit("start", total=len(videos), note=f"{len(videos)} videos, {total_media / 60:.0f} min of footage")

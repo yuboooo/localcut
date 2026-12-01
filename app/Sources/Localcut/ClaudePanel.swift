@@ -18,7 +18,9 @@ final class ClaudeSession: NSObject, ObservableObject, LocalProcessTerminalViewD
     (cuts/<cut>.yaml) directly and keep the change as small as asked: the app shows the user every change per \
     shot and they accept or reject each one, so do not ask for confirmation first. Before acting on "here", \
     "this shot", or a drawing, read work/app/context.json (playhead, current shot with its source time, the path \
-    of any drawing — open that image). Do not render or export unless asked; the app previews instantly. \
+    of any drawing — open that image). Every message also carries a fresh “localcut project status” block: trust \
+    it over anything said earlier — if it says the footage is not ready, say so and do not plan or cut by \
+    content yet. Do not render or export unless asked; the app previews instantly. \
     Follow the localcut skill (layout, cut-list fields, subtitles, overlays as transparent PNG frames). Reply in \
     one or two short sentences in the user's language.
     """
@@ -43,10 +45,16 @@ final class ClaudeSession: NSObject, ObservableObject, LocalProcessTerminalViewD
         env["COLORTERM"] = "truecolor"
         env["LOCALCUT_APP"] = "1"
         let brief = ClaudeSession.brief.replacingOccurrences(of: "'", with: "’")
+        // Live project status in Claude's context on every message (and at session start): a hook that runs
+        // `localcut status --brief`. Only for this Claude — the user's own settings are not touched.
+        let statusCmd = "\(Backend.executable) status --brief --edit-dir \(editDir)"
+        let hook: [String: Any] = ["type": "command", "command": statusCmd, "timeout": 10]
+        let settings: [String: Any] = ["hooks": ["UserPromptSubmit": [["hooks": [hook]]], "SessionStart": [["hooks": [hook]]]]]
+        let settingsJSON = (try? JSONSerialization.data(withJSONObject: settings)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let sj = settingsJSON.replacingOccurrences(of: "'", with: "'\\''")
+        let flags = "--settings '\(sj)' --append-system-prompt '\(brief)'"
         // resume the last conversation in this folder when there is one; otherwise start a new one
-        let cmd = fresh
-            ? "exec claude --append-system-prompt '\(brief)'"
-            : "claude --continue --append-system-prompt '\(brief)' || exec claude --append-system-prompt '\(brief)'"
+        let cmd = fresh ? "exec claude \(flags)" : "claude --continue \(flags) || exec claude \(flags)"
         view.startProcess(executable: "/bin/zsh", args: ["-l", "-c", cmd],
                           environment: env.map { "\($0.key)=\($0.value)" }, execName: "zsh", currentDirectory: editDir)
         running = true

@@ -126,7 +126,25 @@ final class Store: ObservableObject {
             newProject = nil
             await open(r.edit_dir)
             startPreparing()
+            greetOnce(r.edit_dir)
         } catch { self.error = error.localizedDescription }
+    }
+
+    /// For a brand-new project, have Claude introduce itself once: where things stand and what the user can decide
+    /// (style, music, what kind of film). Sent as a clearly marked message from the app.
+    func greetOnce(_ dir: String) {
+        let flag = dir + "/work/app/greeted"
+        guard !FileManager.default.fileExists(atPath: flag) else { return }
+        Task {
+            for _ in 0..<60 where !claude.running { try? await Task.sleep(for: .milliseconds(500)) }
+            try? await Task.sleep(for: .seconds(5))                          // let Claude Code finish starting
+            guard claude.running, editDir == dir else { return }
+            try? FileManager.default.createDirectory(atPath: dir + "/work/app", withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: flag, contents: Data())
+            claude.say("(from the localcut app) I just created this project. Welcome me in a few short lines, in my language: "
+                       + "what is ready now and what is still being prepared, then the choices I can make — what kind of film, "
+                       + "a style, music — and ask what I'd like. Don't change anything yet.")
+        }
     }
 
     /// Speech → text and shot detection, in the background, with progress. Safe to re-run (cached work is skipped).
