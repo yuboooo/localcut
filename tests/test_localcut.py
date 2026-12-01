@@ -131,3 +131,19 @@ class TestZoom(unittest.TestCase):
         from localcut.render import zoom_filter
         f = zoom_filter([[0, 0.5, 0.5, 1], [1, 0.5, 0.5, 2]], 1920, 1080)
         self.assertTrue(f.startswith("scale=w='") and ":eval=frame" in f and "crop=1920:1080:" in f)
+
+
+class TestCaptionImages(unittest.TestCase):
+    def test_static_event_is_one_image(self):
+        from localcut.caption_images import _times
+        self.assertEqual(len(_times(4.0, animated=False)), 1)
+
+    def test_animated_event_frames_only_at_the_edges(self):
+        from localcut.caption_images import _times, ANIM_EDGE, FPS
+        t = _times(10.0, animated=True)
+        self.assertEqual(len(t), 2 * int(ANIM_EDGE * FPS) + 1)
+        self.assertTrue(all(0 <= x <= 10.0 for x in t) and t == sorted(t))
+
+    def test_short_animated_event_is_fully_rendered(self):
+        from localcut.caption_images import _times, FPS
+        self.assertEqual(len(_times(2.0, animated=True)), int(2.0 * FPS))
