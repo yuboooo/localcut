@@ -710,7 +710,7 @@ def ingest_with_progress(L: Layout) -> None:
         raw = (elapsed / frac - elapsed) if frac > 0.03 else budget - done_s
         prev = smooth["eta"]
         # smoothed, and never jumping up by much: a countdown people can trust
-        eta = raw if prev is None else min(prev + 5, 0.6 * prev + 0.4 * raw)
+        eta = 0 if stage == "done" else (raw if prev is None else min(prev + 5, 0.6 * prev + 0.4 * raw))
         smooth["eta"] = eta
         line = {"stage": stage, "file": file, "done": done, "total": total, "fraction": round(frac, 4),
                 "eta_s": round(max(0, eta)), "note": note}

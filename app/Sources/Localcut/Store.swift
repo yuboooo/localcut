@@ -114,6 +114,8 @@ final class Store: ObservableObject {
         await refreshRenders()
         startWatching()
         Task { await loadRecent() }
+        prepTask?.cancel(); prepRunning = false; prep = nil; prepFinishedAt = nil
+        attachToRunningPreparation(d)
         needsPrep = !prepRunning && !FileManager.default.fileExists(atPath: d + "/work/takes_packed.md")
     }
 
@@ -147,44 +149,89 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Speech → text and shot detection, in the background, with progress. Safe to re-run (cached work is skipped).
+    /// Speech → text and shot detection, in the background, with progress. The work runs as its own process
+    /// (it keeps going if the app quits) and reports through work/app/prep.json, which the app follows — so
+    /// re-opening a project picks a running preparation back up. Safe to re-run: cached work is skipped.
     func startPreparing() {
         guard let editDir, !prepRunning else { return }
-        prepRunning = true
-        needsPrep = false
+        let dir = editDir
+        let log = dir + "/work/app/prep.log"
+        try? FileManager.default.createDirectory(atPath: dir + "/work/app", withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: log, contents: nil)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        // detached (own session via nohup), output to a log — not tied to the app's lifetime
+        p.arguments = ["-c", "nohup '\(Backend.executable)' app ingest --edit-dir '\(dir)' > '\(log)' 2>&1 &"]
+        p.environment = Backend.environment.filter { !$0.key.hasPrefix("LOCALCUT_SNAPSHOT") }
+        try? p.run()
+        p.waitUntilExit()
         prepWarnings = []
         prepFinishedAt = nil
         prepStarted = Date()
         prep = PrepProgress(stage: "start", file: nil, done: 0, total: 0, fraction: 0, eta_s: 0, note: nil)
-        let dir = editDir
+        followPreparation(dir)
+    }
+
+    /// Follow a preparation through work/app/prep.json (started here or found running when the project opened).
+    func followPreparation(_ dir: String) {
+        prepTask?.cancel()
+        prepRunning = true
+        needsPrep = false
         prepTask = Task {
-            let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Preparing footage")
-            defer { ProcessInfo.processInfo.endActivity(activity) }
+            let file = dir + "/work/app/prep.json"
             var lastStage = ""
-            var rc: Int32 = -1
-            for await ev in Backend.stream(["app", "ingest", "--edit-dir", dir], cwd: dir) {
-                guard case .line(let line) = ev else { if case .exit(let c) = ev { rc = c }; continue }
-                guard let data = line.data(using: .utf8), let p = try? JSONDecoder().decode(PrepProgress.self, from: data) else { continue }
-                if p.stage == "warning" { prepWarnings.append("\(p.file ?? ""): \(p.note ?? "")"); continue }
-                prep = p
-                if p.stage != lastStage, lastStage == "speech", dir == editDir { await reloadKeepingPlace() }   // subtitles appear
+            var sawProcess = false
+            var missing = 0
+            while !Task.isCancelled, editDir == dir {
+                try? await Task.sleep(for: .milliseconds(700))
+                guard let data = FileManager.default.contents(atPath: file),
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let p = try? JSONDecoder().decode(PrepProgress.self, from: data) else {
+                    missing += 1
+                    if missing > 30 { break }                                 // never started
+                    continue
+                }
+                let pid = (obj["pid"] as? Int).map { Int32($0) } ?? 0
+                let alive = pid > 0 && kill(pid, 0) == 0
+                if alive { sawProcess = true }
+                if p != prep { prep = p }
+                if p.stage != lastStage, lastStage == "speech" { await reloadKeepingPlace() }   // subtitles appear
                 lastStage = p.stage
+                if p.stage == "done" {
+                    prepRunning = false
+                    prepFinishedAt = Date()
+                    await reloadKeepingPlace()                                // waveforms, thumbnails, script
+                    try? await Task.sleep(for: .seconds(6))
+                    if prepFinishedAt != nil { prep = nil }
+                    return
+                }
+                if !alive && (sawProcess || Date().timeIntervalSince(prepStarted) > 15) {
+                    prepWarnings.append("Preparation stopped before finishing — click Prepare Footage to continue where it left off.")
+                    break
+                }
             }
             prepRunning = false
-            if Task.isCancelled { prep = nil; needsPrep = true; return }
-            if rc == 0 {
-                prepFinishedAt = Date()
-                if dir == editDir { await reloadKeepingPlace() }                // waveforms, thumbnails, script
-                try? await Task.sleep(for: .seconds(6))
-                if prepFinishedAt != nil { prep = nil }
-            } else {
-                prepWarnings.append("Preparation stopped (exit \(rc)).")
-                needsPrep = true
-            }
+            if editDir == dir { needsPrep = true; prep = nil }
         }
     }
 
-    func stopPreparing() { prepTask?.cancel() }
+    /// If this project's preparation is already running (e.g. the app was restarted), follow it.
+    func attachToRunningPreparation(_ dir: String) {
+        guard let data = FileManager.default.contents(atPath: dir + "/work/app/prep.json"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (obj["state"] as? String) == "running", let pid = obj["pid"] as? Int, kill(Int32(pid), 0) == 0 else { return }
+        prepStarted = Date()
+        followPreparation(dir)
+    }
+
+    func stopPreparing() {
+        guard let dir = editDir, let data = FileManager.default.contents(atPath: dir + "/work/app/prep.json"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let pid = obj["pid"] as? Int else {
+            prepTask?.cancel(); return
+        }
+        kill(Int32(pid), SIGTERM)
+    }
+
 
     var prepElapsed: Double { Date().timeIntervalSince(prepStarted) }
 
