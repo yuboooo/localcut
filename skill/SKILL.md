@@ -133,6 +133,8 @@ segments:
   #           fit: blur|black|crop (orientation mismatch; prefer a matching-orientation shot when one exists), grade (preset or raw filter), quiet_music (duck music to quiet_db),
   #           zoom: [[t, cx, cy, scale], …] camera moves inside the shot (t s into the shot, cx/cy 0–1 point to
   #           centre, scale ≥ 1; eased between keyframes) — punch in on the part of a screen recording that matters
+  #           window: work/windows/<name> — the shot in a rounded window on a backdrop (frame.png with a transparent
+  #           hole + window.json {"rect": [x, y, w, h]} in 1920×1080 px)
 ```
 Caption styles: Sub, SubEN, Title, Day, Genre, Quote, Credits, End. Full reference: `<repo>/README.md` → "Cut lists".
 Dialogue `subs` come from the transcript words (`edit/work/transcripts/<stem>.json`); fix mis-heard words by hand.

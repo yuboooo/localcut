@@ -187,7 +187,7 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans
             "subs": [list(x) for x in s.get("subs", [])],
         }
         for k_in, k_out in (("speed", "speed"), ("gain_db", "gain_db"), ("mute", "mute"), ("fit", "fit"),
-                            ("zoom", "zoom")):
+                            ("zoom", "zoom"), ("window", "window")):
             if k_in in s and not (k_in == "speed" and sp == 1.0):
                 r[k_out] = s[k_in]
         if hold:

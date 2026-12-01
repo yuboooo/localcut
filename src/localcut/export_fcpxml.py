@@ -143,6 +143,23 @@ def resolve_path(maybe: str, base: Path) -> Path:
     return (base / p).resolve()
 
 
+def overlay_movie(frames_dir: Path, fps: float) -> Path:
+    """A folder of PNG frames (0001.png …) → one ProRes 4444 movie with alpha next to it (`<dir>.mov`), which
+    Resolve / FCP can import as a clip. Rebuilt only when a frame is newer than the movie."""
+    frames = sorted(frames_dir.glob("[0-9][0-9][0-9][0-9].png"))
+    if not frames:
+        raise FileNotFoundError(f"no PNG frames (0001.png …) in {frames_dir}")
+    mov = frames_dir.with_suffix(".mov")
+    if mov.exists() and mov.stat().st_mtime >= max(f.stat().st_mtime for f in frames):
+        return mov
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(frames_dir / "%04d.png"),
+         "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16", str(mov)],
+        check=True,
+    )
+    return mov
+
+
 def build(edl: dict, edl_dir: Path, name: str, fps: str | None,
           width: int | None, height: int | None) -> str:
     sources = {k: Source(k, resolve_path(v, edl_dir)) for k, v in edl["sources"].items()}
@@ -226,10 +243,14 @@ def build(edl: dict, edl_dir: Path, name: str, fps: str | None,
         if not ov_path.exists():
             print(f"  warning: overlay not found, skipped: {ov_path}")
             continue
+        if ov_path.is_dir():                       # PNG frames → a movie with alpha the NLE can import
+            ov_path = overlay_movie(ov_path, float(ov.get("fps", 30)))
         osrc = Source(f"overlay{j}", ov_path)
         oid = asset_for(osrc, f"__overlay_{j}")
         t0 = snap(float(ov["start_in_output"]), seq_rate)
         odur = snap(float(ov["duration"]), seq_rate)
+        if osrc.duration > 0:                      # never past the end of the overlay media
+            odur = min(odur, Fraction(int(osrc.duration * seq_rate), 1) / seq_rate)
         parent = next((c for c in spine if c["offset"] <= t0 < c["offset"] + c["dur"]), spine[-1])
         parent["lanes"].append(
             f'            <asset-clip ref="{oid}" lane="1" name={quoteattr("overlay " + ov_path.stem)} '

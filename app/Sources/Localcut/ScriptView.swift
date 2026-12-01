@@ -305,6 +305,15 @@ final class ImageStore: @unchecked Sendable {
     /// Already decoded? (never decodes — safe to call from a view body)
     func cached(_ path: String, maxPixel: Int) -> CGImage? { cache.object(forKey: key(path, maxPixel)) }
 
+    /// Cached, or decoded right now (overlay frames: long PNG sequences don't all fit in the cache, and a
+    /// missing frame would make the graphic flicker or vanish).
+    func cachedOrDecode(_ path: String, maxPixel: Int) -> CGImage? {
+        if let c = cached(path, maxPixel: maxPixel) { return c }
+        guard let img = Self.decode(path, maxPixel: maxPixel) else { return nil }
+        cache.setObject(img, forKey: key(path, maxPixel), cost: img.bytesPerRow * img.height)
+        return img
+    }
+
     func image(_ path: String, maxPixel: Int) async -> CGImage? {
         if let c = cached(path, maxPixel: maxPixel) { return c }
         return await withCheckedContinuation { cont in
