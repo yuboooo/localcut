@@ -1,13 +1,14 @@
 import Foundation
 import AppKit
 import SwiftUI
+import Combine
 
 /// What the user sees and does. Every edit is: change the segment list → `localcut app save` → new plan →
 /// rebuild the preview. Undo/redo are snapshots of the segment list.
 struct SubRef: Equatable { var segment: Int; var line: Int }
 
 /// Menu-bar commands routed to the editor view.
-enum UICommand: Equatable { case theater, export, draw, playPause, back, forward, toggleClaude, showClaude, split, zoomIn, zoomOut }
+enum UICommand: Equatable { case hideClaude, theater, export, draw, playPause, back, forward, toggleClaude, showClaude, split, zoomIn, zoomOut }
 
 @MainActor
 final class Store: ObservableObject {
@@ -24,6 +25,7 @@ final class Store: ObservableObject {
     @Published var trimPreview: TrimPreview?
     // new project + footage preparation
     @Published var newProject: FolderInfo?
+    @Published var askDraft = ""                   // the "Tell the agent…" field (shared so the demo driver can type)
     @Published var prep: PrepProgress?
     @Published var prepRunning = false
     @Published var prepWarnings: [String] = []
@@ -74,6 +76,13 @@ final class Store: ObservableObject {
     private var watchTimer: Timer?
     let agent = AgentSession()
     let agents = Agents()
+    private var relay: [AnyCancellable] = []
+
+    init() {
+        // agent name / kind / choice show up all over the UI ("Tell Codex …"): re-render when they change
+        relay = [agent.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+                 agents.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }]
+    }
     /// What the UI calls the agent in sentences ("Tell Claude …").
     var agentName: String { (agent.kind ?? agents.agent(for: editDir))?.short ?? "the agent" }
     @Published var selection: Int?
@@ -128,7 +137,7 @@ final class Store: ObservableObject {
         if d != editDir { agent.stop() }
         editDir = d
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil {      // tests never become "last project"
-            UserDefaults.standard.set(d, forKey: "lastProject")
+            if !Demo.active { UserDefaults.standard.set(d, forKey: "lastProject") }
         }
         undoStack = []; redoStack = []; proposal = nil; ai = .idle
         await reload(cut: nil)
@@ -157,7 +166,7 @@ final class Store: ObservableObject {
     /// (style, music, what kind of film). Sent as a clearly marked message from the app.
     func greetOnce(_ dir: String) {
         let flag = dir + "/work/app/greeted"
-        guard !FileManager.default.fileExists(atPath: flag) else { return }
+        guard !Demo.active, !FileManager.default.fileExists(atPath: flag) else { return }
         Task {
             for _ in 0..<60 where !agent.running { try? await Task.sleep(for: .milliseconds(500)) }
             try? await Task.sleep(for: .seconds(5))                          // let Claude Code finish starting

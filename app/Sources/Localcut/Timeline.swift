@@ -14,6 +14,7 @@ struct TimelineView: View {
     @State private var editingSub: SubEdit?
     @State private var zoomStart: Double?
     @State private var fittedFor: String?
+    @State private var fittedTotal = 0.0
     @State private var viewport: Double = 800
 
     static let ruler = 22.0, subH = 24.0, videoH = 54.0, audioH = 30.0, musicH = 18.0, gap = 4.0
@@ -97,8 +98,12 @@ struct TimelineView: View {
 
     func fitIfNew() {
         let key = "\(store.editDir ?? "")|\(store.cut)"
-        guard key != fittedFor, let total = store.plan?.total, total > 0, viewport > 100 else { return }
+        guard let total = store.plan?.total, total > 0, viewport > 100 else { return }
+        // refit for a new project / cut, or when the film's length changed a lot (e.g. 5 min → 45 s)
+        let fits = (total * pps) / max(1, viewport - Self.lead * 2)
+        guard key != fittedFor || (fittedTotal > 0 && abs(total - fittedTotal) / fittedTotal > 0.25 && (fits < 0.5 || fits > 4)) else { return }
         fittedFor = key
+        fittedTotal = total
         pps = min(80, max(3, (viewport - Self.lead * 2 - 20) / total))
     }
 

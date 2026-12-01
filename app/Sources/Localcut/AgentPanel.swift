@@ -11,7 +11,11 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
     @Published var exitNote: String?
     @Published private(set) var kind: AgentKind?
     let view = LocalProcessTerminalView(frame: .zero)
+    private let clock = OutputClock()
+    /// When the agent last printed anything (it is idle once this stops changing).
+    var lastOutput: Date { clock.last }
     private var startedFor: String?
+    private var replacing = 0          // terminations still to come from sessions we replaced (not "ended")
 
     static func brief(_ kind: AgentKind) -> String {
         var s = """
@@ -49,11 +53,15 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
         view.configureNativeColors()
         view.caretColor = .controlAccentColor
         view.optionAsMetaKey = true
+        let clock = clock
+        view.setProcessOutputHandler { clock.tick() }
     }
 
     func start(_ kind: AgentKind, in editDir: String, fresh: Bool = false) {
         guard fresh || startedFor != editDir || self.kind != kind || !running else { return }
-        if running { view.terminate() }
+        if running { replacing += 1; view.terminate() }
+        // a hidden panel has a zero-size terminal, and CLI agents quit on 0 columns: give it a real size
+        if view.frame.width < 40 { view.setFrameSize(NSSize(width: 380, height: 800)) }
         startedFor = editDir
         self.kind = kind
         exitNote = nil
@@ -69,7 +77,8 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
             // `localcut status --brief`. Only for this session — the user's own settings are not touched.
             let statusCmd = "\(Backend.executable) status --brief --edit-dir \(editDir)"
             let hook: [String: Any] = ["type": "command", "command": statusCmd, "timeout": 10]
-            let settings: [String: Any] = ["hooks": ["UserPromptSubmit": [["hooks": [hook]]], "SessionStart": [["hooks": [hook]]]]]
+            var settings: [String: Any] = ["hooks": ["UserPromptSubmit": [["hooks": [hook]]], "SessionStart": [["hooks": [hook]]]]]
+            if Demo.active { settings["statusLine"] = ["type": "command", "command": "printf ''"] }   // nothing personal on screen
             let json = (try? JSONSerialization.data(withJSONObject: settings)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             let flags = "--settings \(shq(json)) --append-system-prompt \(shq(Self.brief(kind)))"
             // resume the last conversation in this folder when there is one; otherwise start a new one
@@ -85,13 +94,14 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
             FileManager.default.createFile(atPath: flag, contents: Data())
             cmd = resume ? "codex resume --last \(flags) || exec codex \(flags)" : "exec codex \(flags)"
         }
+        trace("agent start \(kind.rawValue) fresh=\(fresh) size=\(Int(view.frame.width))x\(Int(view.frame.height)) cmd=\(cmd.prefix(80))")
         view.startProcess(executable: "/bin/zsh", args: ["-l", "-c", cmd],
                           environment: env.map { "\($0.key)=\($0.value)" }, execName: "zsh", currentDirectory: editDir)
         running = true
     }
 
     func stop() {
-        if running { view.terminate() }
+        if running { replacing += 1; view.terminate() }
         running = false
         startedFor = nil
     }
@@ -116,6 +126,8 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func processTerminated(source: TerminalView, exitCode: Int32?) {
+        trace("agent terminated exit=\(exitCode.map(String.init) ?? "nil") replacing=\(replacing)")
+        if replacing > 0 { replacing -= 1; return }       // the session we just replaced, not the current one
         running = false
         let name = kind?.name ?? "The agent"
         exitNote = exitCode == 0 || exitCode == nil ? "\(name) ended." : "\(name) stopped (exit \(exitCode!)). Is `\(kind?.binary ?? "")` installed and logged in?"
@@ -124,6 +136,14 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
         running = false
         exitNote = "Couldn't start \(kind?.name ?? "the agent"): \(error)"
     }
+}
+
+/// When the agent's terminal last printed anything (updated from SwiftTerm's I/O thread).
+final class OutputClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var t = Date.distantPast
+    func tick() { lock.lock(); t = Date(); lock.unlock() }
+    var last: Date { lock.lock(); defer { lock.unlock() }; return t }
 }
 
 struct TerminalRep: NSViewRepresentable {
