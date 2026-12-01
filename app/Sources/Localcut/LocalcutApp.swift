@@ -141,9 +141,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct RootView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        Group {
-            if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
+        ZStack {
+            Group {
+                if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
+            }
+            .opacity(store.theater ? 0 : 1)
+            .allowsHitTesting(!store.theater)
+            // full-screen preview covers the whole window (toolbar hidden in Store.setTheater)
+            if store.theater, let s = store.state {
+                TheaterView(engine: store.engine, plan: store.plan, canvas: s.project.canvas)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+            }
         }
+        .animation(.smooth(duration: 0.25), value: store.theater)
         .overlay { if let title = store.opening { OpeningCard(title: title, engine: store.engine) } }
         .frame(minWidth: 960, minHeight: 640)
         .sheet(item: $store.newProject) { info in NewProjectSheet(info: info).environmentObject(store) }
@@ -245,7 +256,7 @@ enum Debug {
             try? await Task.sleep(for: .seconds(2))
             store.engine.seek(20, play: true)
             try? await Task.sleep(for: .seconds(2))
-            trace("ST theater on=\(store.theater) fullscreen=\(AppDelegate.shared?.window?.styleMask.contains(.fullScreen) == true) playing=\(store.engine.isPlaying)")
+            trace("ST theater on=\(store.theater) toolbar=\(AppDelegate.shared?.window?.toolbar?.isVisible == true) fullscreen=\(AppDelegate.shared?.window?.styleMask.contains(.fullScreen) == true) playing=\(store.engine.isPlaying)")
             store.command = .theater
             try? await Task.sleep(for: .seconds(2))
             trace("ST theater off=\(!store.theater) fullscreen=\(AppDelegate.shared?.window?.styleMask.contains(.fullScreen) == true)")

@@ -585,6 +585,8 @@ struct TransportBar: View {
                 Image(systemName: "plus.magnifyingglass").font(.caption).foregroundStyle(.secondary)
             }
             .help("Zoom (⌘+ / ⌘−, or pinch)")
+            Button { store.setTheater(true) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                .buttonStyle(.borderless).font(.title3).help("Full-screen preview (⇧⌘F)")
         }
         .padding(.horizontal, 4)
     }

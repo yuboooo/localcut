@@ -59,6 +59,7 @@ final class Store: ObservableObject {
     func setTheater(_ on: Bool) {
         guard on != theater, state != nil else { return }
         let w = AppDelegate.shared?.window
+        w?.toolbar?.isVisible = !on                  // the film alone; the toolbar comes back on the way out
         if on {
             theater = true
             if let w, !w.styleMask.contains(.fullScreen) { theaterMadeFullScreen = true; w.toggleFullScreen(nil) }

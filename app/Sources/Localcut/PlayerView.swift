@@ -20,6 +20,7 @@ struct PlayerStage: View {
     let plan: Plan?
     let canvas: CanvasSize
     @Binding var drawing: DrawingState
+    var cornerRadius: CGFloat = 14
 
     var body: some View {
         GeometryReader { geo in
@@ -37,7 +38,7 @@ struct PlayerStage: View {
             }
         }
         .aspectRatio(canvas.width / canvas.height, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
     func fitSize(_ s: CGSize) -> CGSize {
@@ -154,22 +155,22 @@ struct LiveFrame: View {
     }
 }
 
-/// The ⤢ button on the preview (shows on hover): full-screen preview.
+/// The ⤢ button on the preview: appears while the pointer is over the film (also in the transport row, ⇧⌘F).
 struct FullScreenButton: View {
     @EnvironmentObject var store: Store
-    @State private var hover = false
+    let shown: Bool
     var body: some View {
         Button { store.setTheater(true) } label: {
-            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body.weight(.semibold)).frame(width: 30, height: 30)
+            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.title3.weight(.semibold)).frame(width: 40, height: 40)
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.white)
         .glassEffect(.regular.interactive(), in: .circle)
-        .opacity(hover ? 1 : 0.0001)
-        .padding(12)
-        .frame(width: 140, height: 100, alignment: .bottomTrailing)      // a generous hover area in the corner
-        .contentShape(Rectangle())
-        .onHover { h in withAnimation(.smooth(duration: 0.15)) { hover = h } }
+        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+        .padding(14)
+        .opacity(shown ? 1 : 0)
+        .animation(.smooth(duration: 0.18), value: shown)
         .help("Full-screen preview (⇧⌘F)")
         .accessibilityLabel("Full-screen preview")
     }
@@ -188,11 +189,13 @@ struct TheaterView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             Color.black
-            PlayerStage(engine: engine, plan: plan, canvas: canvas, drawing: $noDrawing)
-                .contentShape(Rectangle())
-                .onTapGesture { engine.toggle(); poke() }
+            PlayerStage(engine: engine, plan: plan, canvas: canvas, drawing: $noDrawing, cornerRadius: 0)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { engine.toggle(); poke() }
+        .overlay(alignment: .bottom) {
             if controls {
                 TheaterControls(engine: engine) { store.setTheater(false) }
                     .frame(maxWidth: 720)
@@ -204,9 +207,9 @@ struct TheaterView: View {
         .onContinuousHover { _ in poke() }
         .pointerVisibility(controls ? .automatic : .hidden)
         .focusable().focusEffectDisabled().focused($focused)
-        .onKeyPress(characters: CharacterSet(charactersIn: " kjlfKJLF")) { p in
+        .onKeyPress(characters: CharacterSet(charactersIn: "kjlfKJLF")) { p in
             switch p.characters.lowercased() {
-            case " ", "k": engine.toggle()
+            case "k": engine.toggle()
             case "j": engine.step(-2)
             case "l": engine.step(2)
             case "f": store.setTheater(false)

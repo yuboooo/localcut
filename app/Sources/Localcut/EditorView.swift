@@ -13,6 +13,7 @@ struct EditorView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var pps: Double = 14                  // timeline zoom (pixels per second)
     @FocusState private var playerFocused: Bool
+    @State private var playerHover = false
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -33,13 +34,6 @@ struct EditorView: View {
                 }
         }
         .toolbar { toolbar }
-        .toolbar(store.theater ? .hidden : .visible, for: .windowToolbar)
-        .overlay {
-            if store.theater, let s = store.state {
-                TheaterView(engine: engine, plan: store.plan, canvas: s.project.canvas).ignoresSafeArea().transition(.opacity)
-            }
-        }
-        .animation(.smooth(duration: 0.25), value: store.theater)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
             if store.theater { store.setTheater(false) }                     // left full screen with the green button / ⌃⌘F
         }
@@ -108,7 +102,8 @@ struct EditorView: View {
                             return .handled
                         }
                         .overlay { if let tp = store.trimPreview { TrimTwoUp(preview: tp).clipShape(.rect(cornerRadius: 14)) } }
-                        .overlay(alignment: .bottomTrailing) { if !drawing.active { FullScreenButton() } }
+                        .onHover { playerHover = $0 }
+                        .overlay(alignment: .bottomTrailing) { if !drawing.active { FullScreenButton(shown: playerHover) } }
                         .overlay(alignment: .topLeading) {
                             if store.reviewing {
                                 Text(store.showBefore ? "Before" : "After")
