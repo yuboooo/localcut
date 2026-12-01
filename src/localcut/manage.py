@@ -130,6 +130,111 @@ def status(L: Layout) -> None:
         print(f"\n! {len(legacy)} file(s) from the old layout at the top level — run: localcut migrate")
 
 
+# ---------------------------------------------------------------- brief status (for agents; injected every turn)
+
+
+def readiness(L: Layout) -> dict:
+    """How much of the footage is prepared, and whether preparation is running right now."""
+    import os
+    from . import config as C
+    from . import project as P
+    try:
+        vd = C.videos_dir(C.load(L.edit), L.edit)
+        videos = [p for p in vd.iterdir() if p.is_file() and p.suffix.lower() in P.VIDEO_EXTS]
+    except OSError:
+        videos = []
+    stems = {v.stem for v in videos}
+    tr = {p.stem for p in L.transcripts.glob("*.json")} & stems if L.transcripts.is_dir() else set()
+    sc = {p.stem for p in L.scenes.glob("*.json")} & stems if L.scenes.is_dir() else set()
+    prep = _read(L.work / "app" / "prep.json", None)
+    running = False
+    if prep and prep.get("state") == "running":
+        try:
+            os.kill(int(prep.get("pid", 0)), 0)
+            running = True
+        except (OSError, ValueError):
+            running = False                     # the process is gone: it was stopped
+    if not running:                             # also catch a preparation started without the status file
+        import subprocess
+        out = subprocess.run(["pgrep", "-f", f"ingest --edit-dir {L.edit}"], capture_output=True, text=True).stdout
+        running = bool(out.strip())
+    complete = bool(videos) and len(tr) == len(stems) and len(sc) == len(stems) and L.takes_packed.exists()
+    return {"videos": len(videos), "transcripts": len(tr), "shots": len(sc), "complete": complete,
+            "running": running, "prep": prep}
+
+
+def status_brief(L: Layout) -> str:
+    """A short, current status for an agent working on the project — what is ready and what it may do now."""
+    from . import cutdiff
+    import yaml
+    ctx = _read(L.work / "app" / "context.json", {}) or {}
+    cut = ctx.get("cut") or (L.cut_names() or [DEFAULT_CUT])[0]
+    lines = ["[localcut project status — refreshed for every message; trust this over anything said earlier]"]
+    segs = []
+    if L.cut_file(cut).exists():
+        segs = (yaml.safe_load(L.cut_file(cut).read_text(encoding="utf-8")) or {}).get("segments") or []
+    if segs:
+        t = sum(max(0.0, (float(x.get("out", 0)) - float(x.get("in", 0))) / float(x.get("speed", 1) or 1)) for x in segs)
+        others = [c for c in L.cut_names() if c != cut]
+        lines.append(f"Project {L.project_name} · cut {cut} ({L.rel(L.cut_file(cut))}) · {int(t // 60)}:{t % 60:04.1f} · "
+                     f"{len(segs)} shots" + (f" · other cuts: {', '.join(others)}" if others else ""))
+    else:
+        lines.append(f"Project {L.project_name} · cut {cut} · empty (no shots yet)")
+    r = readiness(L)
+    n = r["videos"]
+    if r["complete"]:
+        lines.append(f"Footage: READY — all {n} clips have transcripts and shot lists (work/takes_packed.md, work/scenes_packed.md).")
+        guide = None
+    else:
+        state = "PREPARING" if r["running"] else "NOT PREPARED"
+        p = r["prep"] or {}
+        extra = ""
+        if r["running"] and p:
+            eta = int(p.get("eta_s", 0))
+            extra = f" ({int(float(p.get('fraction', 0)) * 100)}%, about {max(1, round(eta / 60))} min left)"
+        lines.append(f"Footage: {state}{extra} — transcripts {r['transcripts']}/{n} clips, shot lists {r['shots']}/{n} clips.")
+        guide = ("Do not say the footage is ready, and do not plan or cut by content (dialogue, what is in shots) yet. "
+                 + ("Tell the user preparation is still running and roughly how long is left; offer to wait, or to work "
+                    "only with the clips that are ready or on settings/style." if r["running"] else
+                    "Tell the user the footage hasn't been prepared; they can start it from the app (toolbar → Prepare "
+                    "Footage) or you can run `localcut app ingest`."))
+    import tomllib
+    try:
+        raw = tomllib.loads(L.project_toml.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    style = raw.get("project", {}).get("style") or "none"
+    music = Path(str(raw.get("music", {}).get("file") or "")).name or "none"
+    lines.append(f"Style: {style} · music: {music}")
+    base = _read(L.work / "app" / f"accepted-{cut}.json", None)
+    if base is not None and L.cut_file(cut).exists():
+        pending = len(cutdiff.diff(base, segs))
+        if pending:
+            lines.append(f"Review: {pending} change(s) to the cut list are waiting for the user to accept or undo in the app.")
+    if ctx.get("playhead") is not None:
+        shot = ctx.get("shot") or {}
+        where = f"shot {shot.get('number')} “{shot.get('label', '')}” (source {shot.get('source')} @ {shot.get('source_time')} s)" if shot else ""
+        lines.append(f"User is at {ctx['playhead']} s{', ' + where if where else ''}"
+                     + (f"; latest drawing: {ctx['drawing']}" if ctx.get("drawing") else "") + ".")
+    if guide:
+        lines.append("→ " + guide)
+    # next steps for a new project — offered once, in plain words (many users don't know these exist)
+    todo = []
+    assembly = _read(L.work / "app" / "assembly.json", None)
+    if assembly is not None and segs == assembly:
+        todo.append("the cut is still the starting point (every clip, whole, in shooting order) — ask what kind of "
+                    "film they want: length, mood, who it's for, which moments matter")
+    if style == "none":
+        todo.append("no style yet — a style sets the colour look, subtitle look, pacing and music levels; they can pick "
+                    "or preview one in Style Library (⇧⌘L), or describe one and you create it")
+    if music == "none":
+        todo.append("no music — they can add a track in Project Settings (⌘,); you cut to its beat")
+    if todo:
+        lines.append("Next steps the user may not know about (mention briefly, once, when it fits — don't nag): "
+                     + "; ".join(todo) + ".")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- deliver
 
 
@@ -348,12 +453,22 @@ def main(cmd: str, argv: list[str], edit: Path, fcpxml_args=None) -> None:
         ap.add_argument("--renders", action="store_true", help="also remove superseded drafts")
     if cmd in ("clean", "migrate"):
         ap.add_argument("--yes", action="store_true", help="actually do it (default: dry run)")
+    if cmd == "status":
+        ap.add_argument("--brief", action="store_true", help="a few lines for an agent: what is ready, what to do now")
+        ap.add_argument("--quiet-outside", action="store_true",
+                        help="print nothing (and succeed) when not inside a localcut project — for global agent hooks")
     args = ap.parse_args(argv)
+    brief = getattr(args, "brief", False)
     L = Layout(args.edit_dir.resolve() if args.edit_dir else edit)
     if not L.project_toml.exists():
+        if getattr(args, "quiet_outside", False):
+            return
         raise SystemExit(f"not a localcut project (no project.toml): {L.edit}")
     if cmd == "status":
-        status(L)
+        if brief:
+            print(status_brief(L))
+        else:
+            status(L)
     elif cmd == "deliver":
         deliver(L, check_cut_name(args.cut) if args.cut else None, args.render, args.allow_draft, fcpxml_args,
                 args.force)

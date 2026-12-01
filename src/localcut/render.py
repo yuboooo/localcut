@@ -824,25 +824,29 @@ def build_final_composite(
     inputs: list[str] = ["-i", str(base_path)]
     for ov in overlays:
         ov_path = resolve_path(ov["file"], edit_dir)
-        inputs += ["-i", str(ov_path)]
+        if ov_path.is_dir():                                   # PNG frames 0001.png … (transparent)
+            inputs += ["-framerate", str(ov.get("fps", 30)), "-i", str(ov_path / "%04d.png")]
+        elif ov_path.suffix.lower() in (".png", ".jpg", ".jpeg"):
+            inputs += ["-loop", "1", "-t", f"{float(ov['duration']):.3f}", "-i", str(ov_path)]
+        else:
+            inputs += ["-i", str(ov_path)]
 
     filter_parts: list[str] = []
-    # PTS-shift every overlay so its frame 0 lands at start_in_output
-    for idx, ov in enumerate(overlays, start=1):
-        t = float(ov["start_in_output"])
-        filter_parts.append(f"[{idx}:v]setpts=PTS-STARTPTS+{t}/TB[a{idx}]")
-
-    # Chain overlays on top of base
+    # Each overlay: PTS-shift so its frame 0 lands at start_in_output, scale to the base frame (drafts are 720p,
+    # finals full size), then composite it during its window.
     current = "[0:v]"
+    bw, bh = (OUTPUT["long"], OUTPUT["short"])
+    if has_overlays:
+        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                                "-of", "csv=p=0", str(base_path)], capture_output=True, text=True).stdout.strip()
+        if "," in probe:
+            bw, bh = (int(x) for x in probe.split(",")[:2])
     for idx, ov in enumerate(overlays, start=1):
         t = float(ov["start_in_output"])
-        dur = float(ov["duration"])
-        end = t + dur
-        next_label = f"[v{idx}]"
-        filter_parts.append(
-            f"{current}[a{idx}]overlay=enable='between(t,{t:.3f},{end:.3f})'{next_label}"
-        )
-        current = next_label
+        end = t + float(ov["duration"])
+        filter_parts.append(f"[{idx}:v]format=rgba,scale={bw}:{bh},setpts=PTS-STARTPTS+{t}/TB[a{idx}]")
+        filter_parts.append(f"{current}[a{idx}]overlay=enable='between(t,{t:.3f},{end:.3f})':eof_action=pass[v{idx}]")
+        current = f"[v{idx}]"
 
     # Subtitles LAST — Rule 1
     if has_subs:

@@ -306,6 +306,41 @@ Naming rules:
 Projects made with 0.1 (everything flat in `edit/`): `localcut migrate` shows the moves, `--yes` applies them.
 Unknown files are moved to `edit/_legacy/`, nothing is deleted.
 
+## Mac app
+
+`app/` is a native macOS app (SwiftUI + AVFoundation) — the simplest way to edit. Build and install it once:
+
+```bash
+app/build.sh --install            # → ~/Applications/localcut.app   (needs Xcode)
+localcut open                     # open the current project in it (or drop a folder on the window)
+```
+
+```
+ ┌──────────────── player (instant preview) ─────────────┐ ┌──── Script ────┐
+ │   subtitles, titles and graphics drawn live           │ │ [thumb] shot   │
+ └────────────────────────────────────────────────────────┘ │  Subs (edit)   │
+  ✎  [ Tell localcut what to change…                 ] ⬆   │  subtitle      │
+  ✨ Made the first shot shorter.   [Undo] [Try again] [Keep] │ [thumb] shot … │
+```
+
+- **Timeline** — subtitles, picture (thumbnails), sound (waveform) and music tracks. Drag an edge to trim (the rest
+  follows), drag a shot to reorder, ⌘B splits at the playhead, ⌫ deletes, right-click for speed / sound / framing,
+  double-click a subtitle to edit it; pinch or ⌘+/⌘− to zoom; J/K/L, space, ←/→ (frame) to move around.
+- **Instant preview** — the cut plays straight from your original footage (speed, freezes, vertical clips,
+  music ducking), with subtitles, titles and graphics drawn on top. No rendering while you edit.
+- **Script** — the film as a list of shots. Drag to reorder, ⌫ to remove, click a subtitle to edit it,
+  right-click a line → *Remove this sentence* (the shot is trimmed or split around it). After you change a
+  Chinese line, *Update English* lets the AI fix the translation. Lines whose text doesn't match the audio are
+  flagged.
+- **Tell localcut** — type what you want at any moment ("cut this shorter", "add a reaction here"), or press the
+  pen and draw on the frame first ("a thin white frame like a Xiaohongshu post"). The AI editor (your local
+  Claude Code, `claude -p`) proposes a change; you see it immediately and choose **Keep**, **Try again** or
+  **Undo**. Graphics it draws become transparent PNG frames attached to the shot (`overlays` in the cut list).
+- **Undo / redo** (⌘Z / ⇧⌘Z) for every change; **Export** renders the full-quality video, checks it, and puts it
+  in `exports/` with a DaVinci Resolve timeline.
+
+The app holds no editing logic: it talks to `localcut app …` (JSON) — see `src/localcut/app_api.py`.
+
 ## Review app
 
 `localcut review` opens a local web app — one screen, one thing to do at a time:

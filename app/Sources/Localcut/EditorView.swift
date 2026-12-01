@@ -1,0 +1,559 @@
+import SwiftUI
+import AppKit
+
+/// The editing window (macOS 26): script as the sidebar, the film in the middle, Claude as the inspector.
+/// Sidebar, inspector and toolbar get Liquid Glass from the system; the only custom glass is the floating
+/// control layer over the content (review + "tell Claude").
+struct EditorView: View {
+    @EnvironmentObject var store: Store
+    let engine: PreviewEngine
+    @State private var drawing = DrawingState()
+    @State private var showExport = false
+    @AppStorage("showClaude") private var showClaude = true
+    @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var pps: Double = 14                  // timeline zoom (pixels per second)
+    @FocusState private var playerFocused: Bool
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            // Every column's content gets a fixed minimum width (frame(minWidth:) overrides what's inside):
+            // when content changed its own minimum (e.g. the review bar appearing as an edit lands), the split
+            // view re-measured, re-laid out, and AppKit aborted on the constraint-update loop.
+            ScriptView(engine: engine)
+                .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+                .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 420)
+        } detail: {
+            detail
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                .inspector(isPresented: $showClaude) {
+                    AgentPanel(session: store.agent, agents: store.agents)
+                        .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
+                        .inspectorColumnWidth(min: 300, ideal: 380, max: 600)
+                }
+        }
+        .toolbar { toolbar }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
+            if store.theater { store.setTheater(false) }                     // left full screen with the green button / ⌃⌘F
+        }
+        .navigationTitle(store.state?.project.title ?? "localcut")
+        .navigationSubtitle(subtitle)
+        .sheet(isPresented: $showExport) { ExportSheet().environmentObject(store) }
+        .sheet(isPresented: $store.showSettings) { SettingsSheet().environmentObject(store) }
+        .sheet(isPresented: $store.showStyleLibrary) { StyleLibrary().environmentObject(store) }
+        .onAppear { playerFocused = true; store.writeContext(force: true) }
+        .onChange(of: engine.currentSegment) { _, _ in store.writeContext() }
+        .onChange(of: engine.isPlaying) { _, playing in if !playing { store.writeContext(force: true) } }
+        .onChange(of: store.command) { _, c in
+            guard let c else { return }
+            store.command = nil
+            switch c {
+            case .theater: store.setTheater(!store.theater)
+            case .export: showExport = true
+            case .draw: drawing.active ? (drawing = DrawingState()) : startDrawing()
+            case .playPause: engine.toggle()
+            case .back: engine.step(-2)
+            case .forward: engine.step(2)
+            case .toggleClaude: showClaude.toggle()
+            case .showClaude: showClaude = true
+            case .split: Task { await store.splitAtPlayhead() }
+            case .zoomIn: pps = min(200, pps * 1.4)
+            case .zoomOut: pps = max(2, pps / 1.4)
+            }
+        }
+    }
+
+    var subtitle: String {
+        guard let p = store.plan else { return "" }
+        let cuts = store.state?.project.cuts ?? []
+        return (cuts.count > 1 ? "\(store.cut.capitalized) · " : "") + "\(timecode(p.total)) · \(p.ranges.count) shots"
+    }
+
+    var detail: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                if let s = store.state {
+                    PlayerStage(engine: engine, plan: store.plan, canvas: s.project.canvas, drawing: $drawing)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .focusable()
+                        .focusEffectDisabled()
+                        .focused($playerFocused)
+                        .onTapGesture { playerFocused = true }
+                        .onKeyPress(characters: CharacterSet(charactersIn: "jklJKL ")) { press in
+                            guard !drawing.active else { return .ignored }
+                            switch press.characters.lowercased() {
+                            case " ", "k": engine.toggle()
+                            case "j": engine.step(-2)
+                            case "l": engine.step(2)
+                            default: return .ignored
+                            }
+                            return .handled
+                        }
+                        .onKeyPress(keys: [.leftArrow, .rightArrow, .delete, .deleteForward]) { press in
+                            guard !drawing.active else { return .ignored }
+                            let frames = press.modifiers.contains(.shift) ? 10.0 : 1.0
+                            switch press.key {
+                            case .leftArrow: engine.step(-frames / 30)
+                            case .rightArrow: engine.step(frames / 30)
+                            default:
+                                if let i = store.selection, !store.reviewing { Task { await store.delete(i) } }
+                            }
+                            return .handled
+                        }
+                        .overlay { if let tp = store.trimPreview { TrimTwoUp(preview: tp).clipShape(.rect(cornerRadius: 14)) } }
+                                                .overlay(alignment: .topLeading) {
+                            if store.reviewing {
+                                Text(store.showBefore ? "Before" : "After")
+                                    .font(.callout.weight(.semibold))
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .glassEffect(.regular, in: .capsule)
+                                    .padding(12)
+                            }
+                        }
+                    FloatingControls(engine: engine, drawing: $drawing, canvas: s.project.canvas)
+                }
+                if let e = store.error {
+                    Label(e, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.red)
+                        .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                        .onTapGesture { store.error = nil }
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
+
+            Divider()
+            VStack(spacing: 6) {
+                TransportBar(engine: engine, pps: $pps)
+                TimelineView(engine: engine, pps: $pps)
+            }
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 10)
+            .background(.background.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    func startDrawing() {
+        engine.pause()
+        drawing = DrawingState(active: true, time: engine.time)
+    }
+
+    @ToolbarContentBuilder var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { ProjectMenu() }
+        ToolbarItem(placement: .status) { PrepStatus() }
+        if let cuts = store.state?.project.cuts, cuts.count > 1 {
+            ToolbarItem(placement: .principal) {
+                Picker("Version", selection: Binding(get: { store.cut }, set: { c in Task { await store.switchCut(c) } })) {
+                    ForEach(cuts, id: \.self) { Text($0.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .help("Versions of this film")
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if store.saving || engine.building { ProgressView().controlSize(.small) }
+            Button { Task { await store.undo() } } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                .disabled(!store.canUndo || store.reviewing).help("Undo (⌘Z)")
+            Button { Task { await store.redo() } } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                .disabled(!store.canRedo || store.reviewing).help("Redo (⇧⌘Z)")
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) {
+            Menu {
+                Section("Go back to an earlier save") {
+                    if store.history.isEmpty { Text("No earlier saves yet") }
+                    ForEach(store.history.prefix(15)) { v in
+                        Button("\(v.when) — \(v.shots) shots · \(timecode(v.length))") { Task { await store.restore(v) } }
+                    }
+                }
+                Section("Rendered videos") {
+                    let mine = store.renders.filter { $0.cut == store.cut }.sorted { $0.mtime > $1.mtime }
+                    if mine.isEmpty { Text("Nothing rendered yet") }
+                    ForEach(mine) { r in
+                        Button("\(r.exported ? "★ " : "")\(r.label)") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.path)]) }
+                    }
+                    Button("Open Exports Folder") { store.revealExports() }
+                }
+            } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+            .help("Earlier saves of this cut, and rendered videos")
+            .onChange(of: store.planVersion) { _, _ in Task { await store.loadHistory() } }
+            Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                .buttonStyle(.glassProminent)
+                .disabled(store.reviewing)
+                .help("Export (⌘E)")
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            Button { store.showSettings = true } label: { Label("Project Settings", systemImage: "slider.horizontal.3") }
+                .help("Project Settings (⌘,) — name, shape, style, music")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { showClaude.toggle() } label: { Label(store.agentName, systemImage: "sidebar.trailing") }
+                .help(showClaude ? "Hide \(store.agentName) (⌥⌘I)" : "Show \(store.agentName) (⌥⌘I)")
+        }
+    }
+}
+
+/// Window-title project switcher: recent projects (with their length) and Open….
+struct ProjectMenu: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        Menu {
+            ForEach(store.recent.prefix(12)) { p in
+                Button {
+                    Task { await store.open(p.edit_dir) }
+                } label: {
+                    Text(p.title ?? p.name) + Text(p.length.map { "  \(timecode($0))" } ?? "").foregroundStyle(.secondary)
+                }
+                .disabled(p.edit_dir == store.editDir)
+            }
+            Divider()
+            Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }
+            Button("Open…") { AppDelegate.shared?.openPanel() }
+            Button("All Projects") { store.closeProject() }
+        } label: {
+            Label("Projects", systemImage: "rectangle.stack")
+        }
+        .help("Switch project")
+        .task { await store.loadRecent() }
+    }
+}
+
+/// The floating control layer: review (when Claude changed something) and the one input. Glass sits only here,
+/// grouped in one container so the two capsules blend when they meet.
+struct FloatingControls: View {
+    @EnvironmentObject var store: Store
+    let engine: PreviewEngine
+    @Binding var drawing: DrawingState
+    let canvas: CanvasSize
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            VStack(spacing: 10) {
+                if store.reviewing { ReviewCapsule() }
+                AskCapsule(engine: engine, drawing: $drawing, canvas: canvas)
+            }
+        }
+        .frame(maxWidth: 760)
+        .animation(.smooth(duration: 0.25), value: store.reviewing)
+    }
+}
+
+struct ReviewCapsule: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        let all = store.review?.changes ?? []
+        let n = all.count
+        let k = min(store.reviewIndex, max(0, n - 1))
+        let c = n > 0 ? all[k] : nil
+        let kept = n - store.rejected.count
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles").foregroundStyle(.tint)
+            HStack(spacing: 2) {
+                Button { store.stepReview(-1) } label: { Image(systemName: "chevron.left") }
+                    .keyboardShortcut("[", modifiers: .command).help("Previous change (⌘[)")
+                Text("\(k + 1) of \(n)").font(.callout.weight(.semibold)).monospacedDigit().frame(minWidth: 44)
+                Button { store.stepReview(1) } label: { Image(systemName: "chevron.right") }
+                    .keyboardShortcut("]", modifiers: .command).help("Next change (⌘])")
+            }
+            .buttonStyle(.borderless).disabled(n < 2)
+            if let c {
+                Label(c.detail.isEmpty ? c.label : "\(c.label) · \(c.detail)", systemImage: ChangeStyle.icon(c.kind))
+                    .font(.callout).foregroundStyle(ChangeStyle.color(c.kind))
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.jump(to: c) }
+                    .help("Play this change")
+                let rejected = store.rejected.contains(c.id), keptThis = store.kept.contains(c.id)
+                Button { store.decide(c, keep: false) } label: { Label("Undo", systemImage: rejected ? "xmark.circle.fill" : "xmark") }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .tint(rejected ? .red : nil)
+                    .keyboardShortcut(.delete, modifiers: .command).help("Undo this change (⌘⌫)")
+                Button { store.decide(c, keep: true) } label: { Label("Keep", systemImage: keptThis ? "checkmark.circle.fill" : "checkmark") }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .tint(keptThis ? .green : nil)
+                    .keyboardShortcut("y", modifiers: .command).help("Keep this change (⌘Y)")
+            }
+            Divider().frame(height: 18)
+            Picker("", selection: Binding(get: { store.showBefore }, set: { v in Task { await store.setBefore(v) } })) {
+                Text("Before").tag(true)
+                Text("After").tag(false)
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .help("Compare with the film before these changes")
+            Menu {
+                Button("Reject All", role: .destructive) { Task { await store.finishReview(rejectAll: true) } }
+            } label: { Image(systemName: "ellipsis") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            Button(kept == n ? "Apply All" : "Apply \(kept) of \(n)") { Task { await store.finishReview() } }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .keyboardShortcut(.return, modifiers: .command)
+                .help("Apply what's kept (⌘↩). Changes you haven't decided on are kept.")
+        }
+        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 7)
+        .glassEffect(.regular, in: .capsule)
+    }
+}
+
+/// "Tell Claude what to change here" — sends to the Claude panel with the time and shot attached.
+struct AskCapsule: View {
+    @EnvironmentObject var store: Store
+    let engine: PreviewEngine
+    @Binding var drawing: DrawingState
+    let canvas: CanvasSize
+    @State private var text = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { toggleDraw() } label: {
+                Image(systemName: drawing.active ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(drawing.active ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .help("Draw on the frame (⌘D)")
+            .accessibilityLabel(drawing.active ? "Stop drawing" : "Draw on the frame")
+            if drawing.active {
+                ColorDots(selection: $drawing.color)
+                Button("Clear") { drawing.strokes = [] }.buttonStyle(.borderless).disabled(drawing.strokes.isEmpty)
+            }
+            if drawing.active { Text(timecode(drawing.time)).monospacedDigit().foregroundStyle(.secondary) }
+            else { PlayheadLabel(engine: engine) }
+            TextField(drawing.active ? "What should this become? e.g. “a thin white frame”"
+                                     : (store.prepRunning ? "Tell \(store.agentName) what to change (footage still being prepared)" : "Tell \(store.agentName) what to change here"),
+                      text: $text)
+                .textFieldStyle(.plain)
+                .onSubmit(send)
+                .disabled(!store.agent.running)
+            Button(action: send) { Image(systemName: "arrow.up").font(.body.weight(.semibold)) }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.circle)
+                .disabled(!canSend)
+                .accessibilityLabel("Send")
+        }
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    var canSend: Bool { store.agent.running && (!text.trimmingCharacters(in: .whitespaces).isEmpty || !drawing.strokes.isEmpty) }
+
+    func toggleDraw() {
+        if drawing.active { drawing = DrawingState() } else {
+            engine.pause()
+            drawing = DrawingState(active: true, time: engine.time)
+        }
+    }
+
+    func send() {
+        guard canSend else { return }
+        let words = text.trimmingCharacters(in: .whitespaces)
+        if drawing.active {
+            let strokes = drawing.strokes, t = drawing.time
+            let size = CGSize(width: canvas.width, height: canvas.height)
+            Task {
+                let frame = await engine.snapshot(at: t)
+                let path = DrawingExport.write(frame: frame, strokes: strokes, size: size, editDir: store.editDir)
+                store.tellClaude(words.isEmpty ? "Turn what I drew into a graphic on this shot." : words, drawing: path)
+            }
+            drawing = DrawingState()
+        } else {
+            store.tellClaude(words)
+        }
+        text = ""
+    }
+}
+
+/// The playhead time — a leaf view, so only it redraws 30×/s.
+struct PlayheadLabel: View {
+    let engine: PreviewEngine
+    var body: some View { Text(timecode(engine.time)).monospacedDigit().foregroundStyle(.secondary) }
+}
+
+struct ColorDots: View {
+    @Binding var selection: Color
+    let colors: [Color] = [.red, .white, .yellow, .blue]
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(colors, id: \.self) { c in
+                Circle().fill(c).frame(width: 16, height: 16)
+                    .overlay(Circle().strokeBorder(selection == c ? Color.accentColor : Color.primary.opacity(0.2), lineWidth: selection == c ? 2.5 : 1))
+                    .onTapGesture { selection = c }
+                    .accessibilityLabel("Pen color")
+            }
+        }
+    }
+}
+
+/// No project open: every project on this Mac as a card (poster, length, exports). Drop a folder to open it.
+struct WelcomeView: View {
+    @EnvironmentObject var store: Store
+    @State private var hovering = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Projects").font(.largeTitle.weight(.bold))
+                    Spacer()
+                    Button("Open…") { AppDelegate.shared?.openPanel() }.controlSize(.large)
+                    Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }
+                        .buttonStyle(.glassProminent).controlSize(.large)
+                }
+                if store.recent.isEmpty {
+                    ContentUnavailableView("No projects yet", systemImage: "film",
+                                           description: Text("Click New Project and choose the folder with your videos — or drop the folder here."))
+                        .frame(maxWidth: .infinity, minHeight: 300)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 20)], spacing: 24) {
+                        ForEach(store.recent) { p in ProjectCard(p: p) }
+                    }
+                }
+                if let e = store.error { Text(e).foregroundStyle(.red).font(.callout) }
+            }
+            .padding(32)
+        }
+        .background(hovering ? Color.accentColor.opacity(0.06) : Color.clear)
+        .onDrop(of: [.fileURL], isTargeted: $hovering) { items in
+            _ = items.first?.loadObject(ofClass: URL.self) { url, _ in
+                if let url { Task { @MainActor in await store.open(url.path) } }
+            }
+            return true
+        }
+        .task { await store.loadRecent() }
+    }
+}
+
+struct ProjectCard: View {
+    @EnvironmentObject var store: Store
+    let p: ProjectEntry
+    @State private var hover = false
+    var body: some View {
+        Button { Task { await store.open(p.edit_dir) } } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Thumb(path: p.poster)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+                    .scaleEffect(hover ? 1.02 : 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.title ?? p.name).font(.headline).lineLimit(1)
+                    Text(p.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.smooth(duration: 0.15)) { hover = h } }
+        .contextMenu {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.edit_dir)]) }
+        }
+    }
+}
+
+struct ExportSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Export").font(.title2.weight(.semibold))
+            if store.exportDone == true {
+                Label("Your video is ready in the exports folder, with a DaVinci Resolve timeline.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else if store.exportDone == false {
+                Label("Export stopped. The last lines below say why — your agent can fix it.", systemImage: "xmark.octagon.fill")
+                    .foregroundStyle(.red)
+            } else if store.exporting {
+                HStack { ProgressView().controlSize(.small); Text("Making the full-quality video. This can take 10–30 minutes — you can keep editing other things.") }
+            } else {
+                Text("Makes the full-quality video of “\(store.cut)”, checks it, and puts it in the exports folder together with a timeline for DaVinci Resolve.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !store.exportLog.isEmpty {
+                ScrollView {
+                    Text(store.exportLog.suffix(14).joined(separator: "\n"))
+                        .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                }
+                .frame(height: 160)
+                .padding(8).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            }
+            HStack {
+                Spacer()
+                if store.exportDone == true { Button("Show in Finder") { store.revealExports() } }
+                Button(store.exporting ? "Hide" : "Close") { dismiss() }
+                if !store.exporting && store.exportDone != true {
+                    Button("Export") { Task { await store.export() } }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .padding(24)
+        .frame(width: 560)
+    }
+}
+
+
+struct ChangeTimeline: View {
+    @EnvironmentObject var store: Store
+    let engine: PreviewEngine
+
+    var body: some View {
+        GeometryReader { geo in
+            let total = max(0.1, store.plan?.total ?? engine.duration)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary).frame(height: 6)
+                PlayheadBar(engine: engine, total: total, width: geo.size.width)
+                ForEach(store.review?.changes ?? []) { c in
+                    if let t = c.t {
+                        let w = max(4, (c.dur ?? 0) / total * geo.size.width)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(ChangeStyle.color(c.kind).opacity(store.rejected.contains(c.id) ? 0.25 : 1))
+                            .frame(width: w, height: 12)
+                            .offset(x: min(geo.size.width - w, t / total * geo.size.width))
+                            .onTapGesture { store.jump(to: c) }
+                            .help("\(c.label): \(c.detail)")
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                engine.seek(max(0, min(1, v.location.x / geo.size.width)) * total)
+            })
+        }
+        .frame(height: 14)
+    }
+}
+
+struct PlayheadBar: View {
+    let engine: PreviewEngine
+    let total: Double
+    let width: Double
+    var body: some View {
+        Capsule().fill(Color.accentColor.opacity(0.5))
+            .frame(width: max(0, min(1, engine.time / total)) * width, height: 6)
+    }
+}
+
+enum ChangeStyle {
+    static func color(_ kind: String) -> Color {
+        switch kind {
+        case "added": return .green
+        case "removed": return .red
+        case "moved": return .purple
+        case "trimmed": return .orange
+        default: return .blue
+        }
+    }
+    static func icon(_ kind: String) -> String {
+        switch kind {
+        case "added": return "plus.circle.fill"
+        case "removed": return "minus.circle.fill"
+        case "moved": return "arrow.up.arrow.down.circle.fill"
+        case "trimmed": return "scissors.circle.fill"
+        default: return "pencil.circle.fill"
+        }
+    }
+}
+
+/// Claude changed the cut list: compare, decide per shot (in the script), then apply.

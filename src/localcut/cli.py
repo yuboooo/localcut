@@ -26,6 +26,8 @@
     localcut style list                  built-in and user styles
     localcut style new <name> [--from <reference videos…>]   create / learn a user style
     localcut grade <in> -o <out>         apply a grade to a clip
+    localcut open [folder]               open the localcut Mac app on a project
+    localcut app …                       JSON interface used by the Mac app (state, save, propose, accept, …)
     localcut review                      local review app (loopback only): player + cut sheet + comments + approvals
     localcut feedback [--done ID…]       read / resolve comments and approvals left in the review app
 
@@ -51,6 +53,7 @@ PASSTHROUGH = {
     "transcribe": "transcribe", "scenes": "scenes", "pack": "pack", "beats": "beats",
     "plan": "planner", "verify": "verify", "sheet": "sheet", "cover": "cover",
     "timeline": "timeline_view", "grade": "grade", "review": "review.server", "feedback": "feedback",
+    "app": "app_api",
 }
 
 
@@ -260,6 +263,17 @@ def export(argv: list[str]) -> None:
     _fcpxml(edit, edl, out, argv)
 
 
+def open_app(argv: list[str]) -> None:
+    """Open the Mac app on a project (default: the current one)."""
+    target = Path(argv[0]).expanduser().resolve() if argv and not argv[0].startswith("-") else _edit_dir_from(argv)
+    for app in (Path.home() / "Applications/localcut.app", C.REPO_ROOT / "app/build/localcut.app"):
+        if app.exists():
+            subprocess.run(["open", str(app), "--args", str(target)], check=False)
+            print(f"opening {target} in {app}")
+            return
+    sys.exit("the localcut Mac app is not built yet — run: app/build.sh --install")
+
+
 def manage(cmd: str):
     def run(argv: list[str]) -> None:
         edit = _edit_dir_from(argv)
@@ -327,7 +341,7 @@ def style_cmd(argv: list[str]) -> None:
 COMMANDS = {"config": config_cmd, "style": style_cmd, "doctor": doctor, "init": init, "ingest": ingest,
             "render": render, "subs": subs, "export": export,
             "status": manage("status"), "deliver": manage("deliver"), "clean": manage("clean"),
-            "migrate": manage("migrate")}
+            "migrate": manage("migrate"), "open": open_app}
 
 
 def main() -> None:
@@ -336,7 +350,7 @@ def main() -> None:
         return
     cmd, argv = sys.argv[1], sys.argv[2:]
     if cmd in COMMANDS:
-        if cmd not in ("doctor", "init", "config", "style", "status", "clean", "migrate"):
+        if cmd not in ("doctor", "init", "config", "style", "status", "clean", "migrate", "open"):
             C.activate_tools(C.load(_edit_dir_from(argv)))
         COMMANDS[cmd](argv)
         return
