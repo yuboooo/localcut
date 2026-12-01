@@ -22,6 +22,15 @@ final class Store: ObservableObject {
     @Published var command: UICommand?
     @Published var history: [SavedVersion] = []
     @Published var trimPreview: TrimPreview?
+    // new project + footage preparation
+    @Published var newProject: FolderInfo?
+    @Published var prep: PrepProgress?
+    @Published var prepRunning = false
+    @Published var prepWarnings: [String] = []
+    @Published var prepFinishedAt: Date?
+    @Published var needsPrep = false
+    private var prepTask: Task<Void, Never>?
+    private var prepStarted = Date()
 
     // AI
     enum AIPhase: Equatable { case idle, thinking(String), proposal, failed(String) }
@@ -67,11 +76,15 @@ final class Store: ObservableObject {
         if let r = try? await server.json(ProjectsReply.self, "projects", [:]) { recent = r.projects }
     }
 
+    /// Open a project — or, for a folder of videos that isn't one yet, offer to create it.
     func open(_ dir: String) async {
         var d = dir
         if FileManager.default.fileExists(atPath: d + "/edit/project.toml") { d += "/edit" }
         guard FileManager.default.fileExists(atPath: d + "/project.toml") else {
-            error = "This folder isn't a localcut project yet. Ask your agent to start one (localcut init)."
+            do {
+                let info = try await server.json(FolderInfo.self, "inspect", ["folder": .string(dir)])
+                if info.is_project, let e = info.edit_dir { await open(e) } else { newProject = info }
+            } catch { self.error = error.localizedDescription }
             return
         }
         trace("open \(d)")
@@ -85,7 +98,61 @@ final class Store: ObservableObject {
         await refreshRenders()
         startWatching()
         Task { await loadRecent() }
+        needsPrep = !prepRunning && !FileManager.default.fileExists(atPath: d + "/work/takes_packed.md")
     }
+
+    /// Make the folder a project (instant), open it, and start preparing the footage in the background.
+    func createProject(_ info: FolderInfo, name: String, orientation: String, style: String) async {
+        do {
+            let r = try await server.json(EditDirReply.self, "create", ["body": .object([
+                "folder": .string(info.folder), "name": .string(name), "orientation": .string(orientation),
+                "style": .string(style)])])
+            newProject = nil
+            await open(r.edit_dir)
+            startPreparing()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// Speech → text and shot detection, in the background, with progress. Safe to re-run (cached work is skipped).
+    func startPreparing() {
+        guard let editDir, !prepRunning else { return }
+        prepRunning = true
+        needsPrep = false
+        prepWarnings = []
+        prepFinishedAt = nil
+        prepStarted = Date()
+        prep = PrepProgress(stage: "start", file: nil, done: 0, total: 0, fraction: 0, eta_s: 0, note: nil)
+        let dir = editDir
+        prepTask = Task {
+            let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Preparing footage")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
+            var lastStage = ""
+            var rc: Int32 = -1
+            for await ev in Backend.stream(["app", "ingest", "--edit-dir", dir], cwd: dir) {
+                guard case .line(let line) = ev else { if case .exit(let c) = ev { rc = c }; continue }
+                guard let data = line.data(using: .utf8), let p = try? JSONDecoder().decode(PrepProgress.self, from: data) else { continue }
+                if p.stage == "warning" { prepWarnings.append("\(p.file ?? ""): \(p.note ?? "")"); continue }
+                prep = p
+                if p.stage != lastStage, lastStage == "speech", dir == editDir { await reloadKeepingPlace() }   // subtitles appear
+                lastStage = p.stage
+            }
+            prepRunning = false
+            if Task.isCancelled { prep = nil; needsPrep = true; return }
+            if rc == 0 {
+                prepFinishedAt = Date()
+                if dir == editDir { await reloadKeepingPlace() }                // waveforms, thumbnails, script
+                try? await Task.sleep(for: .seconds(6))
+                if prepFinishedAt != nil { prep = nil }
+            } else {
+                prepWarnings.append("Preparation stopped (exit \(rc)).")
+                needsPrep = true
+            }
+        }
+    }
+
+    func stopPreparing() { prepTask?.cancel() }
+
+    var prepElapsed: Double { Date().timeIntervalSince(prepStarted) }
 
     /// Back to the project gallery.
     func closeProject() {

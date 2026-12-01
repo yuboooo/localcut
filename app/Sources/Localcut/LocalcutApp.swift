@@ -12,7 +12,8 @@ struct LocalcutApp: App {
             .commands {
                 CommandGroup(replacing: .appSettings) {}              // no empty Settings window
                 CommandGroup(replacing: .newItem) {
-                    Button("Open Folder…") { AppDelegate.shared?.openPanel() }.keyboardShortcut("o")
+                    Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }.keyboardShortcut("n")
+                    Button("Open…") { AppDelegate.shared?.openPanel() }.keyboardShortcut("o")
                 }
                 // ⌘Z edits text while a text field is focused, otherwise undoes the last change to the film
                 CommandGroup(replacing: .undoRedo) {
@@ -108,9 +109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { redo ? await store.redo() : await store.undo() }
     }
 
-    func openPanel() {
+    func openPanel(newProject: Bool = false) {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false
+        p.prompt = newProject ? "Choose" : "Open"
+        p.message = newProject ? "Choose the folder with the videos for your film" : "Choose a project, or a folder of videos"
         if p.runModal() == .OK, let u = p.url { Task { await store.open(u.path) } }
     }
 }
@@ -122,6 +125,7 @@ struct RootView: View {
             if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
         }
         .frame(minWidth: 960, minHeight: 640)
+        .sheet(item: $store.newProject) { info in NewProjectSheet(info: info).environmentObject(store) }
         .task {
             let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
             if let dir = args.first { await store.open(dir) }
@@ -148,6 +152,31 @@ enum Debug {
     /// Drives the real Store actions on the opened project (use a throwaway copy) and writes trace + snapshots.
     static func selftest(dir: String) async {
         guard let store else { return }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NEWPROJECT"] != nil {
+            for _ in 0..<40 where store.newProject == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            guard let info = store.newProject else { trace("ST NP: no sheet (error=\(store.error ?? "-"))"); return }
+            trace("ST NP sheet: \(info.videos ?? -1) videos, \(Int(info.duration ?? 0)) s, name=\(info.name ?? "-"), shape=\(info.orientation ?? "-")")
+            try? await Task.sleep(for: .seconds(1))
+            snapshot(to: dir + "/np-1-sheet")
+            let t0 = Date()
+            await store.createProject(info, name: "Weekend Trip", orientation: "landscape", style: "")
+            trace("ST NP created in \(Int(Date().timeIntervalSince(t0) * 1000)) ms: shots=\(store.state?.plan?.ranges.count ?? -1) total=\(store.state?.plan?.total ?? -1) prepRunning=\(store.prepRunning)")
+            var seen: [String] = []
+            for _ in 0..<480 where store.prepRunning || store.prepFinishedAt == nil {
+                if let p = store.prep {
+                    let line = "\(p.stage) \(p.done)/\(p.total) \(Int(p.fraction * 100))% eta \(Int(p.eta_s))s"
+                    if seen.last != line { seen.append(line); trace("ST NP prep: \(line) — \(PrepStatus.headline(p)) \(PrepStatus.remaining(p))") }
+                    if p.stage == "shots", !seen.contains("snap") { seen.append("snap"); snapshot(to: dir + "/np-2-preparing") }
+                }
+                if store.prepFinishedAt != nil { break }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            trace("ST NP done: finished=\(store.prepFinishedAt != nil) warnings=\(store.prepWarnings) subs=\((store.state?.plan?.ranges ?? []).reduce(0) { $0 + $1.subs.count }) frames=\((store.state?.plan?.ranges ?? []).reduce(0) { $0 + ($1.frames?.count ?? 0) })")
+            try? await Task.sleep(for: .seconds(1))
+            snapshot(to: dir + "/np-3-ready")
+            trace("ST done (new project)")
+            return
+        }
         func labels() -> String { (store.state?.plan?.ranges ?? []).map { $0.label }.joined(separator: " | ") }
         for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(500)) }
         trace("ST loaded: \(store.state?.plan?.ranges.count ?? 0) shots")

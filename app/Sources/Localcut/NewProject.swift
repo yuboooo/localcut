@@ -1,0 +1,230 @@
+import SwiftUI
+import AppKit
+
+/// "New Project" for a folder of videos: confirm what was found, name it, pick the shape. Creating is instant;
+/// the footage is prepared afterwards in the background (see PrepStatus).
+struct NewProjectSheet: View {
+    @EnvironmentObject var store: Store
+    let info: FolderInfo
+    @State private var name = ""
+    @State private var orientation = "landscape"
+    @State private var style = ""
+    @State private var creating = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                Image(systemName: "film.stack").font(.system(size: 30)).foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("New Project").font(.title2.weight(.semibold))
+                    Text(info.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+            }
+
+            if (info.videos ?? 0) == 0 {
+                noVideos
+            } else {
+                Label {
+                    Text("\(info.videos ?? 0) video\(info.videos == 1 ? "" : "s") · \(duration(info.duration ?? 0)) of footage")
+                } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                .font(.callout)
+
+                Form {
+                    TextField("Name", text: $name, prompt: Text("my-film"))
+                    Picker("Shape", selection: $orientation) {
+                        Label("Landscape 16:9", systemImage: "rectangle").tag("landscape")
+                        Label("Portrait 9:16", systemImage: "rectangle.portrait").tag("portrait")
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Style", selection: $style) {
+                        Text("None").tag("")
+                        ForEach(info.styles ?? [], id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollDisabled(true)
+                .frame(height: 150)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("What happens next").font(.subheadline.weight(.semibold))
+                    step(1, "The project opens right away with all \(info.videos ?? 0) videos on the timeline, in the order you shot them.")
+                    step(2, "localcut prepares the footage in the background — about \(estimate) — so subtitles, waveforms and Claude can use it. You can keep working.")
+                    step(3, "Your videos stay where they are and are never changed; localcut works in an “edit” folder inside.")
+                }
+                .font(.callout).foregroundStyle(.secondary)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { store.newProject = nil }.keyboardShortcut(.cancelAction)
+                Button {
+                    creating = true
+                    Task { await store.createProject(info, name: name, orientation: orientation, style: style); creating = false }
+                } label: {
+                    if creating { ProgressView().controlSize(.small).padding(.horizontal, 14) } else { Text("Create Project") }
+                }
+                .buttonStyle(.glassProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(creating || (info.videos ?? 0) == 0)
+            }
+        }
+        .padding(24)
+        .frame(width: 500)
+        .onAppear {
+            name = info.name ?? ""
+            orientation = info.orientation ?? "landscape"
+        }
+    }
+
+    var estimate: String {
+        // measured: speech ≈ 4 s per minute of audio, shots ≈ 1/3 of real time
+        let s = (info.duration ?? 0) * (4.0 / 60 + 1.0 / 3) + 10
+        return s < 90 ? "a minute" : "\(Int((s / 60).rounded())) minutes"
+    }
+
+    func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(n)").font(.caption.weight(.bold)).frame(width: 18, height: 18).background(.quaternary, in: Circle())
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder var noVideos: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("No videos directly in this folder.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange).font(.callout)
+            if let subs = info.subfolders_with_videos, !subs.isEmpty {
+                Text("These folders inside it have videos — pick one:").font(.callout).foregroundStyle(.secondary)
+                ForEach(subs.prefix(8), id: \.self) { sub in
+                    Button { Task { await store.open(info.folder + "/" + sub) } } label: {
+                        Label(sub, systemImage: "folder")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            } else {
+                Text("Choose the folder that holds the videos for one film.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Toolbar status while footage is being prepared: one line + a bar; click for the steps.
+struct PrepStatus: View {
+    @EnvironmentObject var store: Store
+    @State private var showDetails = false
+
+    var body: some View {
+        if store.prepRunning || store.prep != nil || store.needsPrep {
+            Button { showDetails.toggle() } label: {
+                HStack(spacing: 8) {
+                    if store.prepFinishedAt != nil {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text("Footage ready")
+                    } else if store.prepRunning, let p = store.prep {
+                        ProgressView(value: max(0.02, p.fraction)).frame(width: 70)
+                        Text(PrepStatus.headline(p)).lineLimit(1)
+                        Text(PrepStatus.remaining(p)).foregroundStyle(.secondary).lineLimit(1)
+                    } else {
+                        Image(systemName: "sparkles").foregroundStyle(.orange)
+                        Text("Footage not prepared")
+                    }
+                }
+                .font(.callout)
+                .padding(.horizontal, 4)
+            }
+            .help("Footage preparation")
+            .popover(isPresented: $showDetails, arrowEdge: .bottom) { PrepDetails().environmentObject(store) }
+        }
+    }
+
+    static func headline(_ p: PrepProgress) -> String {
+        switch p.stage {
+        case "speech": return p.total > 0 ? "Listening to speech · \(min(p.done + 1, p.total)) of \(p.total)" : "Listening to speech"
+        case "shots": return p.total > 0 ? "Finding shots · \(min(p.done + 1, p.total)) of \(p.total)" : "Finding shots"
+        case "reading": return "Building the script"
+        case "done": return "Footage ready"
+        default: return "Getting started…"
+        }
+    }
+
+    static func remaining(_ p: PrepProgress) -> String {
+        guard p.stage != "done", p.fraction > 0.03 else { return "" }
+        let s = p.eta_s
+        return s < 60 ? "· under a minute left" : "· about \(Int((s / 60).rounded())) min left"
+    }
+}
+
+struct PrepDetails: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        let p = store.prep
+        VStack(alignment: .leading, spacing: 14) {
+            Text(store.prepFinishedAt != nil ? "Footage ready" : (store.prepRunning ? "Preparing your footage" : "Footage not prepared"))
+                .font(.headline)
+            if let p {
+                ProgressView(value: p.fraction) {
+                    HStack {
+                        Text("\(Int(p.fraction * 100))%").monospacedDigit()
+                        Spacer()
+                        Text(PrepStatus.remaining(p).replacingOccurrences(of: "· ", with: "")).foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                row(1, "Listening to speech", "Turns every spoken word into text with timings — this is what subtitles and Claude read.",
+                    stage: "speech", p: p)
+                row(2, "Finding shots", "Detects every camera cut and saves frames, so the timeline and Claude can see the footage.",
+                    stage: "shots", p: p)
+                row(3, "Building the script", "Writes the readable overview of all takes.", stage: "reading", p: p)
+            }
+            if !store.prepWarnings.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(store.prepWarnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
+                }
+            }
+            Text(store.prepRunning
+                 ? "Runs on this Mac — nothing is uploaded. You can keep editing; subtitles and waveforms fill in as it goes."
+                 : "Needed for subtitles, waveforms and for Claude to understand the footage. Runs on this Mac; nothing is uploaded.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                if store.prepRunning {
+                    Button("Stop") { store.stopPreparing() }
+                } else if store.prepFinishedAt == nil {
+                    Button("Prepare Footage") { store.startPreparing() }.buttonStyle(.glassProminent)
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 380)
+    }
+
+    func row(_ n: Int, _ title: String, _ detail: String, stage: String, p: PrepProgress?) -> some View {
+        let order = ["start": 0, "speech": 1, "shots": 2, "reading": 3, "done": 4]
+        let cur = order[p?.stage ?? "start"] ?? 0
+        let mine = order[stage] ?? 0
+        let state: Int = store.prepFinishedAt != nil || cur > mine ? 2 : (cur == mine && store.prepRunning ? 1 : 0)
+        return HStack(alignment: .top, spacing: 10) {
+            Group {
+                switch state {
+                case 2: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                case 1: ProgressView().controlSize(.small)
+                default: Image(systemName: "circle").foregroundStyle(.tertiary)
+                }
+            }
+            .frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(title).font(.callout.weight(state == 1 ? .semibold : .regular))
+                    if state == 1, let p, p.total > 0 {
+                        Text("\(min(p.done + 1, p.total)) of \(p.total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                if state == 1, let f = p?.file { Text(f).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
+                else { Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+        }
+    }
+}

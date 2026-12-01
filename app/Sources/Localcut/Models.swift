@@ -221,3 +221,37 @@ struct TrimPreview: Equatable {
     var rightLabel: String
     var draggingLeft: Bool          // which side is the one being changed
 }
+
+struct FolderInfo: Decodable, Identifiable {
+    var folder: String
+    var is_project: Bool
+    var edit_dir: String?
+    var videos: Int?
+    var duration: Double?
+    var orientation: String?
+    var name: String?
+    var title: String?
+    var styles: [String]?
+    var subfolders_with_videos: [String]?
+    var id: String { folder }
+}
+
+struct EditDirReply: Decodable { var edit_dir: String }
+
+/// Footage preparation (speech → text, shots → frames), as reported by `localcut app ingest`.
+struct PrepProgress: Decodable, Equatable {
+    var stage: String
+    var file: String?
+    var done: Int
+    var total: Int
+    var fraction: Double
+    var eta_s: Double
+    var note: String?
+}
+
+func duration(_ s: Double) -> String {
+    let m = Int(s / 60)
+    if m >= 60 { return "\(m / 60) h \(m % 60) min" }
+    if m >= 1 { return "\(m) min" }
+    return "\(Int(s)) s"
+}

@@ -124,6 +124,7 @@ struct EditorView: View {
 
     @ToolbarContentBuilder var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) { ProjectMenu() }
+        ToolbarItem(placement: .status) { PrepStatus() }
         if let cuts = store.state?.project.cuts, cuts.count > 1 {
             ToolbarItem(placement: .principal) {
                 Picker("Version", selection: Binding(get: { store.cut }, set: { c in Task { await store.switchCut(c) } })) {
@@ -187,7 +188,8 @@ struct ProjectMenu: View {
                 .disabled(p.edit_dir == store.editDir)
             }
             Divider()
-            Button("Open Folder…") { AppDelegate.shared?.openPanel() }.keyboardShortcut("o")
+            Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }
+            Button("Open…") { AppDelegate.shared?.openPanel() }
             Button("All Projects") { store.closeProject() }
         } label: {
             Label("Projects", systemImage: "rectangle.stack")
@@ -271,7 +273,7 @@ struct AskCapsule: View {
             if drawing.active { Text(timecode(drawing.time)).monospacedDigit().foregroundStyle(.secondary) }
             else { PlayheadLabel(engine: engine) }
             TextField(drawing.active ? "What should this become? e.g. “a thin white frame”"
-                                     : "Tell Claude what to change here",
+                                     : (store.prepRunning ? "Tell Claude what to change (footage still being prepared)" : "Tell Claude what to change here"),
                       text: $text)
                 .textFieldStyle(.plain)
                 .onSubmit(send)
@@ -346,12 +348,13 @@ struct WelcomeView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Projects").font(.largeTitle.weight(.bold))
                     Spacer()
-                    Button("Open Folder…") { AppDelegate.shared?.openPanel() }
+                    Button("Open…") { AppDelegate.shared?.openPanel() }.controlSize(.large)
+                    Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }
                         .buttonStyle(.glassProminent).controlSize(.large)
                 }
                 if store.recent.isEmpty {
                     ContentUnavailableView("No projects yet", systemImage: "film",
-                                           description: Text("Drop a footage folder here, or ask your agent to start one (localcut init)."))
+                                           description: Text("Click New Project and choose the folder with your videos — or drop the folder here."))
                         .frame(maxWidth: .infinity, minHeight: 300)
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 20)], spacing: 24) {

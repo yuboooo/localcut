@@ -551,6 +551,151 @@ def accept(L: Layout, cut: str, pid: str) -> dict:
     return state(L, cut, data, write_plan=True)
 
 
+# ---------------------------------------------------------------- new project
+
+
+def _probe(video: Path) -> dict:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", str(video)],
+                       capture_output=True, text=True)
+    try:
+        d = json.loads(r.stdout or "{}")
+        st = (d.get("streams") or [{}])[0]
+        w, h = int(st.get("width", 0)), int(st.get("height", 0))
+        rot = abs(int(float(((st.get("side_data_list") or [{}])[0]).get("rotation", 0) or 0)))
+        if rot in (90, 270):
+            w, h = h, w
+        return {"duration": float(d.get("format", {}).get("duration", 0) or 0), "portrait": h > w}
+    except (ValueError, KeyError, IndexError, TypeError):
+        return {"duration": 0.0, "portrait": False}
+
+
+def inspect_folder(folder: str) -> dict:
+    """What a footage folder holds, before making it a project."""
+    from . import project as P
+    from .layout import slug
+    f = Path(folder).expanduser().resolve()
+    if f.name == "edit" and (f / "project.toml").exists():
+        f = f.parent
+    if not f.is_dir():
+        raise ValueError(f"not a folder: {f}")
+    if (f / "edit" / "project.toml").exists():
+        return {"folder": str(f), "is_project": True, "edit_dir": str(f / "edit")}
+    cfg = C.load(None)
+    C.activate_tools(cfg)
+    videos = sorted(p for p in f.iterdir() if p.is_file() and p.suffix.lower() in P.VIDEO_EXTS)
+    probes = [_probe(v) for v in videos]
+    sub_with_videos = [d.name for d in sorted(f.iterdir()) if d.is_dir() and not d.name.startswith(".")
+                       and d.name != "edit" and P.count_videos(d) > 0] if not videos else []
+    portrait = sum(1 for x in probes if x["portrait"])
+    return {"folder": str(f), "is_project": False, "videos": len(videos),
+            "duration": round(sum(x["duration"] for x in probes), 1),
+            "orientation": "portrait" if portrait > len(videos) / 2 else "landscape",
+            "name": slug(f.name) or "my-film", "title": f.name,
+            "styles": [n for n, _, _ in C.list_styles(cfg)], "subfolders_with_videos": sub_with_videos}
+
+
+def create_project(body: dict) -> dict:
+    """localcut init, from the app: edit/ with settings, an empty cut list, registered."""
+    from . import project as P
+    from .layout import slug
+    folder = Path(str(body.get("folder", ""))).expanduser().resolve()
+    style = str(body.get("style", "") or "")
+    edit = P.init_project(folder, style, verbose=False)
+    toml = edit / "project.toml"
+    text = toml.read_text(encoding="utf-8")
+    name = slug(str(body.get("name", "") or "")) or slug(folder.name) or "my-film"
+    text = re.sub(r'^name = ".*?"', f'name = "{name}"', text, count=1, flags=re.M)
+    if body.get("orientation") in ("landscape", "portrait"):
+        text = re.sub(r'^orientation = ".*?"', f'orientation = "{body["orientation"]}"', text, count=1, flags=re.M)
+    toml.write_text(text, encoding="utf-8")
+    # starting point: every video, whole, in shooting order (a rough assembly) — never overwrite an existing cut
+    L = Layout(edit)
+    cut_file = L.cut_file(DEFAULT_CUT)
+    existing = (yaml.safe_load(cut_file.read_text(encoding="utf-8")) or {}).get("segments") if cut_file.exists() else None
+    if not existing:
+        cfg = C.load(edit)
+        C.activate_tools(cfg)
+        videos = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in P.VIDEO_EXTS)
+        def when(v):
+            st = planner.shooting_time(v)
+            return (st.timestamp() if st else v.stat().st_mtime, v.name)
+        segs = []
+        for v in sorted(videos, key=when):
+            d = _probe(v)["duration"]
+            if d > 0.2:
+                segs.append({"src": v.stem, "in": 0.0, "out": round(d - 0.05, 3), "type": "fixed", "label": v.stem})
+        if segs:
+            write_cut(L, DEFAULT_CUT, {"grade": "base", "segments": segs}, note="every video in shooting order (starting point)")
+            set_baseline(L, DEFAULT_CUT, segs)
+    return {"edit_dir": str(edit)}
+
+
+def ingest_with_progress(L: Layout) -> None:
+    """Prepare footage (speech → text, shots → frames, reading views), printing one JSON progress line per step:
+    {"stage", "file", "done", "total", "fraction", "eta_s"}. Cached work is skipped, so it can be re-run."""
+    from . import pack, scenes, transcribe
+    from . import project as P
+    cfg = C.load(L.edit)
+    C.activate_tools(cfg)
+    transcribe.configure(cfg["asr"])
+    vd = C.videos_dir(cfg, L.edit)
+    videos = sorted(p for p in vd.iterdir() if p.is_file() and p.suffix.lower() in P.VIDEO_EXTS)
+    durs = {v: max(1.0, _probe(v)["duration"]) for v in videos}
+    total_media = sum(durs.values())
+    # measured on Apple Silicon: speech ≈ 4 s per minute of audio, shots ≈ 1/3 of real time
+    w_tr, w_sc = 4 / 60, 1 / 3
+    budget = total_media * (w_tr + w_sc) + 5
+    done_s = 0.0
+    started = time.time()
+
+    smooth = {"eta": None}
+
+    def emit(stage, file=None, done=0, total=0, note=None):
+        frac = min(0.999, done_s / budget) if stage != "done" else 1.0
+        elapsed = time.time() - started
+        raw = (elapsed / frac - elapsed) if frac > 0.03 else budget - done_s
+        prev = smooth["eta"]
+        # smoothed, and never jumping up by much: a countdown people can trust
+        eta = raw if prev is None else min(prev + 5, 0.6 * prev + 0.4 * raw)
+        smooth["eta"] = eta
+        print(json.dumps({"stage": stage, "file": file, "done": done, "total": total, "fraction": round(frac, 4),
+                          "eta_s": round(max(0, eta)), "note": note}, ensure_ascii=False), flush=True)
+
+    base = L.analysis_root
+    emit("start", total=len(videos), note=f"{len(videos)} videos, {total_media / 60:.0f} min of footage")
+    for k, v in enumerate(videos):
+        emit("speech", v.name, k, len(videos))
+        cached = transcribe.transcript_path(base, v).exists()
+        try:
+            transcribe.transcribe_one(v, base, verbose=False)
+        except Exception as e:                                      # noqa: BLE001 — one bad file mustn't stop the rest
+            emit("warning", v.name, k, len(videos), note=f"couldn't transcribe: {e}")
+        done_s += 0 if cached else durs[v] * w_tr
+        if cached:
+            budget -= durs[v] * w_tr
+    emit("speech", None, len(videos), len(videos))
+    for k, v in enumerate(videos):
+        emit("shots", v.name, k, len(videos))
+        cached = (base / "scenes" / f"{v.stem}.json").exists()
+        try:
+            if not cached:
+                scenes.process_video(v, base, "adaptive", None, 0.6, 3)
+        except Exception as e:                                      # noqa: BLE001
+            emit("warning", v.name, k, len(videos), note=f"couldn't detect shots: {e}")
+        done_s += 0 if cached else durs[v] * w_sc
+        if cached:
+            budget -= durs[v] * w_sc
+    emit("shots", None, len(videos), len(videos))
+    emit("reading", None, 0, 1)
+    scenes.pack_scenes(base)
+    try:
+        pack.main(["--edit-dir", str(L.edit)])
+    except SystemExit:
+        pass
+    emit("done", None, 1, 1, note="ready")
+
+
 # ---------------------------------------------------------------- resident server
 
 
@@ -559,6 +704,10 @@ def _dispatch(method: str, a: dict):
         return {"projects": projects()}
     if method == "ping":
         return {"ok": True}
+    if method == "inspect":
+        return inspect_folder(a["folder"])
+    if method == "create":
+        return create_project(a.get("body") or {})
     L = Layout(Path(a["edit_dir"]).resolve())
     if not L.project_toml.exists():
         raise ValueError(f"not a localcut project: {L.edit}")
@@ -593,7 +742,7 @@ def _dispatch(method: str, a: dict):
     raise ValueError(f"unknown method {method!r}")
 
 
-SLOW = {"projects", "waveform", "renders"}      # may touch many files / decode audio: never block edits
+SLOW = {"projects", "waveform", "renders", "inspect"}      # may touch many files / decode audio: never block edits
 
 
 def serve() -> None:
@@ -651,7 +800,7 @@ def serve() -> None:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localcut app")
     ap.add_argument("cmd", choices=["projects", "state", "save", "preview", "propose", "accept", "renders",
-                                    "resolve", "context", "waveform", "serve"])
+                                    "resolve", "context", "waveform", "serve", "ingest"])
     ap.add_argument("--edit-dir", type=Path, default=None)
     ap.add_argument("--cut", default=None)
     ap.add_argument("--text", default="")
@@ -663,6 +812,25 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     if args.cmd == "serve":
         return serve()
+    if args.cmd == "ingest":
+        import contextlib
+        L = Layout(args.edit_dir.resolve() if args.edit_dir else find_edit_dir(Path.cwd()))
+        real = sys.stdout
+        # progress lines go to stdout; anything the analysis tools print goes to stderr
+        class Progress:
+            def write(self, s): return sys.stderr.write(s)
+            def flush(self): sys.stderr.flush()
+        import builtins
+        _print = builtins.print
+        def progress_print(*a, **k):
+            if k.get("file") is None and a and isinstance(a[0], str) and a[0].startswith("{\"stage\""):
+                return _print(*a, file=real, flush=True)
+            k.setdefault("file", sys.stderr)
+            return _print(*a, **k)
+        builtins.print = progress_print
+        with contextlib.redirect_stdout(Progress()):
+            ingest_with_progress(L)
+        return
     try:
         if args.cmd == "projects":
             return _out({"projects": projects()})

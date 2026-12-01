@@ -127,6 +127,27 @@ class AppApi(unittest.TestCase):
         with self.assertRaises(ValueError):
             app_api.restore(self.L, "main", {"id": "../../project.toml"})
 
+    def test_create_project_assembles_every_video(self):
+        import subprocess
+        folder = Path(self.tmp.name) / "new-trip"
+        folder.mkdir()
+        for k in (2, 1):
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=d={k}:s=160x90", "-pix_fmt", "yuv420p",
+                            str(folder / f"clip_{k}.mp4")], check=True)
+        from localcut import project as P
+        old = P.REGISTRY
+        P.REGISTRY = Path(self.tmp.name) / "projects.json"
+        try:
+            info = app_api.inspect_folder(str(folder))
+            self.assertEqual(info["videos"], 2)
+            edit = Path(app_api.create_project({"folder": str(folder), "name": "Weekend Trip"})["edit_dir"])
+        finally:
+            P.REGISTRY = old
+        segs = yaml.safe_load((edit / "cuts" / "main.yaml").read_text())["segments"]
+        self.assertEqual(len(segs), 2)
+        self.assertIn('name = "weekend-trip"', (edit / "project.toml").read_text())
+        self.assertFalse(app_api.state(Layout(edit), "main")["review"]["pending"])   # the assembly is the baseline
+
     def test_serve_protocol(self):
         import io
         import sys
