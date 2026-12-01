@@ -12,7 +12,11 @@ struct ScriptView: View {
         let current = engine.currentSegment                     // changes once per shot, not every frame
         let hints = store.showingProposal ? [:] : Dictionary(grouping: store.state?.hints ?? [], by: \.segment)
         ScrollViewReader { proxy in
-            List {
+            List(selection: Binding(get: { store.selection }, set: { i in
+                store.selection = i
+                guard let i, let r = store.plan?.ranges.first(where: { $0.i == i }) else { return }
+                if let c = store.change(forShot: i) { store.jump(to: c) } else { store.engine.seek(r.t + 0.01) }
+            })) {
                 if let problems = store.state?.problems, !problems.isEmpty, !store.showingProposal {
                     DisclosureGroup {
                         ForEach(problems, id: \.self) { p in
@@ -32,8 +36,8 @@ struct ScriptView: View {
                                 editable: !store.showingProposal && !store.reviewing,
                                 change: store.showBefore ? nil : store.change(forShot: r.i))
                             .id(r.i)
+                            .tag(r.i)
                             .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
                     }
                     .onMove { from, to in
                         guard !store.showingProposal, !store.reviewing else { return }
@@ -42,9 +46,9 @@ struct ScriptView: View {
                     ForEach(removed(before: Int.max)) { c in RemovedRow(change: c).listRowSeparator(.hidden) }
                 } header: {
                     HStack {
-                        Text("Script").font(.headline)
+                        Text("Script")
                         Spacer()
-                        if let total = store.plan?.total { Text(timecode(total)).monospacedDigit().foregroundStyle(.secondary) }
+                        if let total = store.plan?.total { Text(timecode(total)).monospacedDigit() }
                     }
                 }
             }
@@ -80,9 +84,10 @@ struct RemovedRow: View {
             Spacer()
             Decision(change: change)
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.red.opacity(0.07)))
-        .opacity(store.rejected.contains(change.id) ? 1 : 0.7)
+        .padding(.vertical, 4).padding(.leading, 6)
+        .overlay(alignment: .leading) { ChangeBar(kind: "removed", dim: !store.rejected.contains(change.id)) }
+        .opacity(store.rejected.contains(change.id) ? 1 : 0.6)
+        .contentShape(Rectangle())
         .onTapGesture { store.jump(to: change) }
     }
 }
@@ -93,23 +98,30 @@ struct Decision: View {
     let change: Change
     var body: some View {
         let rejected = store.rejected.contains(change.id)
-        HStack(spacing: 2) {
+        HStack(spacing: 6) {
             Button { if rejected { store.toggleReject(change) } } label: {
-                Image(systemName: "checkmark").frame(width: 22, height: 20)
+                Image(systemName: rejected ? "checkmark.circle" : "checkmark.circle.fill")
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(rejected ? Color.secondary : Color.green)
-            .background(rejected ? Color.clear : Color.green.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+            .foregroundStyle(rejected ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.green))
             .help("Keep this change").accessibilityLabel("Keep")
             Button { if !rejected { store.toggleReject(change) } } label: {
-                Image(systemName: "xmark").frame(width: 22, height: 20)
+                Image(systemName: rejected ? "xmark.circle.fill" : "xmark.circle")
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(rejected ? Color.red : Color.secondary)
-            .background(rejected ? Color.red.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+            .foregroundStyle(rejected ? AnyShapeStyle(.red) : AnyShapeStyle(.tertiary))
             .help("Undo this change").accessibilityLabel("Undo")
         }
-        .font(.caption.weight(.bold))
+        .buttonStyle(.borderless)
+        .font(.title3)
+    }
+}
+
+/// Thin colored bar at a row's leading edge marking what kind of change it is.
+struct ChangeBar: View {
+    let kind: String
+    var dim = false
+    var body: some View {
+        Capsule().fill(ChangeStyle.color(kind).opacity(dim ? 0.35 : 1)).frame(width: 3).padding(.vertical, 2)
+            .offset(x: -6)
     }
 }
 
@@ -149,13 +161,10 @@ struct ShotRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            if let change {
-                Image(systemName: ChangeStyle.icon(change.kind)).foregroundStyle(ChangeStyle.color(change.kind))
-                    .padding(.top, 2)
-            }
+
             Thumb(path: r.thumb)
-                .frame(width: 88, height: 50)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .frame(width: 80, height: 45)
+                .clipShape(.rect(cornerRadius: 6))
                 .overlay(alignment: .bottomTrailing) {
                     Text(String(format: r.dur < 10 ? "%.1fs" : "%.0fs", r.dur))
                         .font(.caption2.weight(.semibold)).monospacedDigit()
@@ -164,13 +173,16 @@ struct ShotRow: View {
                 }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
+                    if isCurrent { Image(systemName: "play.fill").font(.caption2).foregroundStyle(.tint) }
                     Text(r.label.isEmpty ? r.source : r.label).font(.callout.weight(.medium)).lineLimit(1)
                     if abs(r.speed - 1) > 0.01 { Tag(text: "\(r.speed.formatted())×") }
                     Spacer(minLength: 0)
                     if let change { Decision(change: change) }
                 }
                 if let change {
-                    Text(change.detail).font(.caption.weight(.medium)).foregroundStyle(ChangeStyle.color(change.kind))
+                    Label(change.detail, systemImage: ChangeStyle.icon(change.kind))
+                        .font(.caption.weight(.medium)).foregroundStyle(ChangeStyle.color(change.kind))
+                        .opacity(store.rejected.contains(change.id) ? 0.5 : 1)
                 }
                 if r.subs.isEmpty {
                     Text(r.heard.isEmpty ? "No talking" : "“\(r.heard)”")
@@ -186,17 +198,11 @@ struct ShotRow: View {
                 if editable && store.selection == r.i { TrimControls(r: r).padding(.top, 2) }
             }
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(change.map { ChangeStyle.color($0.kind).opacity(store.rejected.contains($0.id) ? 0.03 : 0.10) }
-                  ?? (isCurrent ? Color.accentColor.opacity(0.16) : Color.clear)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(store.selection == r.i ? Color.accentColor.opacity(0.6) : .clear, lineWidth: 1.5))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            store.selection = r.i
-            if let change { store.jump(to: change) } else { store.engine.seek(r.t + 0.01) }
+        .padding(.vertical, 4).padding(.leading, 6)
+        .overlay(alignment: .leading) {
+            if let change { ChangeBar(kind: change.kind, dim: store.rejected.contains(change.id)) }
         }
+        .contentShape(Rectangle())
         .contextMenu {
             Button("Play from here") { store.engine.seek(r.t + 0.01, play: true) }
             if editable {

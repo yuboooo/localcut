@@ -135,6 +135,53 @@ def _plan(L: Layout, cut: str, data: dict, write: bool) -> tuple[dict | None, li
     return edl, problems
 
 
+def write_summary(L: Layout, cut: str, plan: dict) -> None:
+    """work/app/summary.json — what a project picker shows without opening the project."""
+    p = L.work / "app" / "summary.json"
+    try:
+        old = json.loads(p.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        old = {}
+    poster = next((r["thumb"] for r in plan["ranges"] if r.get("thumb")), None)
+    cuts = dict(old.get("cuts") or {})
+    cuts[cut] = {"length": plan["total"], "shots": len(plan["ranges"])}
+    summary = {"title": L.edit.parent.name, "name": L.project_name, "edit_dir": str(L.edit), "poster": poster,
+               "cuts": cuts, "last_cut": cut, "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+               "exports": sum(1 for x in L.exports.glob("*.mp4")) if L.exports.is_dir() else 0}
+    if summary != {**old, "updated": summary["updated"]}:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def projects() -> list[dict]:
+    """Registered projects plus any localcut project found under ~/Movies (edit/project.toml), newest first."""
+    from . import project as P
+    seen: dict[str, dict] = {}
+    for item in P.listing():
+        if item.get("exists"):
+            seen[item["edit_dir"]] = {"edit_dir": item["edit_dir"], "name": item["name"],
+                                      "last_opened": item.get("last_opened")}
+    root = Path.home() / "Movies"
+    if root.is_dir():
+        for toml in list(root.glob("*/edit/project.toml")) + list(root.glob("*/*/edit/project.toml")):
+            e = str(toml.parent.resolve())
+            seen.setdefault(e, {"edit_dir": e, "name": toml.parent.parent.name, "last_opened": None})
+    out = []
+    for e, item in seen.items():
+        sp = Path(e) / "work" / "app" / "summary.json"
+        try:
+            summ = json.loads(sp.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            summ = {}
+        cuts = summ.get("cuts") or {}
+        main = cuts.get(summ.get("last_cut") or "") or next(iter(cuts.values()), {})
+        out.append({**item, "title": summ.get("title") or item["name"], "poster": summ.get("poster"),
+                    "length": main.get("length"), "cuts": len(cuts) or None, "updated": summ.get("updated"),
+                    "exports": summ.get("exports")})
+    out.sort(key=lambda x: (x.get("last_opened") or x.get("updated") or ""), reverse=True)
+    return out
+
+
 def _baseline_path(L: Layout, cut: str) -> Path:
     return L.work / "app" / f"accepted-{cut}.json"
 
@@ -224,6 +271,8 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
             overlays.append({**o, "frames": frames})
         plan = {"ranges": ranges, "captions": edl.get("captions", []), "overlays": overlays, "music": music,
                 "total": edl["total_duration_s"]}
+    if on_disk and plan:
+        write_summary(L, cut, plan)
     rv = review(L, cut, segs, plan) if on_disk else {"changes": [], "pending": False,
                                                                          "base_segments": None}
     return {
@@ -453,8 +502,7 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     try:
         if args.cmd == "projects":
-            from . import project as P
-            return _out({"projects": [p for p in P.listing() if p["exists"]]})
+            return _out({"projects": projects()})
         L = Layout(args.edit_dir.resolve() if args.edit_dir else find_edit_dir(Path.cwd()))
         if not L.project_toml.exists():
             _fail(f"not a localcut project: {L.edit}")

@@ -19,6 +19,11 @@ struct LocalcutApp: App {
                     Button("Undo") { AppDelegate.shared?.undo(redo: false) }.keyboardShortcut("z")
                     Button("Redo") { AppDelegate.shared?.undo(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
                 }
+                CommandGroup(after: .sidebar) {
+                    Button("Show / Hide Claude") { AppDelegate.shared?.store.command = .toggleClaude }
+                        .keyboardShortcut("i", modifiers: [.command, .option])
+                }
+                SidebarCommands()
                 CommandMenu("Film") {
                     Button("Play / Pause") { AppDelegate.shared?.store.command = .playPause }
                     Button("Back 2 Seconds") { AppDelegate.shared?.store.command = .back }.keyboardShortcut(.leftArrow, modifiers: .command)

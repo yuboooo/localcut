@@ -52,6 +52,12 @@ final class ClaudeSession: NSObject, ObservableObject, LocalProcessTerminalViewD
         running = true
     }
 
+    func stop() {
+        if running { view.terminate() }
+        running = false
+        startedFor = nil
+    }
+
     /// Type a message into Claude Code and submit it.
     func say(_ text: String) {
         guard running else { return }

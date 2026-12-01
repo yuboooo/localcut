@@ -147,7 +147,22 @@ struct RendersReply: Decodable {
 struct ProjectEntry: Decodable, Identifiable, Hashable {
     var edit_dir: String
     var name: String
+    var title: String?
+    var poster: String?
+    var length: Double?
+    var cuts: Int?
+    var exports: Int?
+    var updated: String?
+    var last_opened: String?
     var id: String { edit_dir }
+    var subtitle: String {
+        var parts: [String] = []
+        if let length { parts.append(timecode(length)) }
+        if let cuts, cuts > 1 { parts.append("\(cuts) versions") }
+        if let exports, exports > 0 { parts.append("\(exports) exported") }
+        if let d = (last_opened ?? updated)?.prefix(10) { parts.append(String(d)) }
+        return parts.isEmpty ? "Not opened yet" : parts.joined(separator: " · ")
+    }
 }
 
 struct ProjectsReply: Decodable { var projects: [ProjectEntry] }

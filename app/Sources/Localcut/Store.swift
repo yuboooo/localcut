@@ -7,7 +7,7 @@ import SwiftUI
 struct SubRef: Equatable { var segment: Int; var line: Int }
 
 /// Menu-bar commands routed to the editor view.
-enum UICommand: Equatable { case export, draw, playPause, back, forward }
+enum UICommand: Equatable { case export, draw, playPause, back, forward, toggleClaude }
 
 @MainActor
 final class Store: ObservableObject {
@@ -73,12 +73,27 @@ final class Store: ObservableObject {
             return
         }
         trace("open \(d)")
+        if d != editDir { claude.stop() }
         editDir = d
-        UserDefaults.standard.set(d, forKey: "lastProject")
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil {      // tests never become "last project"
+            UserDefaults.standard.set(d, forKey: "lastProject")
+        }
         undoStack = []; redoStack = []; proposal = nil; ai = .idle
         await reload(cut: nil)
         await refreshRenders()
         startWatching()
+        Task { _ = try? await Backend.run(cli(["app", "projects"])); await loadRecent() }   // registers + refreshes cards
+    }
+
+    /// Back to the project gallery.
+    func closeProject() {
+        watchTimer?.invalidate()
+        claude.stop()
+        engine.pause()
+        state = nil
+        editDir = nil
+        UserDefaults.standard.removeObject(forKey: "lastProject")
+        Task { await loadRecent() }
     }
 
     func reload(cut c: String?) async {
