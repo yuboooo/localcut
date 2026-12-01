@@ -5,7 +5,8 @@ file top to bottom. Humans can do the same steps by hand.
 
 ## Contract
 - Do the work yourself. **Ask the user only for**: permission to run `brew install` (it changes their system),
-  and permission to register the Claude Code skill (it changes their agent setup). Ask once, together.
+  permission to register the localcut skill for their agent(s) (it changes their agent setup), and whether they
+  want the Mac app (needs macOS 26 + Xcode). Ask once, together.
 - Never touch the user's footage during install. Never upload anything. The only network access is
   Homebrew, PyPI (via uv) and the Hugging Face model download.
 - Do not declare success from file existence. Success = `localcut doctor` prints `all good` **and** the
@@ -17,8 +18,11 @@ file top to bottom. Humans can do the same steps by hand.
 - macOS on Apple Silicon (`uname -m` → `arm64`). Other platforms are not supported (MLX + VideoToolbox).
 - Homebrew (`command -v brew`). If missing, ask the user to install it from https://brew.sh — it needs their password.
 - ~10 GB free disk (models ~6 GB, environment ~2 GB).
+- An agent: Claude Code (`claude`) and/or Codex (`codex`) — the skill is registered for each one installed.
+- Mac app only: macOS 26 (`sw_vers -productVersion`) and Xcode (`command -v swift`).
 - Check what is already there, so you only ask for what is missing:
-  `brew list --versions ffmpeg-full; command -v uv; ls ~/.claude/skills/localcut 2>/dev/null`
+  `brew list --versions ffmpeg-full; command -v uv claude codex swift; sw_vers -productVersion;
+  ls -l ~/.claude/skills/localcut ~/.codex/skills/localcut 2>/dev/null`
 
 ## Steps
 1. Get the code. **If the user already cloned it, install in place — do not move it** (the venv and the
@@ -28,16 +32,19 @@ file top to bottom. Humans can do the same steps by hand.
    git clone https://github.com/yuboooo/localcut.git && cd localcut
    ```
 2. Ask the user (one message, mention only what is missing): *"I'll install ffmpeg-full and uv with Homebrew,
-   create a Python environment inside the repo, download the speech models (~6 GB, one time), and register
-   localcut as a Claude Code skill. OK?"* If a `localcut` skill already exists and points elsewhere, ask whether
-   to replace it (`--force-skill`) or skip (`--no-skill`).
+   create a Python environment inside the repo, download the speech models (~6 GB, one time), register localcut
+   as a skill for <Claude Code / Codex / both>, and build the Mac app. OK?"* (Leave out the app if their macOS is
+   older than 26 or Xcode is missing — everything else works without it.) If a `localcut` skill already exists
+   and points elsewhere, ask whether to replace it (`--force-skill`) or skip (`--no-skill`).
 3. Run the installer (idempotent; re-running is safe):
    ```bash
-   scripts/install.sh --yes            # add --no-skill if the user declined skill registration
+   scripts/install.sh --yes --app      # drop --app without the Mac app; --agent claude|codex|both to choose;
+                                       # --no-skill if the user declined skill registration
    ```
    It: checks the platform → `brew install ffmpeg-full uv` (only if missing) → creates `.venv` and installs
    the package → creates the user area `~/.config/localcut/` (never overwrites) → links
-   `~/.local/bin/localcut` → downloads models → links `~/.claude/skills/localcut` → runs `localcut doctor`.
+   `~/.local/bin/localcut` → downloads models → links `~/.claude/skills/localcut` and/or
+   `~/.codex/skills/localcut` → (with `--app`) builds `~/Applications/localcut.app` → runs `localcut doctor`.
    **First run takes 5–20 minutes** (model download, progress is printed). Run it with a long timeout
    (≥ 30 min) or in the background and wait for it to finish.
 4. Verify end to end with the synthetic sample (≈2 minutes). The sample is written to
@@ -57,8 +64,10 @@ file top to bottom. Humans can do the same steps by hand.
 5. Hand off to the user in one short message:
    - where it is installed, and that `localcut doctor` passes;
    - if the installer printed a PATH note, tell the user the exact line to add to `~/.zshrc`;
-   - **restart Claude Code** so the new skill loads;
-   - how to start: open their agent in any folder and say *"edit the footage in <folder> into a
+   - **restart their agent** (Claude Code / Codex) so the new skill loads;
+   - how to start — either open the **Mac app** (`~/Applications/localcut.app`) and drop a footage folder on it
+     (their agent runs in the app's side panel; in Codex, accept the app's offer to add the status hook once and
+     trust it with `/hooks`), or open their agent in any folder and say *"edit the footage in <folder> into a
      <length> vlog"* — the agent will run `localcut init`, ingest, propose a plan and wait for approval;
    - all outputs go to `<footage>/edit/` (finished videos in `edit/exports/`, see `edit/README.md`);
      the footage itself is never modified;
@@ -70,10 +79,13 @@ Use the full path `<repo>/.venv/bin/localcut`, or add `~/.local/bin` to PATH:
 
 ## Updating
 ```bash
-cd <repo> && git pull --ff-only && scripts/install.sh --yes --no-models
+cd <repo> && git pull --ff-only && scripts/install.sh --yes --no-models   # add --app to rebuild the Mac app
 ```
 
 ## Uninstalling
-Remove `~/.claude/skills/localcut`, `~/.local/bin/localcut` and the repo folder. The user area
+Remove `~/.claude/skills/localcut`, `~/.codex/skills/localcut`, `~/.local/bin/localcut`,
+`~/Applications/localcut.app` and the repo folder; if the Mac app added the Codex status hook, remove the
+`localcut status --brief --quiet-outside` entries from `~/.codex/hooks.json` (a backup of the file from before is
+next to it, `hooks.json.before-localcut`). The user area
 `~/.config/localcut/` holds the user's own styles and preferences — ask before deleting it. Models are in the
 Hugging Face cache (`~/.cache/huggingface/hub/models--Qwen--Qwen3-*`).

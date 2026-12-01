@@ -1,8 +1,20 @@
 # localcut
 
 **Local-first, conversation-driven video editing for Apple Silicon.**
-Describe the video you want; an AI agent (Claude Code) reads your footage, proposes a cut, renders a draft,
-checks its own work, and delivers a master plus a DaVinci Resolve timeline. Nothing leaves your Mac.
+Describe the video you want; your own AI agent (Claude Code or Codex) reads your footage, cuts it, checks its own
+work, and delivers a master plus a DaVinci Resolve timeline. Nothing leaves your Mac.
+
+Two ways to use it:
+
+| | **Mac app** (recommended) | **Agent in a terminal** |
+|---|---|---|
+| What | A native editor: instant preview, script, timeline — and your agent in a side panel. Every change it makes is shown shot by shot for you to keep or undo. | Talk to your agent anywhere; it drives the `localcut` commands and renders drafts. Watch and comment in a local web review app (`localcut review`). |
+| Needs | macOS 26 + Xcode (to build the app) | macOS 14+ |
+| Start | [Mac app](#mac-app) | [Start your own project](#start-your-own-project) |
+
+Both need the same install (below) and an agent: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or
+[Codex](https://developers.openai.com/codex/cli). Projects are plain folders, so you can switch between the two
+at any time.
 
 - **On-device transcription** — Qwen3-ASR-1.7B (fp16) + forced aligner on the Apple GPU. Chinese, English and
   mixed Chinese/English speech, word-level timestamps.
@@ -19,7 +31,7 @@ checks its own work, and delivers a master plus a DaVinci Resolve timeline. Noth
 **Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
 or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
 
-> Status: 0.1, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
+> Status: 0.2, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
 > and a synthetic quickstart. macOS on Apple Silicon only.
 
 ---
@@ -32,11 +44,12 @@ or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in
 5. [Configuration](#configuration)
 6. [Cut lists](#cut-lists)
 7. [Project layout](#project-layout) — where everything goes, how files are named
-8. [Using it with Claude Code](#using-it-with-claude-code)
-9. [Credits: what we used, what we changed, what we wrote](#credits-what-we-used-what-we-changed-what-we-wrote)
-10. [Limitations](#limitations)
-11. [Roadmap](#roadmap) · [TODO.md](TODO.md)
-12. [License](#license)
+8. [Mac app](#mac-app) · [Review app (web)](#review-app-web)
+9. [Using it with an agent](#using-it-with-an-agent) — Claude Code or Codex
+10. [Credits: what we used, what we changed, what we wrote](#credits-what-we-used-what-we-changed-what-we-wrote)
+11. [Limitations](#limitations)
+12. [Roadmap](#roadmap) · [TODO.md](TODO.md)
+13. [License](#license)
 
 ---
 
@@ -57,18 +70,23 @@ or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in
                                └──► deliver        ──► exports/<project>-main-v002.mp4 + .fcpxml
 ```
 
-The agent layer (a Claude Code skill) drives these commands in a fixed workflow: **inventory → plan in plain
-language → wait for approval → draft → self-verify → show → iterate → final**. Every intermediate artifact is a
-file a person can read and edit.
+The agent layer (the localcut skill, for Claude Code or Codex) drives these commands in a fixed workflow:
+**inventory → plan in plain language → wait for approval → draft → self-verify → show → iterate → final**. Every
+intermediate artifact is a file a person can read and edit. In the Mac app the agent edits the cut list directly
+and the app previews it instantly; renders happen only when you export.
 
 ## Install
 
-Requirements: Apple Silicon Mac (M1+), macOS 14+, ~10 GB free disk (models ~6 GB), [Homebrew](https://brew.sh), [uv](https://docs.astral.sh/uv/).
+Requirements: Apple Silicon Mac (M1+), macOS 14+ (the Mac app: macOS 26 + Xcode), ~10 GB free disk
+(models ~6 GB), [Homebrew](https://brew.sh), [uv](https://docs.astral.sh/uv/), and Claude Code or Codex.
 
 ```bash
 git clone https://github.com/yuboooo/localcut.git && cd localcut
-scripts/install.sh        # brew ffmpeg-full + uv, .venv, user area, models, skill, then `localcut doctor`
+scripts/install.sh --app  # brew ffmpeg-full + uv, .venv, user area, models, agent skill, Mac app, `localcut doctor`
 ```
+
+The skill is registered for every agent that is installed (`--agent claude|codex|both` to choose). Leave out
+`--app` to skip the Mac app.
 
 Agents: follow [INSTALL.md](INSTALL.md) (what to ask the user, how to verify, how to hand off).
 Manual equivalent:
@@ -78,8 +96,10 @@ brew install ffmpeg-full uv          # ffmpeg-full: libass (subtitles), zimg (HD
 uv venv --python 3.12 .venv && VIRTUAL_ENV=$PWD/.venv uv pip install -e ".[dev]"
 .venv/bin/localcut config init-user  # ~/.config/localcut starter files
 ln -sfn "$PWD/.venv/bin/localcut" ~/.local/bin/localcut
-ln -sfn "$PWD/skill" ~/.claude/skills/localcut
+ln -sfn "$PWD/skill" ~/.claude/skills/localcut     # Claude Code
+ln -sfn "$PWD/skill" ~/.codex/skills/localcut      # Codex
 localcut doctor                      # checks ffmpeg features, MLX GPU, models, fonts
+app/build.sh --install               # optional: the Mac app → ~/Applications/localcut.app
 ```
 
 `ffmpeg-full` is keg-only: it does not replace a regular `ffmpeg`. localcut finds it automatically
@@ -102,8 +122,11 @@ localcut status
 
 ## Start your own project
 
+In the Mac app: drop the folder on the window (or *File → New Project…*). The rest of this section is the
+terminal workflow.
+
 1. Put the footage for one video in a folder (files directly in it, no subfolders), e.g. `~/Movies/tokyo-trip/`.
-2. In Claude Code, describe what you want:
+2. In Claude Code or Codex, describe what you want:
    > *"Edit ~/Movies/tokyo-trip into a 2-minute Xiaohongshu vlog, landscape, bilingual subtitles, upbeat music."*
 3. The agent then:
    - creates `~/Movies/tokyo-trip/edit/` — every output goes there, **your footage is never modified**;
@@ -161,7 +184,10 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut grade <in> -o <out>` | Apply a grade to a clip |
 | `localcut clean [--renders] [--yes]` | Free disk: regenerable clips, proxies, temp; `--renders` also superseded drafts. Dry run without `--yes` |
 | `localcut migrate [--yes]` | Move a 0.1 project (flat `edit/`) into the current layout. Never deletes. Dry run without `--yes` |
-| `localcut review [--port 8765]` | Local review app (loopback only) — see below |
+| `localcut status --brief [--quiet-outside]` | A few lines for an agent: is the footage ready, what is pending, what to do next (the Mac app sends it with every message; `--quiet-outside` prints nothing outside a project, for global hooks) |
+| `localcut open [<folder>]` | Open a project (or a footage folder) in the Mac app |
+| `localcut app serve` | The Mac app's backend (JSON lines on stdin/stdout; see `src/localcut/app_api.py`) |
+| `localcut review [--port 8765]` | Local web review app (loopback only) — see below |
 | `localcut feedback [--done ID…] [--json]` | Comments and approvals left in the review app (the agent's inbox) |
 | `localcut config show [--explain] [--json]` | Merged settings, and which layer set each one |
 | `localcut config paths` | Where defaults, user area, styles and project files live |
@@ -288,10 +314,14 @@ How planning works:
     │   └── main/
     │       ├── main-v001-draft.mp4  main-v002-draft.mp4  main-v004-final.mp4  …
     │       └── .meta/<render>/   edl.json (the exact cut), verify/ (report, images), cut_sheet.md
-    ├── review/                  feedback.json, review.json (review app)
+    ├── review/                  feedback.json, review.json (web review app)
     └── work/                    derived, regenerable — you never need to open it
         ├── transcripts/  scenes/  takes_packed.md  scenes_packed.md  beats/
         ├── plans/<cut>/          edl.json, subs.ass
+        ├── overlays/<name>/      graphics as transparent PNG frames (cut-list `overlays`)
+        ├── app/                  Mac app state: context.json (playhead, shot, drawing — read by the agent),
+        │                         accepted-<cut>.json (last reviewed cut list), prep.json (footage preparation),
+        │                         agent (this project's agent choice), waveforms/, drawings/
         └── clips/  proxies/  tmp/   ← removed by `localcut clean`
 ```
 
@@ -308,7 +338,8 @@ Unknown files are moved to `edit/_legacy/`, nothing is deleted.
 
 ## Mac app
 
-`app/` is a native macOS app (SwiftUI + AVFoundation) — the simplest way to edit. Build and install it once:
+`app/` is a native macOS app (SwiftUI + AVFoundation, macOS 26) — the simplest way to edit. Build and install it
+once (`scripts/install.sh --app` does the same):
 
 ```bash
 app/build.sh --install            # → ~/Applications/localcut.app   (needs Xcode)
@@ -316,34 +347,53 @@ localcut open                     # open the current project in it (or drop a fo
 ```
 
 ```
- ┌──────────────── player (instant preview) ─────────────┐ ┌──── Script ────┐
- │   subtitles, titles and graphics drawn live           │ │ [thumb] shot   │
- └────────────────────────────────────────────────────────┘ │  Subs (edit)   │
-  ✎  [ Tell localcut what to change…                 ] ⬆   │  subtitle      │
-  ✨ Made the first shot shorter.   [Undo] [Try again] [Keep] │ [thumb] shot … │
+ ┌── Script ──────┐ ┌──────────── preview (instant) ────────────┐ ┌── Claude Code / Codex ──┐
+ │ [thumb] shot   │ │   subtitles, titles, graphics drawn live  │ │ your own agent, in this │
+ │  “subtitle”    │ │                                      [⤢]  │ │ project's folder        │
+ │ [thumb] shot … │ └───────────────────────────────────────────┘ │                         │
+ │                │  ▶ ⏪ ⏩  ✂   zoom ─────○          ⤢             │                         │
+ │                │  [subs][picture][sound][music]  timeline       │                         │
+ │                │  ✨ 2 of 5 · Shorter by 1.2 s  ‹ ›  Undo  Keep   Apply 4 of 5           │
+ │                │  ✎ [ Tell Claude what to change here …   ] ⬆   │                         │
+ └────────────────┘                                                └─────────────────────────┘
 ```
 
-- **Timeline** — subtitles, picture (thumbnails), sound (waveform) and music tracks. Drag an edge to trim (the rest
-  follows), drag a shot to reorder, ⌘B splits at the playhead, ⌫ deletes, right-click for speed / sound / framing,
-  double-click a subtitle to edit it; pinch or ⌘+/⌘− to zoom; J/K/L, space, ←/→ (frame) to move around.
+- **New project** — drop a footage folder on the window. It opens at once with every clip on the timeline in
+  shooting order; the footage (speech, shots) is prepared in the background with progress and time left, and keeps
+  going if you quit the app.
+- **Your agent, inside the app** — Claude Code or Codex runs in the right-hand panel, in the project folder. Type in
+  the bar under the film ("cut this shorter", "add a reaction here") or press the pen and draw on the frame first;
+  the message carries the playhead, the shot and the drawing (`work/app/context.json`). Choose the agent in
+  *Settings* (⌘,): a default for all projects, or one per project. With none installed, the panel shows how to install one.
+- **Review, one change at a time** — when the agent edits the cut list, the app shows what changed shot by shot:
+  ‹ › to step (⌘[ ⌘]), each change plays, **Keep** (⌘Y) or **Undo** (⌘⌫), Before / After to compare, **Apply**
+  (⌘↩). Undecided changes are kept.
+- **Timeline** — subtitles, picture (thumbnails), sound (waveform) and music tracks. Drag an edge to trim (a live
+  two-up shows the frames at the cut), drag a shot to reorder, ⌘B splits at the playhead, ⌫ deletes, right-click
+  for speed / sound / framing, double-click a subtitle to edit it; pinch or ⌘+/⌘− to zoom. The timeline follows
+  the playhead and scrolls on its own when you scrub past an edge.
 - **Instant preview** — the cut plays straight from your original footage (speed, freezes, vertical clips,
-  music ducking), with subtitles, titles and graphics drawn on top. No rendering while you edit.
-- **Script** — the film as a list of shots. Drag to reorder, ⌫ to remove, click a subtitle to edit it,
-  right-click a line → *Remove this sentence* (the shot is trimmed or split around it). After you change a
-  Chinese line, *Update English* lets the AI fix the translation. Lines whose text doesn't match the audio are
-  flagged.
-- **Tell localcut** — type what you want at any moment ("cut this shorter", "add a reaction here"), or press the
-  pen and draw on the frame first ("a thin white frame like a Xiaohongshu post"). The AI editor (your local
-  Claude Code, `claude -p`) proposes a change; you see it immediately and choose **Keep**, **Try again** or
-  **Undo**. Graphics it draws become transparent PNG frames attached to the shot (`overlays` in the cut list).
-- **Undo / redo** (⌘Z / ⇧⌘Z) for every change; **Export** renders the full-quality video, checks it, and puts it
-  in `exports/` with a DaVinci Resolve timeline.
+  music ducking), with subtitles, titles and graphics drawn on top. No rendering while you edit. **Full screen**
+  with ⇧⌘F or the ⤢ button; Space / J / K / L to play and move, Esc to leave.
+- **Script** — the film as a list of shots with their words. Click a subtitle to edit it; after you change a
+  Chinese line, *Update English* asks your agent to fix the translation. Lines whose text doesn't match the audio
+  are flagged.
+- **Styles** — *Style Library* (⇧⌘L): every style with a before/after on your own footage, its description and
+  settings; create or change one with your agent.
+- **Undo / redo** (⌘Z / ⇧⌘Z) for every change, version history, **Export** (⌘E) renders the full-quality video,
+  checks it, and puts it in `exports/` with a DaVinci Resolve timeline.
 
-The app holds no editing logic: it talks to `localcut app …` (JSON) — see `src/localcut/app_api.py`.
+How the agent knows where things stand: before every message the app runs `localcut status --brief` and hands the
+result to the agent (footage ready or still preparing, pending review, next steps). For Claude Code this is a hook
+the app adds to its own session only. For Codex it is a hook in `~/.codex/hooks.json` that the app offers to add
+(you agree once; Codex then asks you to trust it via `/hooks`); it prints nothing outside localcut projects.
 
-## Review app
+The app holds no editing logic: it talks to a resident `localcut app serve` process — see `src/localcut/app_api.py`.
 
-`localcut review` opens a local web app — one screen, one thing to do at a time:
+## Review app (web)
+
+For the terminal workflow (no Mac app needed): `localcut review` opens a local web app — one screen, one thing
+to do at a time:
 
 ```
  [ Short | Long ]   ★ Final 3   Draft 2   Draft 1          ← versions of the film
@@ -374,11 +424,13 @@ protection); same-origin checks on every write; files are served only from fixed
 strict Content-Security-Policy with no inline script; all project data rendered as text. No accounts — the
 loopback bind is the boundary for this single-user tool. No build step and no JavaScript dependencies.
 
-## Using it with Claude Code
+## Using it with an agent
 
-`scripts/install.sh` registers the skill (`~/.claude/skills/localcut → <repo>/skill`). Then open Claude Code
+localcut works with **Claude Code** and **Codex**. `scripts/install.sh` registers the skill for each one that is
+installed: `~/.claude/skills/localcut` and `~/.codex/skills/localcut` → `<repo>/skill`. Then open your agent
 anywhere and describe the video you want, e.g. *"edit the footage in ~/Movies/trip into a 2-minute Xiaohongshu
-vlog, landscape, with subtitles"*. The agent inits the project, ingests, proposes a plan and waits for your OK.
+vlog, landscape, with subtitles"*. The agent inits the project, ingests, proposes a plan and waits for your OK —
+or open the project in the Mac app, where the same agent runs next to the film.
 
 The skill (`skill/SKILL.md`) gives the agent the tool reference, the mandatory workflow (never touch sources;
 plan → approval → draft → verify → show; record preferences in the right layer), and editing craft.
@@ -421,6 +473,9 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 | File | What it does |
 |---|---|
 | `cli.py` | Single `localcut` command: doctor, init, ingest, render/export wrappers that read config, config/style management |
+| `app_api.py`, `cutdiff.py` | The Mac app's backend (`localcut app serve`): state, instant-preview plans, saves with history, per-shot diff / resolve for review, project creation and background footage preparation, style library |
+| `review/` | The local web review app (`localcut review`) |
+| `app/` | The native Mac app (SwiftUI): editor, timeline, embedded agent terminal (SwiftTerm), review, full-screen preview |
 | `config.py` | Layered configuration with provenance; user area; ffmpeg discovery |
 | `planner.py` | cut list → frame-exact, music-synced EDL; repeat and shooting-order checks |
 | `layout.py`, `manage.py` | Project folder layout and naming; `status`, `deliver`, `clean`, `migrate` |
@@ -443,13 +498,14 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 
 ## Roadmap
 
-See [TODO.md](TODO.md) — audio understanding (the agent cannot listen yet), transcription timing, review-app
-editing, pipeline speed-ups, more platform styles, CI and packaging. Contributions welcome.
+See [TODO.md](TODO.md) — audio understanding (the agent cannot listen yet), transcription timing, pipeline
+speed-ups, more platform styles, CI and packaging (a signed Mac app). Contributions welcome.
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) — dev setup, ground rules (local-first, never touch footage, loopback-only
-review app), and how to propose a platform style. Good starting points: [TODO.md](TODO.md).
+review app, docs updated in the same change), and how to propose a platform style. Good starting points:
+[TODO.md](TODO.md). Agents working on this repo: read [AGENTS.md](AGENTS.md).
 
 ## License
 

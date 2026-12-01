@@ -15,6 +15,7 @@
     localcut sheet [--cut C]             plan → cut sheet (markdown)
     localcut export fcpxml [--cut C]     plan → DaVinci Resolve / FCP timeline
     localcut status                      cuts, renders (current / outdated / exported), comments, disk use
+    localcut status --brief              a few lines for an agent: footage ready?, pending review, next steps
     localcut deliver [--cut C]           approved final → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
     localcut clean [--renders] [--yes]   free disk (regenerable clips, proxies, temp; superseded drafts)
     localcut migrate [--yes]             move a 0.1 project (flat edit/) into the current layout
@@ -27,9 +28,9 @@
     localcut style new <name> [--from <reference videos…>]   create / learn a user style
     localcut grade <in> -o <out>         apply a grade to a clip
     localcut open [folder]               open the localcut Mac app on a project
-    localcut app …                       JSON interface used by the Mac app (state, save, propose, accept, …)
-    localcut review                      local review app (loopback only): player + cut sheet + comments + approvals
-    localcut feedback [--done ID…]       read / resolve comments and approvals left in the review app
+    localcut app serve                   the Mac app's backend (JSON lines; see app_api.py for every method)
+    localcut review                      web review app (loopback only): player + cut sheet + comments + approvals
+    localcut feedback [--done ID…]       read / resolve comments and approvals left in the web review app
 
 Most commands take --edit-dir (default: current directory).
 """

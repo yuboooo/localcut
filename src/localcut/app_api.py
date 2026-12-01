@@ -5,7 +5,9 @@
     localcut app save    [--cut C]   < {segments}  write cuts/<C>.yaml (previous version kept), re-plan, → state
     localcut app preview [--cut C]   < {segments}  plan without writing (for proposals), → state
     localcut app propose [--cut C] --text T [--t SEC] [--image PNG] [--retry ID]
-                                                  ask the AI editor for a change; → proposal (not applied)
+                                                  one-shot: a headless Claude Code (`claude -p`) edits a copy of
+                                                  the cut list → proposal (not applied). For scripts; the app
+                                                  itself runs the user's agent in a terminal panel instead.
     localcut app accept  [--cut C] --id ID        apply a proposal (its graphics move to work/overlays/)
     localcut app renders                          renders + exports
     localcut app resolve [--cut C]   < {rejected}  finish a review: undo the rejected changes, accept the rest
@@ -15,9 +17,14 @@
                                                   per line on stdout ({"id", "result"} or {"id", "error"}).
                                                   The app keeps one of these alive, so edits don't pay for
                                                   starting Python, imports and media probes every time.
+                                                  It also answers: history, restore, settings, set_settings,
+                                                  inspect / create (new project from a folder), styles,
+                                                  style_preview / style_set / style_save_card / style_duplicate.
+    localcut app ingest  --edit-dir D             prepare the footage, progress in work/app/prep.json (the app
+                                                  starts this as a detached process, so it survives quitting)
 
 Review: the app keeps the last cut list the user approved (work/app/accepted-<cut>.json). Anything that changes
-the cut list outside the app — e.g. Claude Code editing cuts/<cut>.yaml — shows up in `state` as `review.changes`
+the cut list outside the app — e.g. the agent (Claude Code / Codex) editing cuts/<cut>.yaml — shows up in `state` as `review.changes`
 (added / removed / trimmed / edited / moved, per shot) until the user accepts or rejects each one.
 
 The app never writes cut lists itself: it sends the whole segment list and this module validates, keeps

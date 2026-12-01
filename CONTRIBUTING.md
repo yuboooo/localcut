@@ -12,16 +12,19 @@ docs, bug reports and test footage (license-clean) are all welcome.
 - **Add a platform style** — a `styles/<name>.toml` + `styles/<name>.md` pair with *sourced* rules (link every
   claim; mark official vs creator advice vs inference). Personal taste belongs in a user's
   `~/.config/localcut/`, not in built-in styles. Add an SOP in `skill/sops/` if the workflow differs.
-- **Improve docs** — README, INSTALL (written for agents), SKILL.md (the agent's operating manual).
+- **Improve docs** — README, INSTALL (written for agents), SKILL.md (the agent's operating manual), AGENTS.md
+  (for agents working on this repo).
 
 ## Development setup
 ```bash
 git clone https://github.com/yuboooo/localcut.git && cd localcut
 scripts/install.sh --no-skill          # or --no-models if you already have them cached
 .venv/bin/python -m pytest -q tests    # all tests must pass
-node --check src/localcut/review/static/app.js   # if you touch the review app
+node --check src/localcut/review/static/app.js   # if you touch the web review app
+app/build.sh --install                 # if you touch the Mac app (macOS 26 + Xcode); must build without errors
 ```
-Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full`, Python 3.12 via `uv`.
+Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full`, Python 3.12 via `uv`; for the
+Mac app, macOS 26 and Xcode.
 
 ## Ground rules (please keep these)
 1. **Local-first, privacy-first.** No code path may upload footage, audio, transcripts or frames. New network
@@ -41,8 +44,14 @@ Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full
    (`IMG_0001`, `"0042"`, `my-trip`) — never material, names or paths from anyone's own projects.
 8. **Licenses.** Only add models, code or assets whose license allows redistribution; record them in the
    README credits table. Third-party code keeps its notice (see `docs/`).
-7. **English** for code, comments, CLI output, docs and commit messages. Transcription and subtitles of course
-   support any language.
+9. **English** for code, comments, CLI output, app UI, docs and commit messages. Transcription and subtitles of
+   course support any language.
+10. **Docs ship with the change.** A change is done only when everything that describes it is updated in the same
+    PR: README, INSTALL.md, `scripts/install.sh`, `skill/SKILL.md` (+ `skill/sops/`), AGENTS.md, TODO.md, CLI help
+    and module docstrings, in-app text, version numbers (`pyproject.toml`, `app/build.sh`). Before opening a PR,
+    search for the old behaviour / names and fix every mention — no stale docs.
+11. **Agent-neutral.** Features work with every supported agent (Claude Code and Codex); don't hard-code one
+    (no `claude -p` in app features). Name the agent in UI text via the app's current agent.
 
 ## Code style
 - Python 3.11+, type hints where helpful, small functions, docstrings that explain *why*.
@@ -53,7 +62,7 @@ Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full
 - One focused change per PR; link the issue / TODO item.
 - Include tests (unit tests for logic, a `TestClient` test for review-app routes).
 - Describe how you verified it — e.g. quickstart rendered + `localcut verify` 0 FAIL, and which render settings.
-- Update README / SKILL.md / TODO.md when behaviour or commands change.
+- Update the docs in the same PR (rule 10) and list in the description which ones you checked.
 
 ## License
 By contributing you agree that your contributions are licensed under the MIT License (see `LICENSE`).
