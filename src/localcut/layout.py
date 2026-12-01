@@ -11,7 +11,8 @@
     │   └── .meta/<render>/   its EDL snapshot, verify report + images, cut sheet
     ├── review/            comments and approvals from the web review app
     └── work/              derived, regenerable: transcripts, shots, plans, clips, temp;
-                           work/app/ holds the Mac app's state (context for the agent, last reviewed cut list)
+                           work/overlays/<name>/ graphics (PNG frames), work/animations/slot_<id>/ animation
+                           projects, work/app/ the Mac app's state (context for the agent, last reviewed cut list)
                            (`localcut clean` removes the heavy, cheap-to-rebuild parts)
 
 Rule of thumb: you edit the top level, you publish from exports/, you compare in renders/, and you never need to
@@ -242,6 +243,21 @@ class Layout:
     @property
     def tmp(self) -> Path:
         return self.work / "tmp"
+
+    @property
+    def app_state(self) -> Path:
+        """The Mac app's state: context.json, accepted-<cut>.json, prep.json, waveforms/, drawings/ …"""
+        return self.work / "app"
+
+    @property
+    def overlays(self) -> Path:
+        """Graphics attached to segments (cut-list `overlays`): one folder of PNG frames per graphic."""
+        return self.work / "overlays"
+
+    @property
+    def proposals(self) -> Path:
+        """One-shot `localcut app propose` results."""
+        return self.work / "proposals"
 
     @property
     def ingest_log(self) -> Path:

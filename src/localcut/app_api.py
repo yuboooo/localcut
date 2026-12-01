@@ -150,7 +150,7 @@ def _plan(L: Layout, cut: str, data: dict, write: bool) -> tuple[dict | None, li
 
 def write_summary(L: Layout, cut: str, plan: dict) -> None:
     """work/app/summary.json — what a project picker shows without opening the project."""
-    p = L.work / "app" / "summary.json"
+    p = L.app_state / "summary.json"
     try:
         old = json.loads(p.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
@@ -217,7 +217,7 @@ WAVE_RATE = 50          # peaks per second of source
 def waveform(L: Layout, source: str) -> dict:
     """Peak levels (0–255, WAVE_RATE per second) of a source's audio, cached next to the project."""
     src = Path(source)
-    out = L.work / "app" / "waveforms" / f"{src.stem}.json"
+    out = L.app_state / "waveforms" / f"{src.stem}.json"
     if out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
         return {"path": str(out)}
     import numpy as np
@@ -238,7 +238,7 @@ def waveform(L: Layout, source: str) -> dict:
 
 
 def _baseline_path(L: Layout, cut: str) -> Path:
-    return L.work / "app" / f"accepted-{cut}.json"
+    return L.app_state / f"accepted-{cut}.json"
 
 
 def baseline(L: Layout, cut: str, current: list | None = None) -> list:
@@ -433,7 +433,7 @@ def write_context(L: Layout, cut: str, body: dict) -> dict:
     ctx = {k: body.get(k) for k in ("playhead", "shot", "drawing", "selection", "note")}
     ctx.update({"cut": cut, "cut_list": L.rel(L.cut_file(cut)), "edit_dir": str(L.edit),
                 "updated": time.strftime("%Y-%m-%dT%H:%M:%S")})
-    p = L.work / "app" / "context.json"
+    p = L.app_state / "context.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(ctx, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"ok": True, "path": str(p)}
@@ -492,7 +492,7 @@ def _segment_at(edl: dict | None, t: float | None) -> tuple[int, dict] | None:
 def propose(L: Layout, cut: str, text: str, t: float | None, image: str | None, retry: str | None,
             timeout: int = 900) -> dict:
     pid = time.strftime("%Y%m%d-%H%M%S")
-    pdir = L.work / "proposals" / pid
+    pdir = L.proposals / pid
     pdir.mkdir(parents=True, exist_ok=True)
     pcut = pdir / "cut.yaml"
     shutil.copy2(L.cut_file(cut), pcut)
@@ -518,7 +518,7 @@ def propose(L: Layout, cut: str, text: str, t: float | None, image: str | None, 
                    "and treat the drawing as the instruction: where it is, what shape, what it should become.")
     prev = ""
     if retry:
-        old = L.work / "proposals" / retry / "summary.txt"
+        old = L.proposals / retry / "summary.txt"
         if old.exists():
             prev = (f"An earlier attempt did this and the user wants something different: "
                     f"\"{old.read_text(encoding='utf-8').strip()}\". Try another approach.")
@@ -556,11 +556,11 @@ def propose(L: Layout, cut: str, text: str, t: float | None, image: str | None, 
 def accept(L: Layout, cut: str, pid: str) -> dict:
     if not re.match(r"^\d{8}-\d{6}$", pid):
         raise ValueError("bad proposal id")
-    pdir = L.work / "proposals" / pid
+    pdir = L.proposals / pid
     data = yaml.safe_load((pdir / "cut.yaml").read_text(encoding="utf-8")) or {}
     rel_old = L.rel(pdir) + "/overlays/"
     if (pdir / "overlays").is_dir():
-        dst = L.work / "overlays" / pid
+        dst = L.overlays / pid
         if dst.exists():
             shutil.rmtree(dst)
         shutil.copytree(pdir / "overlays", dst)
@@ -683,8 +683,8 @@ def create_project(body: dict) -> dict:
         if segs:
             write_cut(L, DEFAULT_CUT, {"grade": "base", "segments": segs}, note="every video in shooting order (starting point)")
             set_baseline(L, DEFAULT_CUT, segs)
-            (L.work / "app").mkdir(parents=True, exist_ok=True)       # lets `status --brief` tell "untouched assembly"
-            (L.work / "app" / "assembly.json").write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
+            (L.app_state).mkdir(parents=True, exist_ok=True)       # lets `status --brief` tell "untouched assembly"
+            (L.app_state / "assembly.json").write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
     return {"edit_dir": str(edit)}
 
 
@@ -709,7 +709,7 @@ def ingest_with_progress(L: Layout) -> None:
 
     smooth = {"eta": None}
 
-    prep_file = L.work / "app" / "prep.json"
+    prep_file = L.app_state / "prep.json"
     prep_file.parent.mkdir(parents=True, exist_ok=True)
 
     def emit(stage, file=None, done=0, total=0, note=None):
@@ -972,7 +972,7 @@ def style_preview(L: Layout, cut: str, body: dict) -> dict:
         src, t = Path(edl["sources"][r["source"]]), (r["start"] + r["end"]) / 2
     cfg = C.load(L.edit)
     C.activate_tools(cfg)
-    out = L.work / "app" / "style-preview"
+    out = L.app_state / "style-preview"
     out.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha1(f"{src}|{t:.2f}|{grade}".encode()).hexdigest()[:12]
     before, after = out / f"{src.stem}-{t:.2f}.jpg", out / f"{name}-{key}.jpg"

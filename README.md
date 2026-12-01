@@ -95,9 +95,9 @@ Manual equivalent:
 brew install ffmpeg-full uv          # ffmpeg-full: libass (subtitles), zimg (HDR), VideoToolbox
 uv venv --python 3.12 .venv && VIRTUAL_ENV=$PWD/.venv uv pip install -e ".[dev]"
 .venv/bin/localcut config init-user  # ~/.config/localcut starter files
-ln -sfn "$PWD/.venv/bin/localcut" ~/.local/bin/localcut
-ln -sfn "$PWD/skill" ~/.claude/skills/localcut     # Claude Code
-ln -sfn "$PWD/skill" ~/.codex/skills/localcut      # Codex
+mkdir -p ~/.local/bin && ln -sfn "$PWD/.venv/bin/localcut" ~/.local/bin/localcut   # ~/.local/bin must be on PATH
+mkdir -p ~/.claude/skills && ln -sfn "$PWD/skill" ~/.claude/skills/localcut     # Claude Code
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills" && ln -sfn "$PWD/skill" "${CODEX_HOME:-$HOME/.codex}/skills/localcut"   # Codex
 localcut doctor                      # checks ffmpeg features, MLX GPU, models, fonts
 app/build.sh --install               # optional: the Mac app → ~/Applications/localcut.app
 ```
@@ -107,6 +107,8 @@ app/build.sh --install               # optional: the Mac app → ~/Applications/
 `hf download Qwen/Qwen3-ASR-1.7B && hf download Qwen/Qwen3-ForcedAligner-0.6B`.
 
 ## Quickstart
+
+From the repository folder (the sample voice needs a Chinese system voice — the script says how to add one):
 
 ```bash
 examples/quickstart/make_sample.sh                 # 30 s bilingual clip → ~/localcut-quickstart
@@ -168,7 +170,8 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut doctor` | Check ffmpeg (libass, zscale, VideoToolbox), MLX, models, Python deps, fonts |
 | `localcut init <videos_dir> [--style S]` | Create `<videos_dir>/edit/` with `project.toml`, `project.md`, `cuts/main.yaml`, `README.md` |
 | `localcut status` | Cuts, renders (current / outdated / verified / exported), deliverables, open comments, disk use |
-| `localcut ingest` | Transcribe all sources, detect shots, build `work/takes_packed.md` (all cached) |
+| `localcut ingest [--skip-scenes]` | Transcribe all sources, detect shots, build `work/takes_packed.md` (all cached) |
+| `localcut pack` | Rebuild `work/takes_packed.md` from the transcripts |
 | `localcut transcribe <video> [--language zh]` | One file |
 | `localcut scenes <video\|dir>` | Shots + frames + contact sheets (proxy-accelerated) |
 | `localcut beats <music>` | Tempo, beats, downbeats, energy sections (+ PNG) |
@@ -176,7 +179,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut subs [--cut C]` | EDL → subtitles (runs automatically before render) |
 | `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml` (`--no-music`, `-o` …) |
 | `localcut verify [<render>]` | Self-check report + images (default: the newest render) |
-| `localcut deliver [--cut C] [--render NAME]` | Approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` |
+| `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]` | Approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--force`: even if unverified / failing) |
 | `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |
 | `localcut export fcpxml [--cut C \| --render NAME]` | Working Resolve / Final Cut timeline (original media, speed, freeze, volume) |
 | `localcut cover <video> --at T --title …` | 3:4 cover image → `exports/<project>-cover.jpg` |
@@ -188,9 +191,10 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut open [<folder>]` | Open a project (or a footage folder) in the Mac app |
 | `localcut app serve` | The Mac app's backend (JSON lines on stdin/stdout; see `src/localcut/app_api.py`) |
 | `localcut review [--port 8765]` | Local web review app (loopback only) — see below |
-| `localcut feedback [--done ID…] [--json]` | Comments and approvals left in the review app (the agent's inbox) |
+| `localcut feedback [--done ID…] [--all] [--json]` | Comments and approvals left in the web review app (the agent's inbox) |
 | `localcut config show [--explain] [--json]` | Merged settings, and which layer set each one |
 | `localcut config paths` | Where defaults, user area, styles and project files live |
+| `localcut config init-user` | Create the user area `~/.config/localcut/` with starter files (never overwrites) |
 | `localcut style list` | Built-in and user styles |
 | `localcut style new <name> [--from <videos…>]` | Create a user style, or learn one from reference videos |
 
@@ -290,7 +294,9 @@ segments:
 ```
 
 Other fields: `speed`, `mute`, `hold` (freeze last frame, s), `bars` (b-roll of exactly N bars), `grade`
-(preset name or raw ffmpeg filter). Caption styles: `Sub`, `SubEN`, `Title`, `Day`, `Genre`, `Quote`,
+(preset name or raw ffmpeg filter), `overlays` — graphics on top of the segment:
+`[{file: work/overlays/<name>, at: 0.5, dur: 2.0, fps: 30}]` (`file` is a PNG or a folder of PNG frames
+`0001.png …`, `at` seconds after the segment starts, `dur` defaults to the rest of the segment). Caption styles: `Sub`, `SubEN`, `Title`, `Day`, `Genre`, `Quote`,
 `Credits`, `End` (override in a style's `[subtitles.styles.<Name>]`).
 
 How planning works:
@@ -364,7 +370,8 @@ localcut open                     # open the current project in it (or drop a fo
 - **Your agent, inside the app** — Claude Code or Codex runs in the right-hand panel, in the project folder. Type in
   the bar under the film ("cut this shorter", "add a reaction here") or press the pen and draw on the frame first;
   the message carries the playhead, the shot and the drawing (`work/app/context.json`). Choose the agent in
-  *Settings* (⌘,): a default for all projects, or one per project. With none installed, the panel shows how to install one.
+  *Project Settings…* (⌘,, with a project open): a default for all projects, or one per project — or click the
+  agent's name at the top of the panel. With none installed, the panel shows how to install one.
 - **Review, one change at a time** — when the agent edits the cut list, the app shows what changed shot by shot:
   ‹ › to step (⌘[ ⌘]), each change plays, **Keep** (⌘Y) or **Undo** (⌘⌫), Before / After to compare, **Apply**
   (⌘↩). Undecided changes are kept.
@@ -373,8 +380,10 @@ localcut open                     # open the current project in it (or drop a fo
   for speed / sound / framing, double-click a subtitle to edit it; pinch or ⌘+/⌘− to zoom. The timeline follows
   the playhead and scrolls on its own when you scrub past an edge.
 - **Instant preview** — the cut plays straight from your original footage (speed, freezes, vertical clips,
-  music ducking), with subtitles, titles and graphics drawn on top. No rendering while you edit. **Full screen**
-  with ⇧⌘F or the ⤢ button; Space / J / K / L to play and move, Esc to leave.
+  music ducking), with subtitles, titles and graphics drawn on top. No rendering while you edit. Space / K play,
+  J / L and ⌘← / ⌘→ skip 2 s. **Full screen** with ⇧⌘F or the ⤢ button; there, K / J / L and ← / → (5 s), Esc or F
+  to leave.
+- **Draw** (⌘D) on the frame to show the agent what you mean; **⌥⌘I** shows / hides the agent panel.
 - **Script** — the film as a list of shots with their words. Click a subtitle to edit it; after you change a
   Chinese line, *Update English* asks your agent to fix the translation. Lines whose text doesn't match the audio
   are flagged.
@@ -386,7 +395,8 @@ localcut open                     # open the current project in it (or drop a fo
 How the agent knows where things stand: before every message the app runs `localcut status --brief` and hands the
 result to the agent (footage ready or still preparing, pending review, next steps). For Claude Code this is a hook
 the app adds to its own session only. For Codex it is a hook in `~/.codex/hooks.json` that the app offers to add
-(you agree once; Codex then asks you to trust it via `/hooks`); it prints nothing outside localcut projects.
+(`$CODEX_HOME/hooks.json` if set; you agree once, Codex then asks you to trust it via `/hooks`); it prints nothing
+outside localcut projects.
 
 The app holds no editing logic: it talks to a resident `localcut app serve` process — see `src/localcut/app_api.py`.
 
@@ -427,7 +437,7 @@ loopback bind is the boundary for this single-user tool. No build step and no Ja
 ## Using it with an agent
 
 localcut works with **Claude Code** and **Codex**. `scripts/install.sh` registers the skill for each one that is
-installed: `~/.claude/skills/localcut` and `~/.codex/skills/localcut` → `<repo>/skill`. Then open your agent
+installed: `~/.claude/skills/localcut` and `$CODEX_HOME/skills/localcut` (default `~/.codex`) → `<repo>/skill`. Then open your agent
 anywhere and describe the video you want, e.g. *"edit the footage in ~/Movies/trip into a 2-minute Xiaohongshu
 vlog, landscape, with subtitles"*. The agent inits the project, ingests, proposes a plan and waits for your OK —
 or open the project in the Mac app, where the same agent runs next to the film.
