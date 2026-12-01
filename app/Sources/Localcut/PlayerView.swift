@@ -6,8 +6,8 @@ struct AVPlayerViewRep: NSViewRepresentable {
     func makeNSView(context: Context) -> AVPlayerView {
         let v = AVPlayerView()
         v.player = player
-        v.controlsStyle = .floating
-        v.showsFullScreenToggleButton = true
+        v.controlsStyle = .none                    // an editor, not a player: transport lives in the timeline bar
+        v.showsFullScreenToggleButton = false
         v.videoGravity = .resizeAspect
         return v
     }
@@ -18,7 +18,7 @@ struct AVPlayerViewRep: NSViewRepresentable {
 struct PlayerStage: View {
     let engine: PreviewEngine
     let plan: Plan?
-    let canvas: Canvas
+    let canvas: CanvasSize
     @Binding var drawing: DrawingState
 
     var body: some View {

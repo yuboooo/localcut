@@ -65,7 +65,7 @@ final class PreviewEngine {
     }
 
     /// Rebuild the composition for a plan; keeps the playhead where it was (or at `seekTo`).
-    func load(plan: Plan?, canvas: Canvas, seekTo: Double? = nil, autoplay: Bool = false) async {
+    func load(plan: Plan?, canvas: CanvasSize, seekTo: Double? = nil, autoplay: Bool = false) async {
         generation += 1
         let gen = generation
         guard let plan, !plan.ranges.isEmpty else {

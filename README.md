@@ -323,6 +323,9 @@ localcut open                     # open the current project in it (or drop a fo
   ✨ Made the first shot shorter.   [Undo] [Try again] [Keep] │ [thumb] shot … │
 ```
 
+- **Timeline** — subtitles, picture (thumbnails), sound (waveform) and music tracks. Drag an edge to trim (the rest
+  follows), drag a shot to reorder, ⌘B splits at the playhead, ⌫ deletes, right-click for speed / sound / framing,
+  double-click a subtitle to edit it; pinch or ⌘+/⌘− to zoom; J/K/L, space, ←/→ (frame) to move around.
 - **Instant preview** — the cut plays straight from your original footage (speed, freezes, vertical clips,
   music ducking), with subtitles, titles and graphics drawn on top. No rendering while you edit.
 - **Script** — the film as a list of shots. Drag to reorder, ⌫ to remove, click a subtitle to edit it,

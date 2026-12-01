@@ -10,6 +10,7 @@
     localcut app renders                          renders + exports
     localcut app resolve [--cut C]   < {rejected}  finish a review: undo the rejected changes, accept the rest
     localcut app context [--cut C]   < {…}         write work/app/context.json (what the user is looking at)
+    localcut app waveform --source FILE           audio peaks for the timeline (cached in work/app/waveforms/)
 
 Review: the app keeps the last cut list the user approved (work/app/accepted-<cut>.json). Anything that changes
 the cut list outside the app — e.g. Claude Code editing cuts/<cut>.yaml — shows up in `state` as `review.changes`
@@ -180,6 +181,32 @@ def projects() -> list[dict]:
                     "exports": summ.get("exports")})
     out.sort(key=lambda x: (x.get("last_opened") or x.get("updated") or ""), reverse=True)
     return out
+
+
+WAVE_RATE = 50          # peaks per second of source
+
+
+def waveform(L: Layout, source: str) -> dict:
+    """Peak levels (0–255, WAVE_RATE per second) of a source's audio, cached next to the project."""
+    src = Path(source)
+    out = L.work / "app" / "waveforms" / f"{src.stem}.json"
+    if out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
+        return {"path": str(out)}
+    import numpy as np
+    sr = WAVE_RATE * 20
+    cfg = C.load(L.edit)
+    C.activate_tools(cfg)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(src), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                       capture_output=True)
+    a = np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32) / 32768.0 if r.stdout else np.zeros(0, np.float32)
+    n = len(a) // 20
+    peaks = np.abs(a[: n * 20]).reshape(n, 20).max(axis=1) if n else np.zeros(0)
+    # perceptual scale: dB from −48 to 0 → 0–255
+    db = 20 * np.log10(np.maximum(peaks, 1e-5))
+    level = np.clip((db + 48) / 48, 0, 1) * 255
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"rate": WAVE_RATE, "peaks": [int(x) for x in level]}), encoding="utf-8")
+    return {"path": str(out)}
 
 
 def _baseline_path(L: Layout, cut: str) -> Path:
@@ -491,7 +518,7 @@ def accept(L: Layout, cut: str, pid: str) -> dict:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localcut app")
     ap.add_argument("cmd", choices=["projects", "state", "save", "preview", "propose", "accept", "renders",
-                                    "resolve", "context"])
+                                    "resolve", "context", "waveform"])
     ap.add_argument("--edit-dir", type=Path, default=None)
     ap.add_argument("--cut", default=None)
     ap.add_argument("--text", default="")
@@ -499,6 +526,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--image", default=None)
     ap.add_argument("--retry", default=None)
     ap.add_argument("--id", default=None)
+    ap.add_argument("--source", default=None)
     args = ap.parse_args(argv)
     try:
         if args.cmd == "projects":
@@ -514,6 +542,10 @@ def main(argv: list[str] | None = None) -> None:
             _out(save(L, cut, body) if args.cmd == "save" else preview(L, cut, body))
         elif args.cmd == "resolve":
             _out(resolve(L, cut, json.loads(sys.stdin.read() or "{}")))
+        elif args.cmd == "waveform":
+            if not args.source:
+                _fail("--source is required")
+            _out(waveform(L, args.source))
         elif args.cmd == "context":
             _out(write_context(L, cut, json.loads(sys.stdin.read() or "{}")))
         elif args.cmd == "propose":

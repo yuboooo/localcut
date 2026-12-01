@@ -7,7 +7,7 @@ import SwiftUI
 struct SubRef: Equatable { var segment: Int; var line: Int }
 
 /// Menu-bar commands routed to the editor view.
-enum UICommand: Equatable { case export, draw, playPause, back, forward, toggleClaude }
+enum UICommand: Equatable { case export, draw, playPause, back, forward, toggleClaude, split, zoomIn, zoomOut }
 
 @MainActor
 final class Store: ObservableObject {
@@ -202,6 +202,54 @@ final class Store: ObservableObject {
         segs[i][edge] = .number(nv)
         if segs[i]["max_out"] != nil, edge == "out" { segs[i]["max_out"] = .number(max(nv, segs[i]["max_out"]?.double ?? nv)) }
         await commit(segs)
+    }
+
+    // MARK: timeline editing
+    /// Set a shot's source in/out (trim). Values are source seconds.
+    func trim(segment i: Int, in newIn: Double, out newOut: Double) async {
+        guard var segs = state?.segments, i < segs.count, newOut - newIn >= 0.1 else { return }
+        segs[i]["in"] = .number((max(0, newIn) * 1000).rounded() / 1000)
+        segs[i]["out"] = .number((newOut * 1000).rounded() / 1000)
+        if let mo = segs[i]["max_out"]?.double, mo < newOut { segs[i]["max_out"] = .number(newOut) }
+        await commit(segs)
+    }
+
+    /// Cut the shot under the playhead in two (⌘B).
+    func splitAtPlayhead() async {
+        let t = engine.time
+        guard var segs = state?.segments, let r = state?.plan?.ranges.first(where: { t > $0.t + 0.1 && t < $0.t + $0.dur - 0.1 }),
+              r.i < segs.count else { return }
+        let cut = ((r.start + (t - r.t) * r.speed) * 1000).rounded() / 1000
+        guard cut > r.start + 0.05, cut < r.end - 0.05 else { return }
+        var a = segs[r.i], b = segs[r.i]
+        a["out"] = .number(cut)
+        b["in"] = .number(cut)
+        a["max_out"] = nil; b["anchor"] = nil; b["captions"] = nil; b["overlays"] = nil; b["hold"] = nil
+        if let subs = segs[r.i]["subs"]?.array {
+            a["subs"] = .array(subs.filter { ($0.array?[0].double ?? 0) < cut })
+            b["subs"] = .array(subs.filter { ($0.array?[0].double ?? 0) >= cut })
+        }
+        if let label = segs[r.i]["label"]?.string { b["label"] = .string(label + " (2)") }
+        segs[r.i] = a
+        segs.insert(b, at: r.i + 1)
+        await commit(segs)
+        selection = r.i + 1
+    }
+
+    /// Change one property of a shot (nil removes it, i.e. back to the default).
+    func setProperty(segment i: Int, _ key: String, _ value: JSON?) async {
+        guard var segs = state?.segments, i < segs.count, segs[i][key] != value else { return }
+        if let value { segs[i][key] = value } else if case .object(var o) = segs[i] { o.removeValue(forKey: key); segs[i] = .object(o) }
+        await commit(segs)
+    }
+
+    /// Move one shot to a new position (0-based, in the final order).
+    func moveShot(_ i: Int, to j: Int) async {
+        guard var segs = state?.segments, i < segs.count, i != j else { return }
+        let s = segs.remove(at: i)
+        segs.insert(s, at: max(0, min(segs.count, j)))
+        await commit(segs)
+        selection = max(0, min(segs.count - 1, j))
     }
 
     // MARK: context for Claude (work/app/context.json)

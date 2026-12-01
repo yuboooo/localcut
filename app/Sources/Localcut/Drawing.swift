@@ -21,7 +21,7 @@ struct DrawingCanvas: View {
 
     var body: some View {
         GeometryReader { geo in
-            SwiftUI.Canvas { ctx, size in
+            Canvas { ctx, size in
                 for s in state.strokes + (state.current.map { [$0] } ?? []) {
                     var path = Path()
                     for (k, p) in s.points.enumerated() {

@@ -29,6 +29,10 @@ struct LocalcutApp: App {
                     Button("Back 2 Seconds") { AppDelegate.shared?.store.command = .back }.keyboardShortcut(.leftArrow, modifiers: .command)
                     Button("Forward 2 Seconds") { AppDelegate.shared?.store.command = .forward }.keyboardShortcut(.rightArrow, modifiers: .command)
                     Divider()
+                    Button("Split at Playhead") { AppDelegate.shared?.store.command = .split }.keyboardShortcut("b")
+                    Button("Zoom In") { AppDelegate.shared?.store.command = .zoomIn }.keyboardShortcut("=")
+                    Button("Zoom Out") { AppDelegate.shared?.store.command = .zoomOut }.keyboardShortcut("-")
+                    Divider()
                     Button("Draw on Frame") { AppDelegate.shared?.store.command = .draw }.keyboardShortcut("d")
                     Button("Export…") { AppDelegate.shared?.store.command = .export }.keyboardShortcut("e")
                 }
@@ -167,7 +171,32 @@ enum Debug {
             trace("ST removeSentence: shots=\(store.state?.plan?.ranges.count ?? -1) \(labels())")
             await store.undo()
         }
-        // end to end: ask the embedded Claude for a change → its edit shows up for review
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_TIMELINE"] != nil {
+            func durs() -> String { (store.state?.plan?.ranges ?? []).map { "\($0.label)=\(String(format: "%.2f", $0.dur))" }.joined(separator: " | ") }
+            trace("ST TL start: \(durs())")
+            if let r = store.state?.plan?.ranges[1] { await store.trim(segment: 1, in: r.start, out: r.end - 0.5) }
+            trace("ST TL trim: \(durs())")
+            if let r = store.state?.plan?.ranges[2] {
+                store.engine.seek(r.t + r.dur / 2)
+                try? await Task.sleep(for: .milliseconds(400))
+                await store.splitAtPlayhead()
+            }
+            trace("ST TL split: \(durs())")
+            await store.moveShot(0, to: 2)
+            trace("ST TL move: \(durs())")
+            await store.setProperty(segment: 1, "speed", .number(2))
+            await store.setProperty(segment: 1, "mute", .bool(true))
+            trace("ST TL speed+mute: \(durs()) mute=\(store.state?.plan?.ranges[1].mute ?? false)")
+            store.selection = 1
+            store.engine.seek(3.0)
+            try? await Task.sleep(for: .seconds(3))
+            snapshot(to: dir + "/6-timeline")
+            for _ in 0..<5 { await store.undo() }
+            trace("ST TL undo x5: \(durs())")
+            trace("ST done (timeline)")
+            return
+        }
+                // end to end: ask the embedded Claude for a change → its edit shows up for review
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_CLAUDE"] != nil {
             for _ in 0..<40 where !store.claude.running { try? await Task.sleep(for: .milliseconds(500)) }
             try? await Task.sleep(for: .seconds(6))                       // let Claude Code finish starting

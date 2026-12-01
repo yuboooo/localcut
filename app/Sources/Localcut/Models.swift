@@ -38,11 +38,11 @@ struct ProjectInfo: Decodable {
     var title: String
     var edit_dir: String
     var cuts: [String]
-    var canvas: Canvas
+    var canvas: CanvasSize
     var exports: String
 }
 
-struct Canvas: Decodable {
+struct CanvasSize: Decodable {
     var width: Double
     var height: Double
     var fps: String

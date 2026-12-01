@@ -11,6 +11,7 @@ struct EditorView: View {
     @State private var showExport = false
     @AppStorage("showClaude") private var showClaude = true
     @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var pps: Double = 14                  // timeline zoom (pixels per second)
     @FocusState private var playerFocused: Bool
 
     var body: some View {
@@ -41,6 +42,9 @@ struct EditorView: View {
             case .back: engine.step(-2)
             case .forward: engine.step(2)
             case .toggleClaude: showClaude.toggle()
+            case .split: Task { await store.splitAtPlayhead() }
+            case .zoomIn: pps = min(200, pps * 1.4)
+            case .zoomOut: pps = max(2, pps / 1.4)
             }
         }
     }
@@ -52,51 +56,64 @@ struct EditorView: View {
     }
 
     var detail: some View {
-        VStack(spacing: 10) {
-            Spacer(minLength: 0)
-            if let s = store.state {
-                PlayerStage(engine: engine, plan: store.plan, canvas: s.project.canvas, drawing: $drawing)
-                    .focusable()
-                    .focusEffectDisabled()
-                    .focused($playerFocused)
-                    .onTapGesture { playerFocused = true }
-                    .onKeyPress(characters: CharacterSet(charactersIn: "jklJKL ")) { press in
-                        guard !drawing.active else { return .ignored }
-                        switch press.characters.lowercased() {
-                        case " ", "k": engine.toggle()
-                        case "j": engine.step(-2)
-                        case "l": engine.step(2)
-                        default: return .ignored
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                if let s = store.state {
+                    PlayerStage(engine: engine, plan: store.plan, canvas: s.project.canvas, drawing: $drawing)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .focusable()
+                        .focusEffectDisabled()
+                        .focused($playerFocused)
+                        .onTapGesture { playerFocused = true }
+                        .onKeyPress(characters: CharacterSet(charactersIn: "jklJKL ")) { press in
+                            guard !drawing.active else { return .ignored }
+                            switch press.characters.lowercased() {
+                            case " ", "k": engine.toggle()
+                            case "j": engine.step(-2)
+                            case "l": engine.step(2)
+                            default: return .ignored
+                            }
+                            return .handled
                         }
-                        return .handled
-                    }
-                    .overlay(alignment: .topLeading) {
-                        if store.reviewing {
-                            Text(store.showBefore ? "Before" : "After")
-                                .font(.callout.weight(.semibold))
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .glassEffect(.regular, in: .capsule)
-                                .padding(12)
+                        .onKeyPress(keys: [.leftArrow, .rightArrow, .delete, .deleteForward]) { press in
+                            guard !drawing.active else { return .ignored }
+                            let frames = press.modifiers.contains(.shift) ? 10.0 : 1.0
+                            switch press.key {
+                            case .leftArrow: engine.step(-frames / 30)
+                            case .rightArrow: engine.step(frames / 30)
+                            default:
+                                if let i = store.selection, !store.reviewing { Task { await store.delete(i) } }
+                            }
+                            return .handled
                         }
-                    }
-                ChangeTimeline(engine: engine)
-                    .padding(.horizontal, 2)
+                        .overlay(alignment: .topLeading) {
+                            if store.reviewing {
+                                Text(store.showBefore ? "Before" : "After")
+                                    .font(.callout.weight(.semibold))
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .glassEffect(.regular, in: .capsule)
+                                    .padding(12)
+                            }
+                        }
+                    FloatingControls(engine: engine, drawing: $drawing, canvas: s.project.canvas)
+                }
+                if let e = store.error {
+                    Label(e, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.red)
+                        .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                        .onTapGesture { store.error = nil }
+                }
             }
-            if let e = store.error {
-                Label(e, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.red)
-                    .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-                    .onTapGesture { store.error = nil }
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
+
+            Divider()
+            VStack(spacing: 6) {
+                TransportBar(engine: engine, pps: $pps)
+                TimelineView(engine: engine, pps: $pps)
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 10)
+            .background(.background.secondary)
         }
-        .padding(.horizontal, 20).padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom) {
-            if let s = store.state {
-                FloatingControls(engine: engine, drawing: $drawing, canvas: s.project.canvas)
-                    .padding(.horizontal, 20).padding(.bottom, 16)
-            }
-        }
     }
 
     func startDrawing() {
@@ -177,7 +194,7 @@ struct FloatingControls: View {
     @EnvironmentObject var store: Store
     let engine: PreviewEngine
     @Binding var drawing: DrawingState
-    let canvas: Canvas
+    let canvas: CanvasSize
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
@@ -225,7 +242,7 @@ struct AskCapsule: View {
     @EnvironmentObject var store: Store
     let engine: PreviewEngine
     @Binding var drawing: DrawingState
-    let canvas: Canvas
+    let canvas: CanvasSize
     @State private var text = ""
 
     var body: some View {
