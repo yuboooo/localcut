@@ -30,7 +30,7 @@ struct TimelineView: View {
         ScrollView(.horizontal) {
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: Self.gap) {
-                    Ruler(total: total, pps: pps) { t in engine.seek(t) }
+                    Ruler(total: total, pps: pps) { x in scrub(x, contentWidth: width, total: total) }
                         .frame(width: width, height: Self.ruler)
                     subtitleTrack(ranges).frame(width: width, height: Self.subH, alignment: .topLeading)
                     videoTrack(ranges).frame(width: width, height: Self.videoH, alignment: .topLeading)
@@ -39,7 +39,9 @@ struct TimelineView: View {
                 }
                 .padding(.top, 4)
                 TimelinePlayhead(engine: engine, pps: pps).frame(height: Self.height, alignment: .topLeading)
-                PlayheadFollower(engine: engine, pps: pps, contentWidth: width, span: view) { x in scroll.scrollTo(x: x) }
+                PlayheadFollower(engine: engine, pps: pps, contentWidth: width, span: view) { x in
+                    withAnimation(.smooth(duration: 0.35)) { scroll.scrollTo(x: x) }
+                }
             }
             .frame(width: width, alignment: .leading)
         }
@@ -61,6 +63,38 @@ struct TimelineView: View {
     }
 
     /// Fit the whole film to the visible width the first time a project / version is shown.
+    // MARK: scrubbing — the playhead follows the pointer; near an edge the timeline scrolls on its own,
+    // faster the further out the pointer is (and keeps going while it's held there), like a pro editor.
+
+    func scrub(_ contentX: Double?, contentWidth: Double, total: Double) {
+        guard let cx = contentX else {
+            view.scrubX = nil
+            view.edgeTimer?.invalidate(); view.edgeTimer = nil
+            return
+        }
+        view.scrubX = cx - view.minX
+        engine.seek(max(0, min(total, (cx - Self.lead) / pps)))
+        guard view.edgeTimer == nil else { return }
+        let span = view, engine = engine, pps = pps
+        let scroll = $scroll
+        view.edgeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard let vx = span.scrubX, span.width > 40 else { return }
+                let w = span.width, zone = min(90, w * 0.15)
+                let depth = vx > w - zone ? (vx - (w - zone)) / zone : (vx < zone ? -(zone - vx) / zone : 0)
+                guard depth != 0 else { return }
+                let speed = 22.0 * max(-2, min(2, depth))                     // points per frame
+                let maxX = max(0, contentWidth - w)
+                let nx = max(0, min(maxX, span.minX + speed))
+                guard abs(nx - span.minX) > 0.1 else { return }
+                span.minX = nx
+                scroll.wrappedValue.scrollTo(x: nx)
+                let px = nx + max(0, min(w, vx))                              // the pointer, pinned to the edge
+                engine.seek(max(0, min(total, (px - Self.lead) / pps)))
+            }
+        }
+    }
+
     func fitIfNew() {
         let key = "\(store.editDir ?? "")|\(store.cut)"
         guard key != fittedFor, let total = store.plan?.total, total > 0, viewport > 100 else { return }
@@ -355,7 +389,8 @@ struct Filmstrip: View {
 struct Ruler: View {
     let total: Double
     let pps: Double
-    let seek: (Double) -> Void
+    /// The pointer's x in timeline content coordinates while scrubbing; nil when the drag ends.
+    let seek: (Double?) -> Void
     var body: some View {
         let step = [1.0, 2, 5, 10, 15, 30, 60, 120].first(where: { $0 * pps >= 70 }) ?? 300
         Canvas { ctx, size in
@@ -373,7 +408,9 @@ struct Ruler: View {
             }
         }
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).onChanged { v in seek(max(0, min(total, (v.location.x - TimelineView.lead) / pps))) })
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { v in seek(v.location.x) }
+            .onEnded { _ in seek(nil) })
     }
 }
 
@@ -395,6 +432,8 @@ struct TimelinePlayhead: View {
 final class VisibleSpan {
     var minX = 0.0, width = 0.0
     var userScrolledAt = Date.distantPast
+    var scrubX: Double?            // pointer x within the visible part, while scrubbing
+    var edgeTimer: Timer?
 }
 
 /// Keeps the playhead on screen — while scrubbing past an edge, after a jump, and while playing (paging ahead) —
@@ -423,10 +462,8 @@ struct PlayheadFollower: View {
         if engine.isPlaying {
             guard Date().timeIntervalSince(span.userScrolledAt) > 3, x > right - margin || x < left else { return }
             scrollTo(min(maxX, max(0, x - w * 0.2)))                       // page: playhead near the left again
-        } else if x > right - margin {
-            scrollTo(min(maxX, x - w + margin))                            // scrubbing right: the view follows the pointer
-        } else if x < left + margin {
-            scrollTo(max(0, x - margin))
+        } else if span.scrubX == nil, x > right || x < left {
+            scrollTo(min(maxX, max(0, x - w / 3)))                         // a jump off screen (script, keys): glide there
         }
     }
 }
