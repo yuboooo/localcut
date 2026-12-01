@@ -8,6 +8,12 @@
                                                   ask the AI editor for a change; → proposal (not applied)
     localcut app accept  [--cut C] --id ID        apply a proposal (its graphics move to work/overlays/)
     localcut app renders                          renders + exports
+    localcut app resolve [--cut C]   < {rejected}  finish a review: undo the rejected changes, accept the rest
+    localcut app context [--cut C]   < {…}         write work/app/context.json (what the user is looking at)
+
+Review: the app keeps the last cut list the user approved (work/app/accepted-<cut>.json). Anything that changes
+the cut list outside the app — e.g. Claude Code editing cuts/<cut>.yaml — shows up in `state` as `review.changes`
+(added / removed / trimmed / edited / moved, per shot) until the user accepts or rejects each one.
 
 The app never writes cut lists itself: it sends the whole segment list and this module validates, keeps
 history, plans, and answers with the new state. All times in "plan" are on the output timeline.
@@ -30,6 +36,7 @@ from pathlib import Path
 import yaml
 
 from . import config as C
+from . import cutdiff
 from . import planner
 from .layout import DEFAULT_CUT, Layout, check_cut_name, find_edit_dir
 
@@ -128,8 +135,45 @@ def _plan(L: Layout, cut: str, data: dict, write: bool) -> tuple[dict | None, li
     return edl, problems
 
 
+def _baseline_path(L: Layout, cut: str) -> Path:
+    return L.work / "app" / f"accepted-{cut}.json"
+
+
+def baseline(L: Layout, cut: str, current: list | None = None) -> list:
+    """The last segment list the user approved (created from the current cut list the first time)."""
+    p = _baseline_path(L, cut)
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        segs = current if current is not None else (_load_cut(L, cut).get("segments") or [])
+        set_baseline(L, cut, segs)
+        return segs
+
+
+def set_baseline(L: Layout, cut: str, segments: list) -> None:
+    p = _baseline_path(L, cut)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(segments, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def review(L: Layout, cut: str, segments: list, plan: dict | None) -> dict:
+    base = baseline(L, cut, segments)
+    changes = cutdiff.diff(base, segments)
+    ranges = (plan or {}).get("ranges") or []
+    total = (plan or {}).get("total") or 0.0
+    for c in changes:
+        j = c["new_index"]
+        if j is not None and j < len(ranges):
+            c["t"], c["dur"] = ranges[j]["t"], ranges[j]["dur"]
+        else:                                     # removed: where it used to be, i.e. before the next kept shot
+            nxt = next((x for x in changes if x["new_index"] is not None and (x.get("base_index") or 0) > c["base_index"]), None)
+            c["t"], c["dur"] = (ranges[nxt["new_index"]]["t"] if nxt and nxt["new_index"] < len(ranges) else total), 0.0
+    return {"changes": changes, "pending": bool(changes), "base_segments": base if changes else None}
+
+
 def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = False) -> dict:
     cfg = C.load(L.edit)
+    on_disk = data is None or write_plan          # previews of proposals are not reviewed
     data = data if data is not None else _load_cut(L, cut)
     edl, problems = _plan(L, cut, data, write_plan)
     thumbs = _thumbs(L)
@@ -180,7 +224,10 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
             overlays.append({**o, "frames": frames})
         plan = {"ranges": ranges, "captions": edl.get("captions", []), "overlays": overlays, "music": music,
                 "total": edl["total_duration_s"]}
+    rv = review(L, cut, segs, plan) if on_disk else {"changes": [], "pending": False,
+                                                                         "base_segments": None}
     return {
+        "review": rv,
         "project": {"name": L.project_name, "title": L.edit.parent.name, "edit_dir": str(L.edit),
                     "cuts": L.cut_names(), "canvas": _canvas(cfg), "exports": str(L.exports)},
         "cut": cut, "segments": segs, "plan": plan, "problems": problems, "hints": hints,
@@ -221,10 +268,36 @@ def write_cut(L: Layout, cut: str, data: dict, note: str = "edited in the localc
 
 
 def save(L: Layout, cut: str, body: dict) -> dict:
+    """The user's own edit in the app: write it and treat it as approved."""
     data = _load_cut(L, cut)
     data["segments"] = _validate(body.get("segments"))
     write_cut(L, cut, data)
+    if not body.get("keep_review"):
+        set_baseline(L, cut, data["segments"])
     return state(L, cut, data, write_plan=True)
+
+
+def resolve(L: Layout, cut: str, body: dict) -> dict:
+    """Finish a review: undo the rejected changes, accept the rest; the result becomes the new baseline."""
+    data = _load_cut(L, cut)
+    segs = data.get("segments") or []
+    result = cutdiff.resolve(baseline(L, cut, segs), segs, body.get("rejected") or [])
+    data["segments"] = _validate(result)
+    if result != segs:
+        write_cut(L, cut, data, note="review finished in the localcut app")
+    set_baseline(L, cut, data["segments"])
+    return state(L, cut, data, write_plan=True)
+
+
+def write_context(L: Layout, cut: str, body: dict) -> dict:
+    """What the user is looking at, for an agent working alongside the app (work/app/context.json)."""
+    ctx = {k: body.get(k) for k in ("playhead", "shot", "drawing", "selection", "note")}
+    ctx.update({"cut": cut, "cut_list": L.rel(L.cut_file(cut)), "edit_dir": str(L.edit),
+                "updated": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    p = L.work / "app" / "context.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(ctx, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"ok": True, "path": str(p)}
 
 
 def preview(L: Layout, cut: str, body: dict) -> dict:
@@ -359,6 +432,7 @@ def accept(L: Layout, cut: str, pid: str) -> dict:
                     o["file"] = rel_new + str(o["file"])[len(rel_old):]
     data["segments"] = _validate(data.get("segments"))
     write_cut(L, cut, data, note="AI edit accepted in the localcut app")
+    set_baseline(L, cut, data["segments"])
     return state(L, cut, data, write_plan=True)
 
 
@@ -367,7 +441,8 @@ def accept(L: Layout, cut: str, pid: str) -> dict:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localcut app")
-    ap.add_argument("cmd", choices=["projects", "state", "save", "preview", "propose", "accept", "renders"])
+    ap.add_argument("cmd", choices=["projects", "state", "save", "preview", "propose", "accept", "renders",
+                                    "resolve", "context"])
     ap.add_argument("--edit-dir", type=Path, default=None)
     ap.add_argument("--cut", default=None)
     ap.add_argument("--text", default="")
@@ -389,6 +464,10 @@ def main(argv: list[str] | None = None) -> None:
         elif args.cmd in ("save", "preview"):
             body = json.loads(sys.stdin.read() or "{}")
             _out(save(L, cut, body) if args.cmd == "save" else preview(L, cut, body))
+        elif args.cmd == "resolve":
+            _out(resolve(L, cut, json.loads(sys.stdin.read() or "{}")))
+        elif args.cmd == "context":
+            _out(write_context(L, cut, json.loads(sys.stdin.read() or "{}")))
         elif args.cmd == "propose":
             if not args.text.strip() and not args.image:
                 _fail("say what should change")

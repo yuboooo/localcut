@@ -92,6 +92,31 @@ class AppApi(unittest.TestCase):
         with self.assertRaises(ValueError):
             app_api.accept(self.L, "main", "../../x")
 
+    def test_review_external_edit_then_resolve(self):
+        app_api.state(self.L, "main")                         # first look: baseline = current list
+        edited = [{**self.segs[1], "out": 3.0}, self.segs[0]]  # an agent edits the file: move + trim
+        self.L.cut_file("main").write_text(yaml.safe_dump({"grade": "base", "segments": edited}))
+        st = app_api.state(self.L, "main")
+        rv = st["review"]
+        self.assertTrue(rv["pending"])
+        self.assertEqual(len(rv["base_segments"]), 2)
+        ch = {c["label"]: c for c in rv["changes"]}
+        self.assertIn("trimmed", ch["view"]["kinds"])
+        self.assertIn("t", ch["view"])
+        # reject the change to "view": it goes back to its old place and length
+        st = app_api.resolve(self.L, "main", {"rejected": [ch["view"]["id"]]})
+        self.assertFalse(st["review"]["pending"])
+        self.assertEqual([s["label"] for s in st["segments"]], ["hello", "view"])
+        self.assertEqual(st["segments"][1]["out"], 4.0)
+
+    def test_own_edits_are_approved_and_context(self):
+        app_api.save(self.L, "main", {"segments": [self.segs[1]]})
+        self.assertFalse(app_api.state(self.L, "main")["review"]["pending"])
+        r = app_api.write_context(self.L, "main", {"playhead": 1.5, "shot": {"index": 0}})
+        ctx = json.loads(Path(r["path"]).read_text())
+        self.assertEqual(ctx["playhead"], 1.5)
+        self.assertEqual(ctx["cut_list"], "cuts/main.yaml")
+
 
 if __name__ == "__main__":
     unittest.main()

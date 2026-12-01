@@ -56,7 +56,7 @@ struct DrawingCanvas: View {
 
 enum DrawingExport {
     /// Frame + strokes → PNG file the AI editor can read.
-    static func write(frame: CGImage?, strokes: [Stroke], size: CGSize) -> String? {
+    static func write(frame: CGImage?, strokes: [Stroke], size: CGSize, editDir: String? = nil) -> String? {
         let w = Int(size.width), h = Int(size.height)
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -79,7 +79,10 @@ enum DrawingExport {
         guard let img = ctx.makeImage() else { return nil }
         let rep = NSBitmapImageRep(cgImage: img)
         guard let data = rep.representation(using: .png, properties: [:]) else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("localcut-drawing-\(Int(Date().timeIntervalSince1970)).png")
+        // inside the project (work/app/drawings/) so Claude, working in the project folder, can open it
+        let dir = editDir.map { URL(fileURLWithPath: $0).appendingPathComponent("work/app/drawings") } ?? FileManager.default.temporaryDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("drawing-\(Int(Date().timeIntervalSince1970)).png")
         do { try data.write(to: url); return url.path } catch { return nil }
     }
 }

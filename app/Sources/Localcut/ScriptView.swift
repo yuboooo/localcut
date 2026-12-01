@@ -25,17 +25,21 @@ struct ScriptView: View {
                 }
                 Section {
                     ForEach(ranges) { r in
+                        // shots Claude removed appear as greyed rows where they used to be
+                        ForEach(removed(before: r.i)) { c in RemovedRow(change: c).listRowSeparator(.hidden) }
                         ShotRow(r: r, isCurrent: r.i == current,
                                 hints: hints[r.i] ?? [],
-                                editable: !store.showingProposal)
+                                editable: !store.showingProposal && !store.reviewing,
+                                change: store.showBefore ? nil : store.change(forShot: r.i))
                             .id(r.i)
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
                     }
                     .onMove { from, to in
-                        guard !store.showingProposal else { return }
+                        guard !store.showingProposal, !store.reviewing else { return }
                         Task { await store.move(from: from, to: to) }
                     }
+                    ForEach(removed(before: Int.max)) { c in RemovedRow(change: c).listRowSeparator(.hidden) }
                 } header: {
                     HStack {
                         Text("Script").font(.headline)
@@ -45,10 +49,93 @@ struct ScriptView: View {
                 }
             }
             .listStyle(.sidebar)
+            .onChange(of: store.review?.changes.first?.new_index) { _, i in
+                if let i { withAnimation { proxy.scrollTo(i, anchor: .center) } }
+            }
             .onChange(of: current) { _, c in
                 if let c, engine.isPlaying { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(c, anchor: .center) } }
             }
         }
+    }
+}
+
+extension ScriptView {
+    /// Removed shots to show just before shot `i` (in the "after" view of a review).
+    func removed(before i: Int) -> [Change] {
+        guard store.reviewing, !store.showBefore, let changes = store.review?.changes else { return [] }
+        return changes.filter { $0.isRemoval && ($0.before_new_index ?? Int.max) == i }
+    }
+}
+
+struct RemovedRow: View {
+    @EnvironmentObject var store: Store
+    let change: Change
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: ChangeStyle.icon("removed")).foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(change.label).strikethrough().font(.callout)
+                Text(change.detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Decision(change: change)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.red.opacity(0.07)))
+        .opacity(store.rejected.contains(change.id) ? 1 : 0.7)
+        .onTapGesture { store.jump(to: change) }
+    }
+}
+
+/// ✓ keep / ✕ undo for one change.
+struct Decision: View {
+    @EnvironmentObject var store: Store
+    let change: Change
+    var body: some View {
+        let rejected = store.rejected.contains(change.id)
+        HStack(spacing: 2) {
+            Button { if rejected { store.toggleReject(change) } } label: {
+                Image(systemName: "checkmark").frame(width: 22, height: 20)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(rejected ? Color.secondary : Color.green)
+            .background(rejected ? Color.clear : Color.green.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+            .help("Keep this change").accessibilityLabel("Keep")
+            Button { if !rejected { store.toggleReject(change) } } label: {
+                Image(systemName: "xmark").frame(width: 22, height: 20)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(rejected ? Color.red : Color.secondary)
+            .background(rejected ? Color.red.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+            .help("Undo this change").accessibilityLabel("Undo")
+        }
+        .font(.caption.weight(.bold))
+    }
+}
+
+/// Fine-tuning a shot's start and end, frame by frame (⇧ = 10 frames).
+struct TrimControls: View {
+    @EnvironmentObject var store: Store
+    let r: PlanRange
+    var body: some View {
+        HStack(spacing: 10) {
+            edge("Start", "in", r.start)
+            edge("End", "out", r.end)
+        }
+        .font(.caption)
+    }
+    func edge(_ title: String, _ key: String, _ value: Double) -> some View {
+        HStack(spacing: 3) {
+            Text(title).foregroundStyle(.secondary)
+            Button { step(key, -1) } label: { Image(systemName: "chevron.left") }.help("1 frame earlier (⇧: 10)")
+            Text(String(format: "%.2f", value)).monospacedDigit().frame(minWidth: 44)
+            Button { step(key, 1) } label: { Image(systemName: "chevron.right") }.help("1 frame later (⇧: 10)")
+        }
+        .buttonStyle(.borderless)
+    }
+    func step(_ key: String, _ dir: Int) {
+        let n = NSEvent.modifierFlags.contains(.shift) ? 10 : 1
+        Task { await store.nudge(segment: r.i, edge: key, frames: dir * n) }
     }
 }
 
@@ -58,9 +145,14 @@ struct ShotRow: View {
     let isCurrent: Bool
     let hints: [Hint]
     let editable: Bool
+    var change: Change? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
+            if let change {
+                Image(systemName: ChangeStyle.icon(change.kind)).foregroundStyle(ChangeStyle.color(change.kind))
+                    .padding(.top, 2)
+            }
             Thumb(path: r.thumb)
                 .frame(width: 88, height: 50)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -75,6 +167,10 @@ struct ShotRow: View {
                     Text(r.label.isEmpty ? r.source : r.label).font(.callout.weight(.medium)).lineLimit(1)
                     if abs(r.speed - 1) > 0.01 { Tag(text: "\(r.speed.formatted())×") }
                     Spacer(minLength: 0)
+                    if let change { Decision(change: change) }
+                }
+                if let change {
+                    Text(change.detail).font(.caption.weight(.medium)).foregroundStyle(ChangeStyle.color(change.kind))
                 }
                 if r.subs.isEmpty {
                     Text(r.heard.isEmpty ? "No talking" : "“\(r.heard)”")
@@ -87,13 +183,20 @@ struct ShotRow: View {
                 ForEach(hints, id: \.self) { h in
                     Label(h.text, systemImage: "ear").font(.caption).foregroundStyle(.orange).lineLimit(3)
                 }
+                if editable && store.selection == r.i { TrimControls(r: r).padding(.top, 2) }
             }
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(isCurrent ? Color.accentColor.opacity(0.16) : Color.clear))
+            .fill(change.map { ChangeStyle.color($0.kind).opacity(store.rejected.contains($0.id) ? 0.03 : 0.10) }
+                  ?? (isCurrent ? Color.accentColor.opacity(0.16) : Color.clear)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(store.selection == r.i ? Color.accentColor.opacity(0.6) : .clear, lineWidth: 1.5))
         .contentShape(Rectangle())
-        .onTapGesture { store.engine.seek(r.t + 0.01) }
+        .onTapGesture {
+            store.selection = r.i
+            if let change { store.jump(to: change) } else { store.engine.seek(r.t + 0.01) }
+        }
         .contextMenu {
             Button("Play from here") { store.engine.seek(r.t + 0.01, play: true) }
             if editable {

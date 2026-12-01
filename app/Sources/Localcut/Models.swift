@@ -3,12 +3,34 @@ import Foundation
 // Mirrors `localcut app state` (src/localcut/app_api.py). Times in `Plan` are on the output timeline.
 
 struct AppState: Decodable {
+    var review: Review?
     var project: ProjectInfo
     var cut: String
     var segments: [JSON]
     var plan: Plan?
     var problems: [String]
     var hints: [Hint]
+}
+
+/// Changes to the cut list made outside the app (e.g. by Claude) since the user last approved it.
+struct Review: Decodable {
+    var changes: [Change]
+    var pending: Bool
+    var base_segments: [JSON]?
+}
+
+struct Change: Decodable, Identifiable, Hashable {
+    var id: String
+    var kinds: [String]
+    var new_index: Int?
+    var base_index: Int?
+    var before_new_index: Int?
+    var label: String
+    var detail: String
+    var t: Double?
+    var dur: Double?
+    var kind: String { kinds.first ?? "edited" }
+    var isRemoval: Bool { kinds.contains("removed") }
 }
 
 struct ProjectInfo: Decodable {

@@ -10,7 +10,10 @@ struct EditorView: View {
 
     var body: some View {
         HSplitView {
-            VStack(spacing: 14) {
+            ScriptView(engine: engine)
+                .frame(minWidth: 280, idealWidth: 340, maxWidth: 480)
+
+            VStack(spacing: 12) {
                 if let s = store.state {
                     PlayerStage(engine: engine, plan: store.plan, canvas: s.project.canvas, drawing: $drawing)
                         .focusable()
@@ -29,12 +32,14 @@ struct EditorView: View {
                             return .handled
                         }
                         .overlay(alignment: .topLeading) {
-                            if store.showingProposal {
-                                Label("Previewing the suggested change", systemImage: "sparkles")
+                            if store.reviewing {
+                                Label(store.showBefore ? "Before Claude's changes" : "With Claude's changes", systemImage: "sparkles")
                                     .font(.callout.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
                                     .background(.ultraThinMaterial, in: Capsule()).padding(12)
                             }
                         }
+                    ChangeTimeline(engine: engine)
+                    if store.reviewing { ReviewBar() }
                     AICard()
                     AskBar(engine: engine, drawing: $drawing, canvas: s.project.canvas)
                 }
@@ -44,16 +49,18 @@ struct EditorView: View {
                         .onTapGesture { store.error = nil }
                 }
             }
-            .padding(20)
-            .frame(minWidth: 560, maxWidth: .infinity, maxHeight: .infinity)
+            .padding(16)
+            .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
 
-            ScriptView(engine: engine)
-                .frame(minWidth: 300, idealWidth: 380, maxWidth: 520)
+            ClaudePanel(session: store.claude)
+                .frame(minWidth: 300, idealWidth: 400, maxWidth: 640)
         }
         .toolbar { toolbar }
         .navigationTitle(store.state?.project.title ?? "localcut")
         .sheet(isPresented: $showExport) { ExportSheet().environmentObject(store) }
-        .onAppear { playerFocused = true }
+        .onAppear { playerFocused = true; store.writeContext(force: true) }
+        .onChange(of: engine.currentSegment) { _, _ in store.writeContext() }
+        .onChange(of: engine.isPlaying) { _, playing in if !playing { store.writeContext(force: true) } }
         .onChange(of: store.command) { _, c in
             guard let c else { return }
             store.command = nil
@@ -113,7 +120,7 @@ struct AskBar: View {
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    var busy: Bool { if case .thinking = store.ai { return true }; return store.showingProposal }
+    var busy: Bool { !store.claude.running }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -134,7 +141,7 @@ struct AskBar: View {
                 if drawing.active { Text(timecode(drawing.time)).monospacedDigit().foregroundStyle(.secondary).font(.callout) }
                 else { PlayheadLabel(engine: engine) }
                 TextField(drawing.active ? "What should this become? e.g. “a thin white frame like a Xiaohongshu post”"
-                                         : "Tell localcut what to change — e.g. “cut this shorter”, “add a laugh reaction here”",
+                                         : "Tell Claude what to change here — e.g. “cut this shorter”, “add a laugh reaction”",
                           text: $text)
                     .textFieldStyle(.plain)
                     .focused($focused)
@@ -168,12 +175,12 @@ struct AskBar: View {
             let size = CGSize(width: canvas.width, height: canvas.height)
             Task {
                 let frame = await engine.snapshot(at: t)
-                let path = DrawingExport.write(frame: frame, strokes: strokes, size: size)
-                store.ask(words, at: t, image: path)
+                let path = DrawingExport.write(frame: frame, strokes: strokes, size: size, editDir: store.editDir)
+                store.tellClaude(words.isEmpty ? "Turn what I drew into a graphic on this shot." : words, drawing: path)
             }
             drawing = DrawingState()
         } else {
-            store.ask(words, at: engine.time)
+            store.tellClaude(words)
         }
         text = ""
     }
@@ -331,5 +338,99 @@ struct WelcomeView: View {
         p.prompt = "Open"
         p.message = "Choose a footage folder (or its edit folder)"
         if p.runModal() == .OK, let u = p.url { Task { await store.open(u.path) } }
+    }
+}
+
+
+/// Thin strip under the player: where the film is, and where Claude changed something (click to jump).
+struct ChangeTimeline: View {
+    @EnvironmentObject var store: Store
+    let engine: PreviewEngine
+
+    var body: some View {
+        GeometryReader { geo in
+            let total = max(0.1, store.plan?.total ?? engine.duration)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary).frame(height: 6)
+                PlayheadBar(engine: engine, total: total, width: geo.size.width)
+                ForEach(store.review?.changes ?? []) { c in
+                    if let t = c.t {
+                        let w = max(4, (c.dur ?? 0) / total * geo.size.width)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(ChangeStyle.color(c.kind).opacity(store.rejected.contains(c.id) ? 0.25 : 1))
+                            .frame(width: w, height: 12)
+                            .offset(x: min(geo.size.width - w, t / total * geo.size.width))
+                            .onTapGesture { store.jump(to: c) }
+                            .help("\(c.label): \(c.detail)")
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                engine.seek(max(0, min(1, v.location.x / geo.size.width)) * total)
+            })
+        }
+        .frame(height: 14)
+    }
+}
+
+struct PlayheadBar: View {
+    let engine: PreviewEngine
+    let total: Double
+    let width: Double
+    var body: some View {
+        Capsule().fill(Color.accentColor.opacity(0.5))
+            .frame(width: max(0, min(1, engine.time / total)) * width, height: 6)
+    }
+}
+
+enum ChangeStyle {
+    static func color(_ kind: String) -> Color {
+        switch kind {
+        case "added": return .green
+        case "removed": return .red
+        case "moved": return .purple
+        case "trimmed": return .orange
+        default: return .blue
+        }
+    }
+    static func icon(_ kind: String) -> String {
+        switch kind {
+        case "added": return "plus.circle.fill"
+        case "removed": return "minus.circle.fill"
+        case "moved": return "arrow.up.arrow.down.circle.fill"
+        case "trimmed": return "scissors.circle.fill"
+        default: return "pencil.circle.fill"
+        }
+    }
+}
+
+/// Claude changed the cut list: compare, decide per shot (in the script), then apply.
+struct ReviewBar: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        let n = store.review?.changes.count ?? 0
+        let kept = n - store.rejected.count
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles").foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(n) change\(n == 1 ? "" : "s") to review").font(.callout.weight(.semibold))
+                Text("Click a change to play it · ✓ / ✕ each one in the script").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Picker("", selection: Binding(get: { store.showBefore }, set: { v in Task { await store.setBefore(v) } })) {
+                Text("Before").tag(true)
+                Text("After").tag(false)
+            }
+            .pickerStyle(.segmented).frame(width: 140).labelsHidden()
+            .help("Compare with the version before these changes")
+            Button("Reject All") { Task { await store.finishReview(rejectAll: true) } }
+            Button(kept == n ? "Accept All" : "Apply (\(kept) of \(n))") { Task { await store.finishReview() } }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
+        }
+        .card()
     }
 }

@@ -33,11 +33,23 @@ final class Store: ObservableObject {
     @Published var exportLog: [String] = []
     @Published var exportDone: Bool? = nil
 
+    // review of outside changes (Claude editing the cut list)
+    @Published var rejected: Set<String> = []
+    @Published var showBefore = false
+    private var beforePlan: Plan?
+    private var watchedMTime: Date?
+    private var watchTimer: Timer?
+    let claude = ClaudeSession()
+    @Published var selection: Int?
+
     private var undoStack: [[JSON]] = []
     private var redoStack: [[JSON]] = []
     let engine = PreviewEngine()
 
-    var plan: Plan? { proposal?.state?.plan ?? state?.plan }
+    var plan: Plan? { showBefore ? (beforePlan ?? state?.plan) : (proposal?.state?.plan ?? state?.plan) }
+    var review: Review? { state?.review }
+    var reviewing: Bool { state?.review?.pending == true }
+    func change(forShot i: Int) -> Change? { review?.changes.first { $0.new_index == i } }
     var showingProposal: Bool { proposal?.state != nil }
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
@@ -66,21 +78,21 @@ final class Store: ObservableObject {
         undoStack = []; redoStack = []; proposal = nil; ai = .idle
         await reload(cut: nil)
         await refreshRenders()
+        startWatching()
     }
 
     func reload(cut c: String?) async {
         do {
             var args = ["app", "state"]
             if let c { args += ["--cut", c] }
-            trace("reload: calling state")
             let s = try await Backend.json(AppState.self, cli(args))
-            trace("reload: got state, ranges=\(s.plan?.ranges.count ?? -1)")
             state = s
             cut = s.cut
             error = nil
+            watchedMTime = cutMTime()
+            await prepareReview()
             await engine.load(plan: s.plan, canvas: s.project.canvas, seekTo: c == nil ? 0 : nil)
-            trace("reload: engine loaded")
-        } catch { trace("reload error \(error)"); self.error = error.localizedDescription }
+        } catch { self.error = error.localizedDescription }
     }
 
     func switchCut(_ c: String) async {
@@ -89,13 +101,142 @@ final class Store: ObservableObject {
         await reload(cut: c)
     }
 
+    // MARK: watching the cut list (Claude, an editor, another tool)
+    private func cutMTime() -> Date? {
+        guard let editDir else { return nil }
+        let path = "\(editDir)/cuts/\(cut).yaml"
+        return (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+    }
+
+    private func startWatching() {
+        watchTimer?.invalidate()
+        watchTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in await self?.checkForOutsideChange() }
+        }
+    }
+
+    private func checkForOutsideChange() async {
+        guard !saving, editDir != nil else { return }
+        let m = cutMTime()
+        guard let m, m != watchedMTime else { return }
+        watchedMTime = m
+        try? await Task.sleep(for: .milliseconds(300))        // let the writer finish
+        await reloadKeepingPlace()
+    }
+
+    /// Re-read state without moving the playhead (outside change, or after a review).
+    func reloadKeepingPlace() async {
+        do {
+            let s = try await Backend.json(AppState.self, cli(["app", "state", "--cut", cut]))
+            state = s
+            watchedMTime = cutMTime()
+            await prepareReview()
+            await engine.load(plan: plan, canvas: s.project.canvas)
+            await refreshRenders()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func prepareReview() async {
+        rejected = []
+        showBefore = false
+        beforePlan = nil
+        guard let rv = state?.review, rv.pending, let base = rv.base_segments else { return }
+        if let body = try? JSONEncoder().encode(["segments": base]),
+           let st = try? await Backend.json(AppState.self, cli(["app", "preview", "--cut", cut]), stdin: body) {
+            beforePlan = st.plan
+        }
+        if let first = rv.changes.first, let t = first.t { engine.seek(max(0, t - 2)) }
+    }
+
+    func toggleReject(_ c: Change) { if rejected.contains(c.id) { rejected.remove(c.id) } else { rejected.insert(c.id) } }
+
+    func setBefore(_ before: Bool) async {
+        guard before != showBefore, let s = state else { return }
+        showBefore = before
+        await engine.load(plan: plan, canvas: s.project.canvas)
+    }
+
+    func jump(to c: Change) {
+        if let t = c.t { engine.seek(max(0, t - 2), play: true) }
+    }
+
+    /// Finish the review: rejected changes are undone, the rest kept. all: true = accept / reject everything.
+    func finishReview(rejectAll: Bool = false) async {
+        guard let rv = state?.review, let old = state?.segments else { return }
+        let ids = rejectAll ? rv.changes.map { $0.id } : Array(rejected)
+        saving = true
+        defer { saving = false }
+        do {
+            let body = try JSONEncoder().encode(["rejected": ids])
+            let s = try await Backend.json(AppState.self, cli(["app", "resolve", "--cut", cut]), stdin: body)
+            if s.segments != old { undoStack.append(old); redoStack = [] }
+            state = s
+            watchedMTime = cutMTime()
+            await prepareReview()
+            await engine.load(plan: s.plan, canvas: s.project.canvas)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    // MARK: fine-tuning
+    /// Move a shot's start or end by whole frames (1/30 s).
+    func nudge(segment i: Int, edge: String, frames: Int) async {
+        guard var segs = state?.segments, i < segs.count, let v = segs[i][edge]?.double,
+              let a = segs[i]["in"]?.double, let b = segs[i]["out"]?.double else { return }
+        var nv = ((v + Double(frames) / 30.0) * 1000).rounded() / 1000
+        if edge == "in" { nv = min(max(0, nv), b - 0.1) } else { nv = max(nv, a + 0.1) }
+        segs[i][edge] = .number(nv)
+        if segs[i]["max_out"] != nil, edge == "out" { segs[i]["max_out"] = .number(max(nv, segs[i]["max_out"]?.double ?? nv)) }
+        await commit(segs)
+    }
+
+    // MARK: context for Claude (work/app/context.json)
+    private var lastContextWrite = Date.distantPast
+    func writeContext(drawing: String? = nil, force: Bool = false) {
+        guard let editDir, let plan = state?.plan else { return }
+        if !force, Date().timeIntervalSince(lastContextWrite) < 1.0 { return }
+        lastContextWrite = Date()
+        let t = engine.time
+        var shot: [String: Any]? = nil
+        if let r = plan.ranges.first(where: { t >= $0.t && t < $0.t + $0.dur }) {
+            shot = ["index": r.i, "number": r.i + 1, "label": r.label, "source": r.source,
+                    "source_time": ((r.start + (t - r.t) * r.speed) * 1000).rounded() / 1000,
+                    "in": r.start, "out": r.end,
+                    "subtitles": r.subs.map { ["zh": $0.zh, "en": $0.en] }]
+        }
+        var ctx: [String: Any] = ["cut": cut, "cut_list": "cuts/\(cut).yaml", "edit_dir": editDir,
+                                  "playhead": (t * 100).rounded() / 100, "film_length": plan.total,
+                                  "updated": ISO8601DateFormatter().string(from: Date()),
+                                  "review_pending": reviewing]
+        if let shot { ctx["shot"] = shot }
+        if let sel = selection { ctx["selected_shot"] = sel + 1 }
+        if let drawing { ctx["drawing"] = drawing; lastDrawing = drawing } else if let d = lastDrawing { ctx["drawing"] = d }
+        let dir = "\(editDir)/work/app"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if let data = try? JSONSerialization.data(withJSONObject: ctx, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: dir + "/context.json"), options: .atomic)
+        }
+    }
+    private var lastDrawing: String?
+
+    /// Send a request to Claude, anchored to where the user is.
+    func tellClaude(_ text: String, drawing: String? = nil) {
+        writeContext(drawing: drawing, force: true)
+        let t = engine.time
+        var where_ = "[at \(timecode(t))"
+        if let i = segmentIndex(at: t), let r = state?.plan?.ranges[i] { where_ += ", shot \(i + 1) “\(r.label)”" }
+        where_ += "]"
+        var msg = "\(where_) \(text)"
+        if let drawing { msg += " [I drew on this frame: \(drawing)]" }
+        claude.say(msg)
+    }
+
     func refreshRenders() async {
         if let r = try? await Backend.json(RendersReply.self, cli(["app", "renders"])) { renders = r.renders }
     }
 
     // MARK: editing
     private func commit(_ segments: [JSON], recordUndo: Bool = true) async {
-        guard let old = state?.segments else { return }
+        guard let old = state?.segments, !reviewing else { return }
         if recordUndo { undoStack.append(old); redoStack = [] }
         saving = true
         defer { saving = false }
@@ -104,6 +245,7 @@ final class Store: ObservableObject {
             let s = try await Backend.json(AppState.self, cli(["app", "save", "--cut", cut]), stdin: body)
             state = s
             error = nil
+            watchedMTime = cutMTime()
             await engine.load(plan: s.plan, canvas: s.project.canvas)
         } catch {
             if recordUndo { _ = undoStack.popLast() }

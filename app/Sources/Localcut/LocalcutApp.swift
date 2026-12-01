@@ -162,6 +162,55 @@ enum Debug {
             trace("ST removeSentence: shots=\(store.state?.plan?.ranges.count ?? -1) \(labels())")
             await store.undo()
         }
+        // end to end: ask the embedded Claude for a change → its edit shows up for review
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_CLAUDE"] != nil {
+            for _ in 0..<40 where !store.claude.running { try? await Task.sleep(for: .milliseconds(500)) }
+            try? await Task.sleep(for: .seconds(6))                       // let Claude Code finish starting
+            store.engine.seek(10.0)
+            try? await Task.sleep(for: .milliseconds(500))
+            store.tellClaude("Make this last shot about one second shorter.")
+            for _ in 0..<240 where !store.reviewing { try? await Task.sleep(for: .milliseconds(500)) }
+            trace("ST claude review: pending=\(store.reviewing) changes=\((store.review?.changes ?? []).map { "\($0.label): \($0.detail)" })")
+            store.claude.view.selectAll()
+            try? (store.claude.view.getSelection() ?? "").write(toFile: dir + "/terminal.txt", atomically: true, encoding: .utf8)
+            snapshot(to: dir + "/5-claude")
+            trace("ST done (claude)")
+            return
+        }
+                // review flow: someone else (Claude) edits the cut list file → the app shows the changes
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_REVIEW"] != nil, let editDir = store.editDir,
+           var segs = store.state?.segments, segs.count >= 3 {
+            let moved = segs.remove(at: 0); segs.insert(moved, at: 2)                    // move shot 1 → 3
+            if let out = segs[0]["out"]?.double, let inn = segs[0]["in"]?.double {    // trim the new first shot
+                segs[0]["out"] = .number(inn + (out - inn) * 0.6)
+            }
+            segs.removeLast()                                                          // remove the last one
+            let json = try! JSONEncoder().encode(["grade": JSON.string("base"), "segments": JSON.array(segs)])
+            try? json.write(to: URL(fileURLWithPath: "\(editDir)/cuts/\(store.cut).yaml"))   // JSON is valid YAML
+            for _ in 0..<20 where !store.reviewing { try? await Task.sleep(for: .milliseconds(500)) }
+            let rv = store.review
+            trace("ST review: pending=\(store.reviewing) changes=\((rv?.changes ?? []).map { "\($0.label):\($0.kinds.joined(separator: "+"))" })")
+            try? await Task.sleep(for: .seconds(1.5))
+            snapshot(to: dir + "/3-review")
+            await store.setBefore(true)
+            trace("ST before: total=\(store.plan?.total ?? -1)")
+            await store.setBefore(false)
+            trace("ST after: total=\(store.plan?.total ?? -1)")
+            if let removal = rv?.changes.first(where: { $0.isRemoval }) { store.toggleReject(removal) }   // keep that shot
+            await store.finishReview()
+            trace("ST resolved: pending=\(store.reviewing) shots=\(store.state?.plan?.ranges.count ?? -1) \(labels())")
+            await store.nudge(segment: 0, edge: "out", frames: 3)
+            trace("ST nudge: first out=\(store.state?.segments.first?["out"]?.double ?? -1)")
+            store.selection = 0
+            trace("ST claude running=\(store.claude.running) note=\(store.claude.exitNote ?? "-")")
+            try? await Task.sleep(for: .seconds(8))
+            snapshot(to: dir + "/4-after")
+            store.claude.view.selectAll()
+            let text = store.claude.view.getSelection() ?? "(empty)"
+            try? text.write(toFile: dir + "/terminal.txt", atomically: true, encoding: .utf8)
+            trace("ST done (review)")
+            return
+        }
         store.engine.seek(1.0)
         try? await Task.sleep(for: .seconds(1))
         snapshot(to: dir + "/1-loaded")
