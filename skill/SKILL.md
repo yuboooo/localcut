@@ -130,7 +130,9 @@ segments:
   subs: [[214.0, 214.8, "大家好！", "Hi everyone!"]]   # [src_t0, src_t1, Chinese, English]; "" allowed
   captions: [{style: Title, text: "Line 1\\N{\\fs32}Line 2", at: 0.3, dur: 3.6, fade: [500, 400]}]
   # optional: max_out, anchor (start on a bar), bars (exactly N bars), speed, gain_db, mute, hold (freeze s),
-  #           fit: blur|black|crop (orientation mismatch; prefer a matching-orientation shot when one exists), grade (preset or raw filter), quiet_music (duck music to quiet_db)
+  #           fit: blur|black|crop (orientation mismatch; prefer a matching-orientation shot when one exists), grade (preset or raw filter), quiet_music (duck music to quiet_db),
+  #           zoom: [[t, cx, cy, scale], …] camera moves inside the shot (t s into the shot, cx/cy 0–1 point to
+  #           centre, scale ≥ 1; eased between keyframes) — punch in on the part of a screen recording that matters
 ```
 Caption styles: Sub, SubEN, Title, Day, Genre, Quote, Credits, End. Full reference: `<repo>/README.md` → "Cut lists".
 Dialogue `subs` come from the transcript words (`edit/work/transcripts/<stem>.json`); fix mis-heard words by hand.

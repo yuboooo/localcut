@@ -296,7 +296,11 @@ segments:
 Other fields: `speed`, `mute`, `hold` (freeze last frame, s), `bars` (b-roll of exactly N bars), `grade`
 (preset name or raw ffmpeg filter), `overlays` — graphics on top of the segment:
 `[{file: work/overlays/<name>, at: 0.5, dur: 2.0, fps: 30}]` (`file` is a PNG or a folder of PNG frames
-`0001.png …`, `at` seconds after the segment starts, `dur` defaults to the rest of the segment). Caption styles: `Sub`, `SubEN`, `Title`, `Day`, `Genre`, `Quote`,
+`0001.png …`, `at` seconds after the segment starts, `dur` defaults to the rest of the segment), and `zoom` —
+camera moves inside a shot (punch in on a detail, pan, pull back): keyframes `[t, cx, cy, scale]`, e.g.
+`zoom: [[0, 0.5, 0.5, 1], [1.2, 0.72, 0.3, 2.2], [3, 0.72, 0.3, 2.2], [3.8, 0.5, 0.5, 1]]` (`t` seconds into the
+shot, `cx`/`cy` the point to centre as a fraction of the frame, `scale` ≥ 1; eased between keyframes). Ideal for
+screen recordings. Preview and render both apply it; the FCPXML timeline does not carry it yet. Caption styles: `Sub`, `SubEN`, `Title`, `Day`, `Genre`, `Quote`,
 `Credits`, `End` (override in a style's `[subtitles.styles.<Name>]`).
 
 How planning works:

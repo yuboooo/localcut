@@ -226,7 +226,7 @@ final class PreviewEngine {
         // frame fitting: orientation + canvas fill
         let size = CGSize(width: canvas.width, height: canvas.height)
         let info = trackInfo
-        let lookup = segs.map { (start: $0.0.start.seconds, end: $0.0.end.seconds, path: $0.1, fit: $0.2.fit) }
+        let lookup = segs.map { (start: $0.0.start.seconds, end: $0.0.end.seconds, path: $0.1, fit: $0.2.fit, zoom: $0.2.zoom) }
         let handler: @Sendable (AVAsynchronousCIImageFilteringRequest) -> Void = { request in
             let t = request.compositionTime.seconds
             let seg = lookup.first(where: { t >= $0.start - 0.001 && t < $0.end + 0.001 }) ?? lookup.last
@@ -235,7 +235,12 @@ final class PreviewEngine {
             if let seg, let (tf, _) = info[seg.path], !img.extent.isEmpty, !img.extent.isInfinite {
                 img = img.transformed(by: tf)
                 img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
-                img = PreviewEngine.fit(img, into: size, mode: seg.fit)
+                if let z = seg.zoom, !z.isEmpty {
+                    img = PreviewEngine.fit(img, into: size, mode: "crop")
+                    img = PreviewEngine.zoom(img, canvas: size, keys: z, at: t - seg.start)
+                } else {
+                    img = PreviewEngine.fit(img, into: size, mode: seg.fit)
+                }
             }
             var out = img.cropped(to: canvasRect)
             // AVFoundation raises (and the app dies) if the result is empty / infinite — always hand back a frame
@@ -268,6 +273,32 @@ final class PreviewEngine {
                           toleranceBefore: .zero, toleranceAfter: .zero)
         setTime(player.currentTime().seconds)
         if wasPlaying { player.play() }
+    }
+
+    /// The cut list's `zoom` at time `t` into the shot, same easing as the renderer (render.zoom_filter):
+    /// keyframes [t, cx, cy, scale], smoothstep between them, held before the first and after the last.
+    nonisolated static func zoomValue(_ keys: [[Double]], at t: Double) -> (cx: Double, cy: Double, s: Double) {
+        let k = keys.filter { $0.count >= 4 }.sorted { $0[0] < $1[0] }
+        guard let first = k.first, let last = k.last else { return (0.5, 0.5, 1) }
+        func v(_ a: [Double]) -> (Double, Double, Double) { (min(1, max(0, a[1])), min(1, max(0, a[2])), max(1, a[3])) }
+        if t <= first[0] { return v(first) }
+        for (a, b) in zip(k, k.dropFirst()) where t < b[0] {
+            let u = (t - a[0]) / max(1e-3, b[0] - a[0]), e = u * u * (3 - 2 * u)
+            let (x0, y0, s0) = v(a), (x1, y1, s1) = v(b)
+            return (x0 + (x1 - x0) * e, y0 + (y1 - y0) * e, s0 + (s1 - s0) * e)
+        }
+        return v(last)
+    }
+
+    nonisolated static func zoom(_ img: CIImage, canvas size: CGSize, keys: [[Double]], at t: Double) -> CIImage {
+        let z = zoomValue(keys, at: t)
+        guard z.s > 1.0001 else { return img }
+        let w = size.width / z.s, h = size.height / z.s
+        let x0 = min(max(0, z.cx * size.width - w / 2), size.width - w)
+        let yTop = min(max(0, z.cy * size.height - h / 2), size.height - h)
+        let y0 = size.height - yTop - h                          // Core Image's origin is bottom-left
+        return img.transformed(by: CGAffineTransform(translationX: -x0, y: -y0))
+                  .transformed(by: CGAffineTransform(scaleX: z.s, y: z.s))
     }
 
     nonisolated static func fit(_ img: CIImage, into size: CGSize, mode: String?) -> CIImage {
