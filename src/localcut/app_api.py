@@ -696,7 +696,8 @@ def ingest_with_progress(L: Layout) -> None:
     # measured on Apple Silicon: speech ≈ 4 s per minute of audio, shots ≈ 1/3 of real time
     w_tr, w_sc = 4 / 60, 1 / 3
     budget = total_media * (w_tr + w_sc) + 5
-    done_s = 0.0
+    done_s = 0.0          # all finished work, including what earlier runs did (shown as progress)
+    done_now = 0.0        # work done by this run (used for the time estimate)
     started = time.time()
 
     smooth = {"eta": None}
@@ -707,7 +708,8 @@ def ingest_with_progress(L: Layout) -> None:
     def emit(stage, file=None, done=0, total=0, note=None):
         frac = min(0.999, done_s / budget) if stage != "done" else 1.0
         elapsed = time.time() - started
-        raw = (elapsed / frac - elapsed) if frac > 0.03 else budget - done_s
+        left = max(0.0, budget - done_s)
+        raw = left * (elapsed / done_now) if done_now > 1 else left
         prev = smooth["eta"]
         # smoothed, and never jumping up by much: a countdown people can trust
         eta = 0 if stage == "done" else (raw if prev is None else min(prev + 5, 0.6 * prev + 0.4 * raw))
@@ -730,9 +732,8 @@ def ingest_with_progress(L: Layout) -> None:
             transcribe.transcribe_one(v, base, verbose=False)
         except Exception as e:                                      # noqa: BLE001 — one bad file mustn't stop the rest
             emit("warning", v.name, k, len(videos), note=f"couldn't transcribe: {e}")
-        done_s += 0 if cached else durs[v] * w_tr
-        if cached:
-            budget -= durs[v] * w_tr
+        done_s += durs[v] * w_tr
+        done_now += 0 if cached else durs[v] * w_tr
     emit("speech", None, len(videos), len(videos))
     for k, v in enumerate(videos):
         emit("shots", v.name, k, len(videos))
@@ -742,9 +743,8 @@ def ingest_with_progress(L: Layout) -> None:
                 scenes.process_video(v, base, "adaptive", None, 0.6, 3)
         except Exception as e:                                      # noqa: BLE001
             emit("warning", v.name, k, len(videos), note=f"couldn't detect shots: {e}")
-        done_s += 0 if cached else durs[v] * w_sc
-        if cached:
-            budget -= durs[v] * w_sc
+        done_s += durs[v] * w_sc
+        done_now += 0 if cached else durs[v] * w_sc
     emit("shots", None, len(videos), len(videos))
     emit("reading", None, 0, 1)
     scenes.pack_scenes(base)
