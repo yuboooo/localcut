@@ -59,6 +59,9 @@ Run commands from the project's edit dir or pass `--edit-dir`.
 - Every generated file and folder name is English / ASCII (`cut-sheet-v2.md`, not a translated name), even when
   the film and the conversation are in another language. Content inside files may be in any language.
 - If `localcut status` reports old-layout files, offer `localcut migrate` (dry run first, then `--yes`).
+- The user may edit in the Mac app (`localcut open`) or the review app: reorder / remove shots, edit subtitles,
+  accept AI changes, export. The Mac app's AI requests run `localcut app propose`, which briefs a headless agent
+  to edit a proposal copy of the cut list only.
 - The user can reorder / remove shots and start draft, final, check and export runs from the review app. Always
   re-read `cuts/<cut>.yaml` and `localcut status` before changing anything — never overwrite their edits with an
   older copy you remember.

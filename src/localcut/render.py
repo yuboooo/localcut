@@ -835,12 +835,17 @@ def build_final_composite(
     # Each overlay: PTS-shift so its frame 0 lands at start_in_output, scale to the base frame (drafts are 720p,
     # finals full size), then composite it during its window.
     current = "[0:v]"
+    bw, bh = (OUTPUT["long"], OUTPUT["short"])
+    if has_overlays:
+        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                                "-of", "csv=p=0", str(base_path)], capture_output=True, text=True).stdout.strip()
+        if "," in probe:
+            bw, bh = (int(x) for x in probe.split(",")[:2])
     for idx, ov in enumerate(overlays, start=1):
         t = float(ov["start_in_output"])
         end = t + float(ov["duration"])
-        filter_parts.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{t}/TB[r{idx}]")
-        filter_parts.append(f"[r{idx}]{current}scale2ref=w=main_w:h=main_h[a{idx}][b{idx}]")
-        filter_parts.append(f"[b{idx}][a{idx}]overlay=enable='between(t,{t:.3f},{end:.3f})':eof_action=pass[v{idx}]")
+        filter_parts.append(f"[{idx}:v]format=rgba,scale={bw}:{bh},setpts=PTS-STARTPTS+{t}/TB[a{idx}]")
+        filter_parts.append(f"{current}[a{idx}]overlay=enable='between(t,{t:.3f},{end:.3f})':eof_action=pass[v{idx}]")
         current = f"[v{idx}]"
 
     # Subtitles LAST — Rule 1

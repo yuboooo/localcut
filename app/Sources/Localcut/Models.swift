@@ -1,0 +1,146 @@
+import Foundation
+
+// Mirrors `localcut app state` (src/localcut/app_api.py). Times in `Plan` are on the output timeline.
+
+struct AppState: Decodable {
+    var project: ProjectInfo
+    var cut: String
+    var segments: [JSON]
+    var plan: Plan?
+    var problems: [String]
+    var hints: [Hint]
+}
+
+struct ProjectInfo: Decodable {
+    var name: String
+    var title: String
+    var edit_dir: String
+    var cuts: [String]
+    var canvas: Canvas
+    var exports: String
+}
+
+struct Canvas: Decodable {
+    var width: Double
+    var height: Double
+    var fps: String
+}
+
+struct Plan: Decodable {
+    var ranges: [PlanRange]
+    var captions: [Caption]
+    var overlays: [Overlay]
+    var music: Music?
+    var total: Double
+}
+
+struct PlanRange: Decodable, Identifiable {
+    var i: Int
+    var source: String
+    var path: String?
+    var start: Double
+    var end: Double
+    var speed: Double
+    var hold: Double
+    var t: Double
+    var dur: Double
+    var fit: String?
+    var mute: Bool
+    var gain_db: Double
+    var label: String
+    var type: String
+    var subs: [Sub]
+    var thumb: String?
+    var heard: String
+    var id: Int { i }
+}
+
+struct Sub: Decodable, Hashable {
+    var t0: Double
+    var t1: Double
+    var zh: String
+    var en: String
+    var src0: Double
+    var src1: Double
+}
+
+struct Caption: Decodable, Hashable {
+    var start: Double
+    var end: Double
+    var style: String
+    var text: String
+}
+
+struct Overlay: Decodable, Hashable {
+    var file: String
+    var start_in_output: Double
+    var duration: Double
+    var fps: Double
+    var frames: [String]
+}
+
+struct Music: Decodable {
+    var path: String
+    var start: Double
+    var gain_db: Double
+    var duck_db: Double
+    var fade_in: Double?
+    var fade_out: Double?
+    var end_at: Double?
+}
+
+struct Hint: Decodable, Hashable {
+    var segment: Int
+    var line: Int
+    var kind: String
+    var text: String
+}
+
+struct Proposal: Decodable {
+    var id: String
+    var summary: String
+    var changed: Bool
+    var state: AppState?
+}
+
+struct RenderItem: Decodable, Identifiable, Hashable {
+    var name: String
+    var path: String
+    var cut: String
+    var version: Int
+    var mode: String
+    var nomusic: Bool
+    var outdated: Bool?
+    var exported: Bool
+    var mtime: Double
+    var id: String { name }
+    var label: String { "\(mode == "final" ? "Final" : "Draft") \(version)\(nomusic ? " · no music" : "")" }
+}
+
+struct RendersReply: Decodable {
+    var renders: [RenderItem]
+    var exports: String
+}
+
+struct ProjectEntry: Decodable, Identifiable, Hashable {
+    var edit_dir: String
+    var name: String
+    var id: String { edit_dir }
+}
+
+struct ProjectsReply: Decodable { var projects: [ProjectEntry] }
+
+struct ErrorReply: Decodable { var error: String }
+
+/// Strips CJK/ASS markup from caption text for on-screen preview ("Title\\N{\\fs32}SUB" → "Title\nSUB").
+func plainCaption(_ s: String) -> String {
+    var out = s.replacingOccurrences(of: "\\N", with: "\n")
+    while let r = out.range(of: "\\{[^}]*\\}", options: .regularExpression) { out.removeSubrange(r) }
+    return out
+}
+
+func timecode(_ t: Double) -> String {
+    guard t.isFinite else { return "–" }
+    let m = Int(t) / 60, s = Int(t) % 60
+    return String(format: "%d:%02d", m, s)
+}

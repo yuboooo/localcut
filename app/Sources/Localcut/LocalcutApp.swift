@@ -1,0 +1,149 @@
+import SwiftUI
+import AppKit
+
+@main
+struct LocalcutApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+
+    var body: some Scene {
+        // The main window is created by AppDelegate (AppKit) so it also appears when the app is launched in the
+        // background (e.g. by an agent); SwiftUI only opens a WindowGroup window once the app becomes active.
+        Settings { EmptyView() }
+            .commands {
+                CommandGroup(replacing: .newItem) {
+                    Button("Open Folder…") { AppDelegate.shared?.openPanel() }.keyboardShortcut("o")
+                }
+                CommandMenu("Playback") {
+                    Button("Play / Pause") { AppDelegate.shared?.store.engine.toggle() }.keyboardShortcut("k", modifiers: [])
+                    Button("Back 2 Seconds") { AppDelegate.shared?.store.engine.step(-2) }.keyboardShortcut("j", modifiers: [])
+                    Button("Forward 2 Seconds") { AppDelegate.shared?.store.engine.step(2) }.keyboardShortcut("l", modifiers: [])
+                }
+            }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    static weak var shared: AppDelegate?
+    let store = Store()
+    var window: NSWindow?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        AppDelegate.shared = self
+        Debug.store = store
+        NSApp.setActivationPolicy(.regular)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: false)
+        w.title = "localcut"
+        w.titlebarAppearsTransparent = false
+        w.toolbarStyle = .unified
+        w.minSize = NSSize(width: 960, height: 640)
+        let host = NSHostingView(rootView: RootView().environmentObject(store))
+        host.sceneBridgingOptions = [.toolbars, .title]          // SwiftUI .toolbar / .navigationTitle → this window
+        w.contentView = host
+        w.setFrameAutosaveName("localcut.main")
+        if !w.setFrameUsingName("localcut.main") { w.center() }
+        w.isReleasedWhenClosed = false
+        w.makeKeyAndOrderFront(nil)
+        window = w
+        NSApp.activate()
+        // Development aid: LOCALCUT_SNAPSHOT=/dir writes the window (and the current video frame) as PNGs.
+        //   (or: defaults write dev.localcut.app LocalcutSnapshot /dir)
+        if let dir = ProcessInfo.processInfo.environment["LOCALCUT_SNAPSHOT"] ?? UserDefaults.standard.string(forKey: "LocalcutSnapshot") {
+            let delay = Double(ProcessInfo.processInfo.environment["LOCALCUT_SNAPSHOT_DELAY"] ?? "")
+                ?? (UserDefaults.standard.object(forKey: "LocalcutSnapshotDelay") as? Double) ?? 10
+            Debug.activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "snapshot")
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: dir + "/0-launched", contents: nil)
+            let t = Timer(timeInterval: delay, repeats: false) { _ in
+                FileManager.default.createFile(atPath: dir + "/1-timer", contents: nil)
+                Task { @MainActor in Debug.snapshot(to: dir) }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            DispatchQueue.main.async { FileManager.default.createFile(atPath: dir + "/0b-mainqueue", contents: nil) }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { window?.makeKeyAndOrderFront(nil) }
+        return true
+    }
+
+    func openPanel() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true; p.canChooseFiles = false
+        if p.runModal() == .OK, let u = p.url { Task { await store.open(u.path) } }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        Group {
+            if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
+        }
+        .frame(minWidth: 960, minHeight: 640)
+        .task {
+            let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
+            if let dir = args.first { await store.open(dir) }
+            else if let last = UserDefaults.standard.string(forKey: "lastProject"),
+                    FileManager.default.fileExists(atPath: last + "/project.toml") { await store.open(last) }
+        }
+    }
+}
+
+/// Append a line to $LOCALCUT_SNAPSHOT/trace.txt (development only; no-op otherwise).
+func trace(_ msg: String) {
+    guard let dir = ProcessInfo.processInfo.environment["LOCALCUT_SNAPSHOT"] else { return }
+    let line = "\(String(format: "%.2f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000))) \(Thread.isMainThread ? "M" : "-") \(msg)\n"
+    let url = URL(fileURLWithPath: dir + "/trace.txt")
+    if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
+    else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+}
+
+@MainActor
+enum Debug {
+    static weak var store: Store?
+    static var activity: NSObjectProtocol?
+    static func snapshot(to dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let info = "windows=\(NSApp.windows.map { "\($0.className) vis=\($0.isVisible) \($0.frame)" }) store=\(store != nil) state=\(store?.state != nil) err=\(store?.error ?? "-") dur=\(store?.engine.duration ?? -1)\n"
+        try? info.write(toFile: dir + "/info.txt", atomically: true, encoding: .utf8)
+        FileHandle.standardError.write("windows=\(NSApp.windows.map { "\($0.className) vis=\($0.isVisible) occl=\($0.occlusionState.contains(.visible)) \($0.frame)" }) store=\(store != nil) active=\(NSApp.isActive)\n".data(using: .utf8)!)
+        for (k, w) in NSApp.windows.enumerated() where w.isVisible {
+            guard let v = w.contentView?.superview ?? w.contentView,
+                  let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/window-\(k).png"))
+            // layer render (captures layer-backed content such as split views)
+            if let cv = w.contentView, let layer = cv.layer {
+                let scale = w.backingScaleFactor
+                let W = Int(cv.bounds.width * scale), H = Int(cv.bounds.height * scale)
+                if let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0,
+                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    ctx.scaleBy(x: scale, y: scale)
+                    if !cv.isFlipped { } else { ctx.translateBy(x: 0, y: cv.bounds.height); ctx.scaleBy(x: 1, y: -1) }
+                    layer.render(in: ctx)
+                    if let img = ctx.makeImage() {
+                        try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?
+                            .write(to: URL(fileURLWithPath: "\(dir)/layer-\(k).png"))
+                    }
+                }
+            }
+        }
+        if let store {
+            let t = store.engine.time
+            Task {
+                if let img = await store.engine.snapshot(at: t) {
+                    let rep = NSBitmapImageRep(cgImage: img)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/frame.png"))
+                }
+                try? "frame done t=\(t)\n".write(toFile: dir + "/frame.txt", atomically: true, encoding: .utf8)
+                FileHandle.standardError.write("snapshot done t=\(t) dur=\(store.engine.duration) err=\(store.error ?? "-")\n".data(using: .utf8)!)
+            }
+        }
+    }
+}
