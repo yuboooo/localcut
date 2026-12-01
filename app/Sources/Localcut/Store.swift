@@ -29,6 +29,8 @@ final class Store: ObservableObject {
     @Published var prepWarnings: [String] = []
     @Published var prepFinishedAt: Date?
     @Published var needsPrep = false
+    @Published var settings: ProjectSettings?
+    @Published var showSettings = false
     private var prepTask: Task<Void, Never>?
     private var prepStarted = Date()
 
@@ -364,6 +366,20 @@ final class Store: ObservableObject {
         var msg = "\(where_) \(text)"
         if let drawing { msg += " [I drew on this frame: \(drawing)]" }
         claude.say(msg)
+    }
+
+    func loadSettings() async {
+        settings = try? await server.json(ProjectSettings.self, "settings", baseArgs())
+    }
+
+    /// Change one or more project settings; applied right away (the film is re-planned and the preview rebuilt).
+    func updateSettings(_ changes: [String: JSON]) async {
+        do {
+            let r = try await server.json(SettingsReply.self, "set_settings", baseArgs(body: .object(changes)))
+            settings = r.settings
+            await apply(r.state)
+            Task { await loadRecent() }
+        } catch { self.error = error.localizedDescription; await loadSettings() }
     }
 
     func loadHistory() async {

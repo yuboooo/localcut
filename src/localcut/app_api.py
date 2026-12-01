@@ -27,6 +27,7 @@ history, plans, and answers with the new state. All times in "plan" are on the o
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import json
 import os
@@ -696,6 +697,91 @@ def ingest_with_progress(L: Layout) -> None:
     emit("done", None, 1, 1, note="ready")
 
 
+# ---------------------------------------------------------------- project settings
+
+
+def _toml_literal(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(float(v)) if isinstance(v, float) else str(v)
+    return json.dumps(str(v), ensure_ascii=False)
+
+
+def toml_set(text: str, section: str, key: str, value) -> str:
+    """Set `key = value` in `[section]`, keeping every comment and other line (adds the section/key if missing)."""
+    lines = text.splitlines()
+    start = next((k for k, ln in enumerate(lines) if ln.strip() == f"[{section}]"), None)
+    if start is None:
+        return text.rstrip("\n") + f"\n\n[{section}]\n{key} = {_toml_literal(value)}\n"
+    end = next((k for k in range(start + 1, len(lines)) if lines[k].lstrip().startswith("[")), len(lines))
+    pat = re.compile(rf"^(\s*){re.escape(key)}\s*=\s*([^#]*?)(\s*#.*)?$")
+    for k in range(start + 1, end):
+        m = pat.match(lines[k])
+        if m:
+            lines[k] = f"{m.group(1)}{key} = {_toml_literal(value)}{m.group(3) or ''}"
+            return "\n".join(lines) + "\n"
+    lines.insert(start + 1, f"{key} = {_toml_literal(value)}")
+    return "\n".join(lines) + "\n"
+
+
+def get_settings(L: Layout) -> dict:
+    import tomllib
+    cfg = C.load(L.edit)
+    raw = tomllib.loads(L.project_toml.read_text(encoding="utf-8"))
+    music_files = sorted(p.name for p in L.music.glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".aac", ".flac", ".aiff"))\
+        if L.music.is_dir() else []
+    m = cfg["music"]
+    return {"name": L.project_name, "style": raw.get("project", {}).get("style", ""),
+            "orientation": cfg["output"].get("orientation", "landscape"),
+            "music": {"file": Path(m.get("file") or "").name or None, "bed_db": float(m.get("bed_db", -14)),
+                      "duck_db": float(m.get("duck_db", -26))},
+            "music_files": music_files, "styles": [n for n, _, _ in C.list_styles(cfg)]}
+
+
+def set_settings(L: Layout, cut: str, body: dict) -> dict:
+    """Change project settings from the app; returns the new state (re-planned: music and shape affect the plan)."""
+    from .layout import slug
+    text = L.project_toml.read_text(encoding="utf-8")
+    if "name" in body:
+        text = toml_set(text, "project", "name", slug(str(body["name"])) or L.project_name)
+    if "style" in body:
+        styles = {n for n, _, _ in C.list_styles(C.load(L.edit))}
+        parts = [x for x in str(body["style"] or "").split("+") if x]
+        if any(x not in styles for x in parts):
+            raise ValueError(f"unknown style: {body['style']}")
+        text = toml_set(text, "project", "style", "+".join(parts))
+    if body.get("orientation") in ("landscape", "portrait"):
+        text = toml_set(text, "output", "orientation", body["orientation"])
+    if "music_import" in body:                          # copy a track into music/ (never move the user's file)
+        src = Path(str(body["music_import"])).expanduser()
+        if not src.is_file():
+            raise ValueError(f"not a file: {src}")
+        L.music.mkdir(parents=True, exist_ok=True)
+        dst = L.music / src.name
+        if not dst.exists():
+            shutil.copy2(src, dst)
+        body = {**body, "music_file": dst.name}
+    if "music_file" in body:
+        name = body["music_file"]
+        if name:
+            f = L.music / Path(str(name)).name
+            if not f.is_file():
+                raise ValueError(f"no such track in music/: {name}")
+            if not L.beats_json(f).exists():               # the planner cuts to the beat: analyse once
+                from . import beats
+                with contextlib.redirect_stdout(sys.stderr):
+                    beats.main([str(f), "--edit-dir", str(L.edit)])
+            text = toml_set(text, "music", "file", f"music/{f.name}")
+        else:
+            text = toml_set(text, "music", "file", "")
+    for key in ("bed_db", "duck_db"):
+        if key in body:
+            text = toml_set(text, "music", key, round(float(body[key]), 1))
+    L.project_toml.write_text(text, encoding="utf-8")
+    return {"settings": get_settings(L), "state": state(L, cut, write_plan=True)}
+
+
 # ---------------------------------------------------------------- resident server
 
 
@@ -723,6 +809,10 @@ def _dispatch(method: str, a: dict):
         return resolve(L, cut, body)
     if method == "context":
         return write_context(L, cut, body)
+    if method == "settings":
+        return get_settings(L)
+    if method == "set_settings":
+        return set_settings(L, cut, body)
     if method == "history":
         return history(L, cut)
     if method == "restore":

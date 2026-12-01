@@ -255,3 +255,15 @@ func duration(_ s: Double) -> String {
     if m >= 1 { return "\(m) min" }
     return "\(Int(s)) s"
 }
+
+struct ProjectSettings: Decodable, Equatable {
+    struct MusicSettings: Decodable, Equatable { var file: String?; var bed_db: Double; var duck_db: Double }
+    var name: String
+    var style: String
+    var orientation: String
+    var music: MusicSettings
+    var music_files: [String]
+    var styles: [String]
+}
+
+struct SettingsReply: Decodable { var settings: ProjectSettings; var state: AppState }

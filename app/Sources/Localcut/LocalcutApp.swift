@@ -10,7 +10,10 @@ struct LocalcutApp: App {
         // background (e.g. by an agent); SwiftUI only opens a WindowGroup window once the app becomes active.
         Settings { EmptyView() }
             .commands {
-                CommandGroup(replacing: .appSettings) {}              // no empty Settings window
+                CommandGroup(replacing: .appSettings) {
+                    Button("Project Settings…") { if AppDelegate.shared?.store.state != nil { AppDelegate.shared?.store.showSettings = true } }
+                        .keyboardShortcut(",")
+                }
                 CommandGroup(replacing: .newItem) {
                     Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }.keyboardShortcut("n")
                     Button("Open…") { AppDelegate.shared?.openPanel() }.keyboardShortcut("o")
@@ -152,7 +155,22 @@ enum Debug {
     /// Drives the real Store actions on the opened project (use a throwaway copy) and writes trace + snapshots.
     static func selftest(dir: String) async {
         guard let store else { return }
-        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NEWPROJECT"] != nil {
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_SETTINGS"] != nil {
+            for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            store.showSettings = true
+            try? await Task.sleep(for: .seconds(2))
+            trace("ST SET loaded: \(store.settings.map { "name=\($0.name) style=\($0.style) shape=\($0.orientation) styles=\($0.styles)" } ?? "nil")")
+            snapshot(to: dir + "/set-1")
+            await store.updateSettings(["orientation": .string("portrait")])
+            trace("ST SET portrait: canvas=\(store.state?.project.canvas.width ?? 0)x\(store.state?.project.canvas.height ?? 0)")
+            await store.updateSettings(["style": .string(store.settings?.styles.first ?? "")])
+            trace("ST SET style: \(store.settings?.style ?? "-")")
+            await store.updateSettings(["orientation": .string("landscape"), "style": .string("")])
+            trace("ST SET back: shape=\(store.settings?.orientation ?? "-") style='\(store.settings?.style ?? "-")' canvas=\(store.state?.project.canvas.width ?? 0)")
+            trace("ST done (settings)")
+            return
+        }
+                if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NEWPROJECT"] != nil {
             for _ in 0..<40 where store.newProject == nil { try? await Task.sleep(for: .milliseconds(250)) }
             guard let info = store.newProject else { trace("ST NP: no sheet (error=\(store.error ?? "-"))"); return }
             trace("ST NP sheet: \(info.videos ?? -1) videos, \(Int(info.duration ?? 0)) s, name=\(info.name ?? "-"), shape=\(info.orientation ?? "-")")

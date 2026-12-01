@@ -36,14 +36,12 @@ struct NewProjectSheet: View {
                         Label("Portrait 9:16", systemImage: "rectangle.portrait").tag("portrait")
                     }
                     .pickerStyle(.segmented)
-                    Picker("Style", selection: $style) {
-                        Text("None").tag("")
-                        ForEach(info.styles ?? [], id: \.self) { Text($0).tag($0) }
-                    }
                 }
                 .formStyle(.grouped)
                 .scrollDisabled(true)
-                .frame(height: 150)
+                .frame(height: 106)
+                Text("Style, music and everything else can be set any time in Project Settings (⌘,).")
+                    .font(.caption).foregroundStyle(.secondary)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What happens next").font(.subheadline.weight(.semibold))
@@ -226,5 +224,97 @@ struct PrepDetails: View {
                 else { Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
         }
+    }
+}
+
+
+/// Project Settings (⌘,): everything that isn't the cut itself. Changes apply right away.
+struct SettingsSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var bed = -14.0
+    @State private var duck = -26.0
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Project Settings").font(.title2.weight(.semibold))
+            if let st = store.settings {
+                Form {
+                    Section {
+                        TextField("Name", text: $name, prompt: Text("my-film"))
+                            .onSubmit { change(["name": .string(name)]) }
+                        Picker("Shape", selection: Binding(get: { st.orientation }, set: { change(["orientation": .string($0)]) })) {
+                            Label("Landscape 16:9", systemImage: "rectangle").tag("landscape")
+                            Label("Portrait 9:16", systemImage: "rectangle.portrait").tag("portrait")
+                        }
+                        .pickerStyle(.segmented)
+                    } footer: {
+                        Text("The name is used for exported files.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section {
+                        Picker("Style", selection: Binding(get: { st.style }, set: { change(["style": .string($0)]) })) {
+                            Text("None").tag("")
+                            ForEach(st.styles, id: \.self) { Text($0).tag($0) }
+                            if !st.style.isEmpty, !st.styles.contains(st.style) { Text(st.style).tag(st.style) }
+                        }
+                    } footer: {
+                        Text("A style sets the colour look, subtitle look and music levels. The colour look shows in exports; the preview here shows the cut, subtitles and sound.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section("Music") {
+                        Picker("Track", selection: Binding(get: { st.music.file ?? "" }, set: { change(["music_file": .string($0)]) })) {
+                            Text("No music").tag("")
+                            ForEach(st.music_files, id: \.self) { Text($0).tag($0) }
+                        }
+                        Button("Add a Track…") { addTrack() }
+                        if st.music.file != nil {
+                            LabeledContent("Volume") {
+                                Slider(value: $bed, in: -36...0, step: 1) { e in if !e { change(["bed_db": .number(bed)]) } }
+                                    .frame(width: 180)
+                                Text("\(Int(bed)) dB").monospacedDigit().frame(width: 52, alignment: .trailing)
+                            }
+                            LabeledContent("Under speech") {
+                                Slider(value: $duck, in: -48...(-6), step: 1) { e in if !e { change(["duck_db": .number(duck)]) } }
+                                    .frame(width: 180)
+                                Text("\(Int(duck)) dB").monospacedDigit().frame(width: 52, alignment: .trailing)
+                            }
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .disabled(busy)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+            }
+            HStack {
+                if busy { ProgressView().controlSize(.small); Text("Applying…").foregroundStyle(.secondary).font(.callout) }
+                Spacer()
+                Button("Done") { if name != store.settings?.name { change(["name": .string(name)]) }; dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 520, height: 560)
+        .task { await store.loadSettings(); sync() }
+        .onChange(of: store.settings) { _, _ in sync() }
+    }
+
+    func sync() {
+        guard let st = store.settings else { return }
+        name = st.name; bed = st.music.bed_db; duck = st.music.duck_db
+    }
+
+    func change(_ c: [String: JSON]) {
+        busy = true
+        Task { await store.updateSettings(c); busy = false }
+    }
+
+    func addTrack() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.audio]
+        p.message = "Choose a music track (it is copied into the project; the original stays where it is)"
+        if p.runModal() == .OK, let u = p.url { change(["music_import": .string(u.path)]) }
     }
 }

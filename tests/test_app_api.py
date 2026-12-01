@@ -148,6 +148,21 @@ class AppApi(unittest.TestCase):
         self.assertIn('name = "weekend-trip"', (edit / "project.toml").read_text())
         self.assertFalse(app_api.state(Layout(edit), "main")["review"]["pending"])   # the assembly is the baseline
 
+    def test_settings_roundtrip_keeps_comments(self):
+        (self.edit / "project.toml").write_text('# my notes\n[project]\nvideos_dir = ".."  # footage\n'
+                                                '[output]\nfps = "30000/1001"\norientation = "landscape"\n'
+                                                '[rules]\nchronological = false\n')
+        r = app_api.set_settings(self.L, "main", {"name": "Lake Weekend", "orientation": "portrait", "bed_db": -20})
+        text = (self.edit / "project.toml").read_text()
+        self.assertIn("# my notes", text)
+        self.assertIn('videos_dir = ".."  # footage', text)
+        self.assertEqual(r["settings"]["name"], "lake-weekend")
+        self.assertEqual(r["settings"]["orientation"], "portrait")
+        self.assertEqual(r["settings"]["music"]["bed_db"], -20.0)
+        self.assertEqual(r["state"]["project"]["canvas"]["height"], 1920)          # portrait canvas
+        with self.assertRaises(ValueError):
+            app_api.set_settings(self.L, "main", {"style": "no-such-style"})
+
     def test_serve_protocol(self):
         import io
         import sys

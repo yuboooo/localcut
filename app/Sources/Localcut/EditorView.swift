@@ -29,6 +29,7 @@ struct EditorView: View {
         .navigationTitle(store.state?.project.title ?? "localcut")
         .navigationSubtitle(subtitle)
         .sheet(isPresented: $showExport) { ExportSheet().environmentObject(store) }
+        .sheet(isPresented: $store.showSettings) { SettingsSheet().environmentObject(store) }
         .onAppear { playerFocused = true; store.writeContext(force: true) }
         .onChange(of: engine.currentSegment) { _, _ in store.writeContext() }
         .onChange(of: engine.isPlaying) { _, playing in if !playing { store.writeContext(force: true) } }
@@ -167,6 +168,10 @@ struct EditorView: View {
                 .help("Export (⌘E)")
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            Button { store.showSettings = true } label: { Label("Project Settings", systemImage: "slider.horizontal.3") }
+                .help("Project Settings (⌘,) — name, shape, style, music")
+        }
         ToolbarItem(placement: .primaryAction) {
             Button { showClaude.toggle() } label: { Label("Claude", systemImage: "sidebar.trailing") }
                 .help(showClaude ? "Hide Claude (⌥⌘I)" : "Show Claude (⌥⌘I)")
