@@ -286,6 +286,6 @@ struct StyleItem: Decodable, Identifiable, Hashable {
     var id: String { name }
 }
 
-struct StylesReply: Decodable { var styles: [StyleItem]; var user_dir: String; var created: String? }
+struct StylesReply: Decodable { var styles: [StyleItem]; var user_dir: String; var builtin_dir: String?; var created: String? }
 
 struct StylePreviewReply: Decodable { var before: String?; var after: String?; var grade: String; var source: String; var source_time: Double }

@@ -905,7 +905,7 @@ def style_list() -> dict:
                     "music": {"bed_db": m.get("bed_db"), "duck_db": m.get("duck_db")},
                     "editable": where == "user", "updated": path.stat().st_mtime})
     out.sort(key=lambda x: (x["where"] != "user", x["name"]))
-    return {"styles": out, "user_dir": str(C.USER_STYLES)}
+    return {"styles": out, "user_dir": str(C.USER_STYLES), "builtin_dir": str(C.BUILTIN_STYLES)}
 
 
 def _user_style(name: str) -> Path:

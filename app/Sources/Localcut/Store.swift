@@ -520,12 +520,14 @@ final class Store: ObservableObject {
     @Published var styles: [StyleItem] = []
     @Published var showStyleLibrary = false
     var styleUserDir = ""
+    var styleBuiltinDir = ""
 
     func loadStyles() async {
         do {
             let r = try await server.json(StylesReply.self, "styles", [:])
             if r.styles != styles { styles = r.styles }
             styleUserDir = r.user_dir
+            styleBuiltinDir = r.builtin_dir ?? ""
         } catch { trace("styles: \(error)") }
     }
 

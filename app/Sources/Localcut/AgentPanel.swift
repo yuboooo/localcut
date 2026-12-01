@@ -57,9 +57,30 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
         view.setProcessOutputHandler { clock.tick() }
     }
 
+    private var pending: (AgentKind, String, Bool)?
+
     func start(_ kind: AgentKind, in editDir: String, fresh: Bool = false) {
         guard fresh || startedFor != editDir || self.kind != kind || !running else { return }
-        if running { replacing += 1; view.terminate() }
+        // replacing a running session: wait until it has really exited — starting the new one on the same
+        // terminal while the old is still closing takes the new one down with it
+        if running {
+            pending = (kind, editDir, fresh)
+            replacing += 1
+            running = false
+            view.terminate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startPending() }
+            return
+        }
+        launch(kind, in: editDir, fresh: fresh)
+    }
+
+    private func startPending() {
+        guard let (k, d, f) = pending else { return }
+        pending = nil
+        launch(k, in: d, fresh: f)
+    }
+
+    private func launch(_ kind: AgentKind, in editDir: String, fresh: Bool) {
         // a hidden panel has a zero-size terminal, and CLI agents quit on 0 columns: give it a real size
         if view.frame.width < 40 { view.setFrameSize(NSSize(width: 380, height: 800)) }
         startedFor = editDir
@@ -78,7 +99,11 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
             let statusCmd = "\(Backend.executable) status --brief --edit-dir \(editDir)"
             let hook: [String: Any] = ["type": "command", "command": statusCmd, "timeout": 10]
             var settings: [String: Any] = ["hooks": ["UserPromptSubmit": [["hooks": [hook]]], "SessionStart": [["hooks": [hook]]]]]
-            if Demo.active { settings["statusLine"] = ["type": "command", "command": "printf ''"] }   // nothing personal on screen
+            // demo recordings: the status line shows only the model name — nothing personal or company-specific
+            if Demo.active {
+                settings["statusLine"] = ["type": "command",
+                                          "command": "/usr/bin/python3 -c \"import json,sys; print(json.load(sys.stdin).get('model',{}).get('display_name',''))\""]
+            }
             let json = (try? JSONSerialization.data(withJSONObject: settings)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             let flags = "--settings \(shq(json)) --append-system-prompt \(shq(Self.brief(kind)))"
             // resume the last conversation in this folder when there is one; otherwise start a new one
@@ -101,6 +126,7 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
     }
 
     func stop() {
+        pending = nil
         if running { replacing += 1; view.terminate() }
         running = false
         startedFor = nil
@@ -127,7 +153,7 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         trace("agent terminated exit=\(exitCode.map(String.init) ?? "nil") replacing=\(replacing)")
-        if replacing > 0 { replacing -= 1; return }       // the session we just replaced, not the current one
+        if replacing > 0 { replacing -= 1; startPending(); return }   // the session we replaced has exited
         running = false
         let name = kind?.name ?? "The agent"
         exitNote = exitCode == 0 || exitCode == nil ? "\(name) ended." : "\(name) stopped (exit \(exitCode!)). Is `\(kind?.binary ?? "")` installed and logged in?"
