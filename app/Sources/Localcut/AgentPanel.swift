@@ -77,8 +77,13 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
         case .codex:
             // The status hook is in ~/.codex/hooks.json (see CodexHook); the brief goes in as developer instructions.
             let flags = "-c \(shq("developer_instructions=" + tomlString(Self.brief(kind))))"
-            // `resume --last` only looks at sessions started in this folder
-            cmd = fresh ? "exec codex \(flags)" : "codex resume --last \(flags) || exec codex \(flags)"
+            // Resume only when this app has started Codex here before: `resume --last` with no earlier session
+            // in the folder doesn't start a new one.
+            let flag = editDir + "/work/app/codex-session"
+            let resume = !fresh && FileManager.default.fileExists(atPath: flag)
+            try? FileManager.default.createDirectory(atPath: editDir + "/work/app", withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: flag, contents: Data())
+            cmd = resume ? "codex resume --last \(flags) || exec codex \(flags)" : "exec codex \(flags)"
         }
         view.startProcess(executable: "/bin/zsh", args: ["-l", "-c", cmd],
                           environment: env.map { "\($0.key)=\($0.value)" }, execName: "zsh", currentDirectory: editDir)
