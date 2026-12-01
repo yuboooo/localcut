@@ -318,7 +318,7 @@ localcut open                     # open the current project in it (or drop a fo
 ```
  ┌──────────────── player (instant preview) ─────────────┐ ┌──── Script ────┐
  │   subtitles, titles and graphics drawn live           │ │ [thumb] shot   │
- └────────────────────────────────────────────────────────┘ │  字幕 (edit)   │
+ └────────────────────────────────────────────────────────┘ │  Subs (edit)   │
   ✎  [ Tell localcut what to change…                 ] ⬆   │  subtitle      │
   ✨ Made the first shot shorter.   [Undo] [Try again] [Keep] │ [thumb] shot … │
 ```
