@@ -753,6 +753,10 @@ def ingest_with_progress(L: Layout) -> None:
     except SystemExit:
         pass
     emit("done", None, 1, 1, note="ready")
+    if os.environ.get("LOCALCUT_NOTIFY"):               # the app may be closed: tell the user with a system notice
+        title = L.edit.parent.name.replace('"', "'")
+        subprocess.run(["osascript", "-e", f'display notification "Footage is ready to edit." with title "localcut" '
+                                           f'subtitle "{title}" sound name "Glass"'], capture_output=True)
 
 
 # ---------------------------------------------------------------- project settings

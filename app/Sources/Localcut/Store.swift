@@ -161,8 +161,12 @@ final class Store: ObservableObject {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         // detached (own session via nohup), output to a log — not tied to the app's lifetime
-        p.arguments = ["-c", "nohup '\(Backend.executable)' app ingest --edit-dir '\(dir)' > '\(log)' 2>&1 &"]
-        p.environment = Backend.environment.filter { !$0.key.hasPrefix("LOCALCUT_SNAPSHOT") }
+        // optional (off by default, the user's choice): keep the Mac from idle-sleeping while it works
+        let awake = UserDefaults.standard.bool(forKey: "keepAwakeWhilePreparing") ? "caffeinate -i " : ""
+        p.arguments = ["-c", "nohup \(awake)'\(Backend.executable)' app ingest --edit-dir '\(dir)' > '\(log)' 2>&1 &"]
+        var env = Backend.environment.filter { !$0.key.hasPrefix("LOCALCUT_SNAPSHOT") }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil { env["LOCALCUT_NOTIFY"] = "1" }
+        p.environment = env
         try? p.run()
         p.waitUntilExit()
         prepWarnings = []

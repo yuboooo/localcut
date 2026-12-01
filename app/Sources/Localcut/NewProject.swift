@@ -196,6 +196,11 @@ struct PrepDetails: View {
                  ? "Runs on this Mac — nothing is uploaded. You can keep editing; subtitles and waveforms fill in as it goes."
                  : "Needed for subtitles, waveforms and for Claude to understand the footage. Runs on this Mac; nothing is uploaded.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle("Keep this Mac awake while preparing", isOn: Binding(
+                get: { UserDefaults.standard.bool(forKey: "keepAwakeWhilePreparing") },
+                set: { UserDefaults.standard.set($0, forKey: "keepAwakeWhilePreparing") }))
+                .font(.caption)
+                .help("Stops the Mac from going to sleep on its own while footage is prepared (closing the lid still sleeps). Applies the next time preparation starts.")
             HStack {
                 Spacer()
                 if store.prepRunning {

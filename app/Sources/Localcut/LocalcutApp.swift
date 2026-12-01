@@ -96,6 +96,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
 
+    /// Quitting while footage is being prepared: say that it keeps going (and that a notice comes when it's done).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard store.prepRunning, ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = "Footage is still being prepared"
+        var info = "It keeps going in the background after you quit"
+        if let p = store.prep, p.eta_s > 0 { info += " — about \(max(1, Int((p.eta_s / 60).rounded()))) min left" }
+        a.informativeText = info + ". You'll get a notification when it's done, and the project picks up where it is when you open it."
+        a.addButton(withTitle: "Quit")
+        a.addButton(withTitle: "Cancel")
+        return a.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+
     func applicationWillTerminate(_ n: Notification) {
         store.claude.stop()
         Task { await BackendServer.shared.stop() }
