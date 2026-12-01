@@ -20,46 +20,39 @@ struct TimelineView: View {
     static let lead = 12.0                         // left padding before t = 0
     static var height: Double { ruler + subH + videoH + audioH + musicH + gap * 4 + 8 }
 
-    @State private var userScrolledAt = Date.distantPast
+    @State private var scroll = ScrollPosition(edge: .leading)
+    @State private var view = VisibleSpan()
 
     var body: some View {
         let ranges = store.plan?.ranges ?? []
         let total = max(1, store.plan?.total ?? 1)
         let width = Self.lead * 2 + total * pps
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                ZStack(alignment: .topLeading) {
-                    VStack(alignment: .leading, spacing: Self.gap) {
-                        Ruler(total: total, pps: pps) { t in engine.seek(t) }
-                            .frame(width: width, height: Self.ruler)
-                        subtitleTrack(ranges).frame(width: width, height: Self.subH, alignment: .topLeading)
-                        videoTrack(ranges).frame(width: width, height: Self.videoH, alignment: .topLeading)
-                        audioTrack(ranges).frame(width: width, height: Self.audioH, alignment: .topLeading)
-                        musicTrack(total).frame(width: width, height: Self.musicH, alignment: .topLeading)
-                    }
-                    .padding(.top, 4)
-                    // anchors for auto-scroll
-                    ForEach(ranges) { r in
-                        Color.clear.frame(width: 1, height: 1).id("shot-\(r.i)").padding(.leading, Self.lead + r.t * pps)   // id on the 1-pt view, placed by layout (not .offset): scrollTo targets exactly the shot start
-                    }
-                    TimelinePlayhead(engine: engine, pps: pps).frame(height: Self.height, alignment: .topLeading)
+        ScrollView(.horizontal) {
+            ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: Self.gap) {
+                    Ruler(total: total, pps: pps) { t in engine.seek(t) }
+                        .frame(width: width, height: Self.ruler)
+                    subtitleTrack(ranges).frame(width: width, height: Self.subH, alignment: .topLeading)
+                    videoTrack(ranges).frame(width: width, height: Self.videoH, alignment: .topLeading)
+                    audioTrack(ranges).frame(width: width, height: Self.audioH, alignment: .topLeading)
+                    musicTrack(total).frame(width: width, height: Self.musicH, alignment: .topLeading)
                 }
-                .frame(width: width, alignment: .leading)
+                .padding(.top, 4)
+                TimelinePlayhead(engine: engine, pps: pps).frame(height: Self.height, alignment: .topLeading)
+                PlayheadFollower(engine: engine, pps: pps, contentWidth: width, span: view) { x in scroll.scrollTo(x: x) }
             }
-            .scrollIndicators(.visible)
-            .onChange(of: engine.currentSegment) { _, c in
-                // follow the playhead — unless the user is scrolling the timeline themselves (resumes 3 s after)
-                guard let c, engine.isPlaying, Date().timeIntervalSince(userScrolledAt) > 3 else { return }
-                withAnimation(.smooth) { proxy.scrollTo("shot-\(c)", anchor: .center) }
-            }
-            .onScrollPhaseChange { _, phase in if phase != .idle && phase != .animating { userScrolledAt = Date() } }
-            .gesture(MagnifyGesture()
-                .onChanged { v in
-                    if zoomStart == nil { zoomStart = pps }
-                    pps = min(200, max(2, (zoomStart ?? pps) * v.magnification))
-                }
-                .onEnded { _ in zoomStart = nil })
+            .frame(width: width, alignment: .leading)
         }
+        .scrollPosition($scroll)
+        .scrollIndicators(.visible)
+        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, r in view.minX = r.minX; view.width = r.width }
+        .onScrollPhaseChange { _, phase in if phase == .interacting || phase == .tracking || phase == .decelerating { view.userScrolledAt = Date() } }
+        .gesture(MagnifyGesture()
+            .onChanged { v in
+                if zoomStart == nil { zoomStart = pps }
+                pps = min(200, max(2, (zoomStart ?? pps) * v.magnification))
+            }
+            .onEnded { _ in zoomStart = nil })
         .frame(height: Self.height)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { viewport = $0; fitIfNew() }
         .onChange(of: store.plan?.total) { _, _ in fitIfNew() }
@@ -395,6 +388,45 @@ struct TimelinePlayhead: View {
         }
         .offset(x: TimelineView.lead + engine.time * pps - 4.5)
         .allowsHitTesting(false)
+    }
+}
+
+/// What part of the timeline is on screen. A plain reference (not observed): scrolling must not redraw the timeline.
+final class VisibleSpan {
+    var minX = 0.0, width = 0.0
+    var userScrolledAt = Date.distantPast
+}
+
+/// Keeps the playhead on screen — while scrubbing past an edge, after a jump, and while playing (paging ahead) —
+/// except for 3 s after the user scrolls the timeline themselves. A leaf view: only it sees the 30×/s time.
+struct PlayheadFollower: View {
+    let engine: PreviewEngine
+    let pps: Double
+    let contentWidth: Double
+    let span: VisibleSpan
+    let scrollTo: (Double) -> Void
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .onChange(of: engine.time) { _, t in follow(t) }
+    }
+
+    func follow(_ t: Double) {
+        let w = span.width
+        guard w > 40 else { return }
+        let x = TimelineView.lead + t * pps
+        let left = span.minX, right = span.minX + w
+        let margin = min(60, w * 0.1)
+        let maxX = max(0, contentWidth - w)
+        if engine.isPlaying {
+            guard Date().timeIntervalSince(span.userScrolledAt) > 3, x > right - margin || x < left else { return }
+            scrollTo(min(maxX, max(0, x - w * 0.2)))                       // page: playhead near the left again
+        } else if x > right - margin {
+            scrollTo(min(maxX, x - w + margin))                            // scrubbing right: the view follows the pointer
+        } else if x < left + margin {
+            scrollTo(max(0, x - margin))
+        }
     }
 }
 
