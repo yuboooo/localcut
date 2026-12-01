@@ -149,3 +149,108 @@ enum Backend {
         }
     }
 }
+
+/// One resident `localcut app serve` process for the app's lifetime (restarted if it dies). Requests are JSON
+/// lines with an id; replies come back by id. This removes Python start-up, imports and media probes from every
+/// edit (≈600 ms → ≈40 ms per save on an 80-shot film).
+actor BackendServer {
+    static let shared = BackendServer()
+
+    private struct Request: Encodable { let id: Int; let method: String; let args: [String: JSON] }
+    private var proc: Process?
+    private var input: FileHandle?
+    private var nextID = 1
+    private var waiting: [Int: CheckedContinuation<Data, Error>] = [:]
+
+    private func ensureRunning() throws {
+        if let p = proc, p.isRunning { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: Backend.executable)
+        p.arguments = ["app", "serve"]
+        p.environment = Backend.environment
+        let inPipe = Pipe(), outPipe = Pipe()
+        p.standardInput = inPipe
+        p.standardOutput = outPipe
+        p.standardError = FileHandle.nullDevice
+        // Assemble lines in arrival order right here (chunks must never be reordered); hand whole lines on.
+        let assembler = LineAssembler()
+        outPipe.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            guard !d.isEmpty else { return }
+            for line in assembler.feed(d) {
+                Task { await BackendServer.shared.received(line: line) }
+            }
+        }
+        p.terminationHandler = { _ in Task { await BackendServer.shared.died() } }
+        try p.run()
+        proc = p
+        input = inPipe.fileHandleForWriting
+    }
+
+    private func received(line: Data) {
+        do {
+            guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  let id = obj["id"] as? Int, let cont = waiting.removeValue(forKey: id) else {
+                trace("server: unmatched reply \(String(data: line.prefix(80), encoding: .utf8) ?? "?")"); return }
+            if let err = obj["error"] as? String {
+                cont.resume(throwing: Backend.Failure(message: err))
+            } else if let result = obj["result"], let data = try? JSONSerialization.data(withJSONObject: result) {
+                cont.resume(returning: data)
+            } else {
+                cont.resume(throwing: Backend.Failure(message: "empty reply from localcut"))
+            }
+        }
+    }
+
+    private func died() {
+        proc = nil
+        input = nil
+        for (_, c) in waiting { c.resume(throwing: Backend.Failure(message: "the localcut back end stopped — retrying")) }
+        waiting = [:]
+    }
+
+    func call(_ method: String, _ args: [String: JSON]) async throws -> Data {
+        try ensureRunning()
+        let id = nextID
+        nextID += 1
+        let line = try JSONEncoder().encode(Request(id: id, method: method, args: args)) + Data([10])
+        return try await withCheckedThrowingContinuation { cont in
+            waiting[id] = cont
+            do { try input?.write(contentsOf: line) } catch {
+                waiting.removeValue(forKey: id)
+                cont.resume(throwing: Backend.Failure(message: "couldn't reach the localcut back end: \(error.localizedDescription)"))
+            }
+        }
+    }
+
+    func json<T: Decodable>(_ type: T.Type, _ method: String, _ args: [String: JSON]) async throws -> T {
+        var lastError: Error?
+        for _ in 0..<2 {                                   // one automatic retry if the process had died
+            do {
+                let data = try await call(method, args)
+                return try JSONDecoder().decode(T.self, from: data)
+            } catch let e as Backend.Failure where e.message.contains("retrying") {
+                lastError = e
+            }
+        }
+        throw lastError ?? Backend.Failure(message: "localcut back end failed")
+    }
+
+    func stop() { proc?.terminate() }
+}
+
+/// Splits a byte stream into lines; thread-safe, preserves order.
+final class LineAssembler: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+    func feed(_ d: Data) -> [Data] {
+        lock.lock(); defer { lock.unlock() }
+        buffer.append(d)
+        var lines: [Data] = []
+        while let nl = buffer.firstIndex(of: 10) {
+            lines.append(Data(buffer[buffer.startIndex..<nl]))
+            buffer.removeSubrange(buffer.startIndex...nl)
+        }
+        return lines
+    }
+}

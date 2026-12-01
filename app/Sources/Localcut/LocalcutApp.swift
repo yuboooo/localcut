@@ -90,6 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
 
+    func applicationWillTerminate(_ n: Notification) {
+        store.claude.stop()
+        Task { await BackendServer.shared.stop() }
+    }
+
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { window?.makeKeyAndOrderFront(nil) }
         return true
@@ -172,9 +177,13 @@ enum Debug {
             await store.undo()
         }
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_TIMELINE"] != nil {
-            func durs() -> String { (store.state?.plan?.ranges ?? []).map { "\($0.label)=\(String(format: "%.2f", $0.dur))" }.joined(separator: " | ") }
+            var t0 = Date()
+            func durs() -> String {
+                let ms = Int(Date().timeIntervalSince(t0) * 1000); t0 = Date()
+                return "[\(ms) ms] " + (store.state?.plan?.ranges ?? []).map { "\($0.label)=\(String(format: "%.2f", $0.dur))" }.joined(separator: " | ")
+            }
             trace("ST TL start: \(durs())")
-            if let r = store.state?.plan?.ranges[1] { await store.trim(segment: 1, in: r.start, out: r.end - 0.5) }
+            await store.trim(segment: 1, edge: "out", delta: -0.5)
             trace("ST TL trim: \(durs())")
             if let r = store.state?.plan?.ranges[2] {
                 store.engine.seek(r.t + r.dur / 2)
@@ -191,8 +200,13 @@ enum Debug {
             store.engine.seek(3.0)
             try? await Task.sleep(for: .seconds(3))
             snapshot(to: dir + "/6-timeline")
+            t0 = Date()
             for _ in 0..<5 { await store.undo() }
             trace("ST TL undo x5: \(durs())")
+            let before = store.canUndo
+            await store.moveShot(1, to: 1)                       // dropped in place → no undo step
+            await store.trim(segment: 0, edge: "out", delta: 0.0001)                 // below a millisecond: no edit
+            trace("ST TL no-ops: undo stack unchanged=\(store.canUndo == before)")
             trace("ST done (timeline)")
             return
         }

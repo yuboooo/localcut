@@ -117,6 +117,27 @@ class AppApi(unittest.TestCase):
         self.assertEqual(ctx["playhead"], 1.5)
         self.assertEqual(ctx["cut_list"], "cuts/main.yaml")
 
+    def test_serve_protocol(self):
+        import io
+        import sys
+        reqs = "\n".join(json.dumps(r) for r in [
+            {"id": 1, "method": "state", "args": {"edit_dir": str(self.edit), "cut": "main"}},
+            {"id": 2, "method": "save", "args": {"edit_dir": str(self.edit), "cut": "main",
+                                                 "body": {"segments": [self.segs[1]]}}},
+            {"id": 3, "method": "nope", "args": {"edit_dir": str(self.edit)}},
+        ]) + "\n"
+        old_in, old_out = sys.stdin, sys.stdout
+        sys.stdin, sys.stdout = io.StringIO(reqs), io.StringIO()
+        try:
+            app_api.serve()
+            lines = [json.loads(x) for x in sys.stdout.getvalue().splitlines()]
+        finally:
+            sys.stdin, sys.stdout = old_in, old_out
+        self.assertEqual([x["id"] for x in lines], [1, 2, 3])
+        self.assertEqual(len(lines[0]["result"]["plan"]["ranges"]), 2)
+        self.assertEqual(len(lines[1]["result"]["plan"]["ranges"]), 1)
+        self.assertIn("unknown method", lines[2]["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

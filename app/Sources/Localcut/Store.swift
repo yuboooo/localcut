@@ -12,7 +12,7 @@ enum UICommand: Equatable { case export, draw, playPause, back, forward, toggleC
 @MainActor
 final class Store: ObservableObject {
     @Published var editDir: String?
-    @Published var state: AppState?
+    @Published var state: AppState? { didSet { planVersion &+= 1 } }
     @Published var cut: String = "main"
     @Published var error: String?
     @Published var saving = false
@@ -62,7 +62,7 @@ final class Store: ObservableObject {
 
     // MARK: projects
     func loadRecent() async {
-        if let r = try? await Backend.json(ProjectsReply.self, ["app", "projects"]) { recent = r.projects }
+        if let r = try? await server.json(ProjectsReply.self, "projects", [:]) { recent = r.projects }
     }
 
     func open(_ dir: String) async {
@@ -82,7 +82,7 @@ final class Store: ObservableObject {
         await reload(cut: nil)
         await refreshRenders()
         startWatching()
-        Task { _ = try? await Backend.run(cli(["app", "projects"])); await loadRecent() }   // registers + refreshes cards
+        Task { await loadRecent() }
     }
 
     /// Back to the project gallery.
@@ -98,9 +98,9 @@ final class Store: ObservableObject {
 
     func reload(cut c: String?) async {
         do {
-            var args = ["app", "state"]
-            if let c { args += ["--cut", c] }
-            let s = try await Backend.json(AppState.self, cli(args))
+            var args = baseArgs()
+            if let c { args["cut"] = .string(c) } else { args["cut"] = nil }
+            let s = try await server.json(AppState.self, "state", args)
             state = s
             cut = s.cut
             error = nil
@@ -142,7 +142,7 @@ final class Store: ObservableObject {
     /// Re-read state without moving the playhead (outside change, or after a review).
     func reloadKeepingPlace() async {
         do {
-            let s = try await Backend.json(AppState.self, cli(["app", "state", "--cut", cut]))
+            let s = try await server.json(AppState.self, "state", baseArgs())
             state = s
             watchedMTime = cutMTime()
             await prepareReview()
@@ -156,8 +156,7 @@ final class Store: ObservableObject {
         showBefore = false
         beforePlan = nil
         guard let rv = state?.review, rv.pending, let base = rv.base_segments else { return }
-        if let body = try? JSONEncoder().encode(["segments": base]),
-           let st = try? await Backend.json(AppState.self, cli(["app", "preview", "--cut", cut]), stdin: body) {
+        if let st = try? await server.json(AppState.self, "preview", baseArgs(body: .object(["segments": .array(base)]))) {
             beforePlan = st.plan
         }
         if let first = rv.changes.first, let t = first.t { engine.seek(max(0, t - 2)) }
@@ -182,8 +181,7 @@ final class Store: ObservableObject {
         saving = true
         defer { saving = false }
         do {
-            let body = try JSONEncoder().encode(["rejected": ids])
-            let s = try await Backend.json(AppState.self, cli(["app", "resolve", "--cut", cut]), stdin: body)
+            let s = try await server.json(AppState.self, "resolve", baseArgs(body: .object(["rejected": .array(ids.map { .string($0) })])))
             if s.segments != old { undoStack.append(old); redoStack = [] }
             state = s
             watchedMTime = cutMTime()
@@ -195,7 +193,7 @@ final class Store: ObservableObject {
     // MARK: fine-tuning
     /// Move a shot's start or end by whole frames (1/30 s).
     func nudge(segment i: Int, edge: String, frames: Int) async {
-        guard var segs = state?.segments, i < segs.count, let v = segs[i][edge]?.double,
+        guard var segs = currentSegments, i < segs.count, let v = segs[i][edge]?.double,
               let a = segs[i]["in"]?.double, let b = segs[i]["out"]?.double else { return }
         var nv = ((v + Double(frames) / 30.0) * 1000).rounded() / 1000
         if edge == "in" { nv = min(max(0, nv), b - 0.1) } else { nv = max(nv, a + 0.1) }
@@ -205,19 +203,25 @@ final class Store: ObservableObject {
     }
 
     // MARK: timeline editing
-    /// Set a shot's source in/out (trim). Values are source seconds.
-    func trim(segment i: Int, in newIn: Double, out newOut: Double) async {
-        guard var segs = state?.segments, i < segs.count, newOut - newIn >= 0.1 else { return }
-        segs[i]["in"] = .number((max(0, newIn) * 1000).rounded() / 1000)
-        segs[i]["out"] = .number((newOut * 1000).rounded() / 1000)
-        if let mo = segs[i]["max_out"]?.double, mo < newOut { segs[i]["max_out"] = .number(newOut) }
+    /// Trim one edge of a shot by `delta` source seconds (only that edge changes; the other stays exactly as
+    /// written in the cut list). A change under 1 ms is not an edit.
+    func trim(segment i: Int, edge: String, delta: Double) async {
+        guard abs(delta) >= 0.001, var segs = currentSegments, i < segs.count,
+              let a = segs[i]["in"]?.double, let b = segs[i]["out"]?.double else { return }
+        if edge == "in" {
+            segs[i]["in"] = .number(((min(b - 0.1, max(0, a + delta))) * 1000).rounded() / 1000)
+        } else {
+            let nb = ((max(a + 0.1, b + delta)) * 1000).rounded() / 1000
+            segs[i]["out"] = .number(nb)
+            if let mo = segs[i]["max_out"]?.double, mo < nb { segs[i]["max_out"] = .number(nb) }
+        }
         await commit(segs)
     }
 
     /// Cut the shot under the playhead in two (⌘B).
     func splitAtPlayhead() async {
         let t = engine.time
-        guard var segs = state?.segments, let r = state?.plan?.ranges.first(where: { t > $0.t + 0.1 && t < $0.t + $0.dur - 0.1 }),
+        guard var segs = currentSegments, let r = state?.plan?.ranges.first(where: { t > $0.t + 0.1 && t < $0.t + $0.dur - 0.1 }),
               r.i < segs.count else { return }
         let cut = ((r.start + (t - r.t) * r.speed) * 1000).rounded() / 1000
         guard cut > r.start + 0.05, cut < r.end - 0.05 else { return }
@@ -238,14 +242,14 @@ final class Store: ObservableObject {
 
     /// Change one property of a shot (nil removes it, i.e. back to the default).
     func setProperty(segment i: Int, _ key: String, _ value: JSON?) async {
-        guard var segs = state?.segments, i < segs.count, segs[i][key] != value else { return }
+        guard var segs = currentSegments, i < segs.count, segs[i][key] != value else { return }
         if let value { segs[i][key] = value } else if case .object(var o) = segs[i] { o.removeValue(forKey: key); segs[i] = .object(o) }
         await commit(segs)
     }
 
     /// Move one shot to a new position (0-based, in the final order).
     func moveShot(_ i: Int, to j: Int) async {
-        guard var segs = state?.segments, i < segs.count, i != j else { return }
+        guard var segs = currentSegments, i < segs.count, i != j else { return }
         let s = segs.remove(at: i)
         segs.insert(s, at: max(0, min(segs.count, j)))
         await commit(segs)
@@ -294,47 +298,73 @@ final class Store: ObservableObject {
     }
 
     func refreshRenders() async {
-        if let r = try? await Backend.json(RendersReply.self, cli(["app", "renders"])) { renders = r.renders }
+        if let r = try? await server.json(RendersReply.self, "renders", baseArgs()) { renders = r.renders }
     }
 
     // MARK: editing
+    let server = BackendServer.shared
+    /// Bumped whenever a new plan is applied (lets views drop drag previews exactly when the result lands).
+    @Published private(set) var planVersion = 0
+    private var latestRequested: [JSON]?
+    /// The segment list including edits whose save hasn't come back yet.
+    private var working: [JSON]?
+    var currentSegments: [JSON]? { working ?? state?.segments }
+
+    func baseArgs(body: JSON? = nil) -> [String: JSON] {
+        var a: [String: JSON] = ["edit_dir": .string(editDir ?? ""), "cut": .string(cut)]
+        if let body { a["body"] = body }
+        return a
+    }
+
+    private func apply(_ s: AppState, rebuildPreview: Bool = true) async {
+        state = s
+        error = nil
+        watchedMTime = cutMTime()
+        if rebuildPreview { await engine.load(plan: plan, canvas: s.project.canvas) }
+    }
+
+    /// Every edit: record undo, show it, save in the background. Rapid edits coalesce: while a save is running,
+    /// only the newest list is kept and sent next. An edit that changes nothing is ignored (no undo step).
     private func commit(_ segments: [JSON], recordUndo: Bool = true) async {
-        guard let old = state?.segments, !reviewing else { return }
+        guard let old = currentSegments, !reviewing, segments != old else { return }
         if recordUndo { undoStack.append(old); redoStack = [] }
+        working = segments                                 // later edits build on this one immediately
+        latestRequested = segments
+        guard !saving else { return }
         saving = true
         defer { saving = false }
-        do {
-            let body = try JSONEncoder().encode(["segments": segments])
-            let s = try await Backend.json(AppState.self, cli(["app", "save", "--cut", cut]), stdin: body)
-            state = s
-            error = nil
-            watchedMTime = cutMTime()
-            await engine.load(plan: s.plan, canvas: s.project.canvas)
-        } catch {
-            if recordUndo { _ = undoStack.popLast() }
-            self.error = error.localizedDescription
+        while let segs = latestRequested {
+            latestRequested = nil
+            do {
+                let s = try await server.json(AppState.self, "save", baseArgs(body: .object(["segments": .array(segs)])))
+                if latestRequested == nil { working = nil; await apply(s) }
+            } catch {
+                self.error = error.localizedDescription
+                working = nil
+                await reloadKeepingPlace()                     // resync with what is on disk
+            }
         }
     }
 
     func undo() async {
-        guard let prev = undoStack.popLast(), let cur = state?.segments else { return }
+        guard let prev = undoStack.popLast(), let cur = currentSegments else { return }
         redoStack.append(cur)
         await commit(prev, recordUndo: false)
     }
     func redo() async {
-        guard let next = redoStack.popLast(), let cur = state?.segments else { return }
+        guard let next = redoStack.popLast(), let cur = currentSegments else { return }
         undoStack.append(cur)
         await commit(next, recordUndo: false)
     }
 
     func move(from: IndexSet, to: Int) async {
-        guard var segs = state?.segments else { return }
+        guard var segs = currentSegments else { return }
         segs.move(fromOffsets: from, toOffset: to)
         await commit(segs)
     }
 
     func delete(_ i: Int) async {
-        guard var segs = state?.segments, segs.count > 1, i < segs.count else { return }
+        guard var segs = currentSegments, segs.count > 1, i < segs.count else { return }
         segs.remove(at: i)
         await commit(segs)
     }
@@ -343,7 +373,7 @@ final class Store: ObservableObject {
 
     /// Edit one subtitle line. lang: 2 = first language (e.g. Chinese), 3 = second (e.g. English).
     func editSubtitle(segment i: Int, line k: Int, lang: Int, text: String) async {
-        guard var segs = state?.segments, i < segs.count, var subs = segs[i]["subs"]?.array, k < subs.count,
+        guard var segs = currentSegments, i < segs.count, var subs = segs[i]["subs"]?.array, k < subs.count,
               var row = subs[k].array, row.count >= 4 else { return }
         if row[lang].string == text { return }
         row[lang] = .string(text)
@@ -354,7 +384,7 @@ final class Store: ObservableObject {
 
     /// "Delete this sentence": trim the segment around a subtitle line, or split it when the line is in the middle.
     func removeSentence(segment i: Int, line k: Int) async {
-        guard var segs = state?.segments, i < segs.count, let subs = segs[i]["subs"]?.array, k < subs.count,
+        guard var segs = currentSegments, i < segs.count, let subs = segs[i]["subs"]?.array, k < subs.count,
               let segIn = segs[i]["in"]?.double, let segOut = segs[i]["out"]?.double else { return }
         let rows = subs.compactMap { $0.array }
         guard rows.count == subs.count else { return }

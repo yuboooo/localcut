@@ -22,6 +22,7 @@ final class PreviewEngine {
 
     @ObservationIgnored private var assets: [String: AVURLAsset] = [:]
     @ObservationIgnored private var trackInfo: [String: (CGAffineTransform, CGSize)] = [:]
+    @ObservationIgnored private var tracks: [String: (video: AVAssetTrack?, audio: AVAssetTrack?)] = [:]
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var timeTask: Task<Void, Never>?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
@@ -91,8 +92,12 @@ final class PreviewEngine {
             let src = CMTimeRange(start: CMTime(seconds: r.start, preferredTimescale: ts),
                                   end: CMTime(seconds: r.end, preferredTimescale: ts))
             let outDur = CMTime(seconds: (r.end - r.start) / max(r.speed, 0.01), preferredTimescale: ts)
-            let v = try? await a.loadTracks(withMediaType: .video).first
-            let au = r.mute ? nil : (try? await a.loadTracks(withMediaType: .audio).first)
+            if tracks[path] == nil {
+                tracks[path] = (try? await a.loadTracks(withMediaType: .video).first,
+                                try? await a.loadTracks(withMediaType: .audio).first)
+            }
+            let v = tracks[path]?.video
+            let au = r.mute ? nil : tracks[path]?.audio
             guard let v else { continue }
             if trackInfo[path] == nil {
                 let (tf, size) = (try? await v.load(.preferredTransform, .naturalSize)) ?? (.identity, CGSize(width: 1920, height: 1080))
@@ -186,13 +191,19 @@ final class PreviewEngine {
         let handler: @Sendable (AVAsynchronousCIImageFilteringRequest) -> Void = { request in
             let t = request.compositionTime.seconds
             let seg = lookup.first(where: { t >= $0.start - 0.001 && t < $0.end + 0.001 }) ?? lookup.last
+            let canvasRect = CGRect(origin: .zero, size: size)
             var img = request.sourceImage
-            if let seg, let (tf, _) = info[seg.path] {
+            if let seg, let (tf, _) = info[seg.path], !img.extent.isEmpty, !img.extent.isInfinite {
                 img = img.transformed(by: tf)
                 img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
                 img = PreviewEngine.fit(img, into: size, mode: seg.fit)
             }
-            request.finish(with: img.cropped(to: CGRect(origin: .zero, size: size)), context: PreviewEngine.ciContext)
+            var out = img.cropped(to: canvasRect)
+            // AVFoundation raises (and the app dies) if the result is empty / infinite — always hand back a frame
+            if out.extent.isEmpty || out.extent.isInfinite || out.extent.width < 1 {
+                out = CIImage(color: .black).cropped(to: canvasRect)
+            }
+            request.finish(with: out, context: nil)
         }
         // (deprecated in the 26 SDK; the replacement can't set a custom render size without a custom compositor)
         guard let vc = try? await AVMutableVideoComposition.videoComposition(with: comp, applyingCIFiltersWithHandler: handler) else { return }

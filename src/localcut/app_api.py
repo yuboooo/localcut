@@ -11,6 +11,10 @@
     localcut app resolve [--cut C]   < {rejected}  finish a review: undo the rejected changes, accept the rest
     localcut app context [--cut C]   < {…}         write work/app/context.json (what the user is looking at)
     localcut app waveform --source FILE           audio peaks for the timeline (cached in work/app/waveforms/)
+    localcut app serve                            stay running: one JSON request per line on stdin → one reply
+                                                  per line on stdout ({"id", "result"} or {"id", "error"}).
+                                                  The app keeps one of these alive, so edits don't pay for
+                                                  starting Python, imports and media probes every time.
 
 Review: the app keeps the last cut list the user approved (work/app/accepted-<cut>.json). Anything that changes
 the cut list outside the app — e.g. Claude Code editing cuts/<cut>.yaml — shows up in `state` as `review.changes`
@@ -164,7 +168,7 @@ def projects() -> list[dict]:
                                       "last_opened": item.get("last_opened")}
     root = Path.home() / "Movies"
     if root.is_dir():
-        for toml in list(root.glob("*/edit/project.toml")) + list(root.glob("*/*/edit/project.toml")):
+        for toml in list(root.glob("*/edit/project.toml")) + list(root.glob("localcut-projects/*/edit/project.toml")):
             e = str(toml.parent.resolve())
             seen.setdefault(e, {"edit_dir": e, "name": toml.parent.parent.name, "last_opened": None})
     out = []
@@ -512,13 +516,103 @@ def accept(L: Layout, cut: str, pid: str) -> dict:
     return state(L, cut, data, write_plan=True)
 
 
+# ---------------------------------------------------------------- resident server
+
+
+def _dispatch(method: str, a: dict):
+    if method == "projects":
+        return {"projects": projects()}
+    if method == "ping":
+        return {"ok": True}
+    L = Layout(Path(a["edit_dir"]).resolve())
+    if not L.project_toml.exists():
+        raise ValueError(f"not a localcut project: {L.edit}")
+    cut = check_cut_name(a["cut"]) if a.get("cut") else (L.cut_names() or [DEFAULT_CUT])[0]
+    body = a.get("body") or {}
+    if method == "state":
+        return state(L, cut)
+    if method == "save":
+        return save(L, cut, body)
+    if method == "preview":
+        return preview(L, cut, body)
+    if method == "resolve":
+        return resolve(L, cut, body)
+    if method == "context":
+        return write_context(L, cut, body)
+    if method == "waveform":
+        return waveform(L, a["source"])
+    if method == "renders":
+        from .manage import export_stem, is_outdated, verify_counts
+        out = []
+        for r in L.all_renders():
+            vc = verify_counts(L, r)
+            exported = (L.exports / f"{export_stem(L, r)}{r.path.suffix}").exists() and r.mode == "final"
+            out.append({"name": r.name, "path": str(r.path), "cut": r.cut, "version": r.version, "mode": r.mode,
+                        "nomusic": r.nomusic, "outdated": is_outdated(L, r), "exported": exported,
+                        "check": {"fail": vc[0], "warn": vc[1]} if vc else None, "mtime": r.path.stat().st_mtime})
+        return {"renders": out, "exports": str(L.exports)}
+    raise ValueError(f"unknown method {method!r}")
+
+
+SLOW = {"projects", "waveform", "renders"}      # may touch many files / decode audio: never block edits
+
+
+def serve() -> None:
+    """Resident mode for the app. Edits (state/save/preview/resolve/context) run in order on this thread;
+    slow look-ups run on worker threads so a long scan or a file-permission prompt can't stall editing."""
+    import contextlib
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    out = sys.stdout
+    lock = threading.Lock()
+    pool = ThreadPoolExecutor(max_workers=3)
+    parent = os.getppid()
+
+    def watchdog():                      # exit with the app, even if it was killed and stdin never closed
+        while True:
+            time.sleep(2)
+            if os.getppid() != parent:
+                os._exit(0)
+    threading.Thread(target=watchdog, daemon=True).start()
+
+    def reply(rid, method, args):
+        try:
+            with contextlib.redirect_stdout(sys.stderr) if threading.current_thread() is threading.main_thread() \
+                    else contextlib.nullcontext():               # stray prints must not corrupt the protocol
+                result = _dispatch(method, args)
+            msg = {"id": rid, "result": result}
+        except SystemExit as e:
+            msg = {"id": rid, "error": str(e) or "failed"}
+        except Exception as e:                                  # noqa: BLE001 — report, keep serving
+            msg = {"id": rid, "error": f"{type(e).__name__}: {e}"}
+        data = json.dumps(msg, ensure_ascii=False) + "\n"
+        with lock:
+            out.write(data)
+            out.flush()
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        method, args, rid = req.get("method", ""), req.get("args") or {}, req.get("id")
+        if method in SLOW:
+            pool.submit(reply, rid, method, args)
+        else:
+            reply(rid, method, args)
+    pool.shutdown(wait=True)
+
+
 # ---------------------------------------------------------------- CLI
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localcut app")
     ap.add_argument("cmd", choices=["projects", "state", "save", "preview", "propose", "accept", "renders",
-                                    "resolve", "context", "waveform"])
+                                    "resolve", "context", "waveform", "serve"])
     ap.add_argument("--edit-dir", type=Path, default=None)
     ap.add_argument("--cut", default=None)
     ap.add_argument("--text", default="")
@@ -528,6 +622,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--id", default=None)
     ap.add_argument("--source", default=None)
     args = ap.parse_args(argv)
+    if args.cmd == "serve":
+        return serve()
     try:
         if args.cmd == "projects":
             return _out({"projects": projects()})

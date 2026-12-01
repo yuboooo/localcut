@@ -58,6 +58,7 @@ struct TimelineView: View {
         .frame(height: Self.height)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { viewport = $0; fitIfNew() }
         .onChange(of: store.plan?.total) { _, _ in fitIfNew() }
+        .onChange(of: store.planVersion) { _, _ in trim = nil; move = nil }     // the new layout has landed
         .popover(item: $editingSub) { e in SubEditor(edit: e) { editingSub = nil } }
     }
 
@@ -177,12 +178,10 @@ struct TimelineView: View {
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { v in trim = (r.i, left, v.translation.width) }
                 .onEnded { v in
-                    trim = nil
+                    guard abs(v.translation.width) >= 2 else { trim = nil; return }      // a click, not a trim
                     let dSrc = v.translation.width / pps * r.speed
-                    let newIn = left ? min(r.end - 0.1, max(0, r.start + dSrc)) : r.start
-                    let newOut = left ? r.end : max(r.start + 0.1, r.end + dSrc)
                     store.selection = r.i
-                    Task { await store.trim(segment: r.i, in: newIn, out: newOut) }
+                    Task { await store.trim(segment: r.i, edge: left ? "in" : "out", delta: dSrc); trim = nil }
                 })
     }
 
@@ -192,9 +191,9 @@ struct TimelineView: View {
             .onEnded { v in
                 let ranges = store.plan?.ranges ?? []
                 let target = dropIndex(r, dx: v.translation.width, ranges)
-                move = nil
                 let j = target > r.i ? target - 1 : target
-                if j != r.i { Task { await store.moveShot(r.i, to: j) } }
+                if j == r.i { withAnimation(.smooth(duration: 0.15)) { move = nil }; return }   // dropped in place
+                Task { await store.moveShot(r.i, to: j); move = nil }
             }
     }
 
@@ -260,11 +259,8 @@ struct ClipBlock: View {
     let rejected: Bool
 
     var body: some View {
-        let tiles = max(1, min(12, Int(width / 80)))
         ZStack(alignment: .topLeading) {
-            HStack(spacing: 0) {
-                ForEach(0..<tiles, id: \.self) { _ in Thumb(path: r.thumb).frame(width: width / Double(tiles), height: TimelineView.videoH).clipped() }
-            }
+            Thumb(path: r.thumb).frame(width: width, height: TimelineView.videoH).clipped()
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
             HStack(spacing: 4) {
                 if let change { Image(systemName: ChangeStyle.icon(change.kind)) }
@@ -366,9 +362,7 @@ actor WaveformStore {
         if let w = cache[source] { return w }
         if let t = inFlight[source] { return await t.value }
         let t = Task<Waveform?, Never> {
-            var args = ["app", "waveform", "--source", source]
-            if let editDir { args += ["--edit-dir", editDir] }
-            guard let data = try? await Backend.run(args),
+            guard let data = try? await BackendServer.shared.call("waveform", ["edit_dir": .string(editDir ?? ""), "source": .string(source)]),
                   let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let path = reply["path"] as? String,
                   let json = FileManager.default.contents(atPath: path) else { return nil }
