@@ -20,6 +20,8 @@ struct TimelineView: View {
     static let lead = 12.0                         // left padding before t = 0
     static var height: Double { ruler + subH + videoH + audioH + musicH + gap * 4 + 8 }
 
+    @State private var userScrolledAt = Date.distantPast
+
     var body: some View {
         let ranges = store.plan?.ranges ?? []
         let total = max(1, store.plan?.total ?? 1)
@@ -38,7 +40,7 @@ struct TimelineView: View {
                     .padding(.top, 4)
                     // anchors for auto-scroll
                     ForEach(ranges) { r in
-                        Color.clear.frame(width: 1, height: 1).padding(.leading, Self.lead + r.t * pps).id("shot-\(r.i)")   // layout position (not .offset), or scrollTo lands at 0
+                        Color.clear.frame(width: 1, height: 1).id("shot-\(r.i)").padding(.leading, Self.lead + r.t * pps)   // id on the 1-pt view, placed by layout (not .offset): scrollTo targets exactly the shot start
                     }
                     TimelinePlayhead(engine: engine, pps: pps).frame(height: Self.height, alignment: .topLeading)
                 }
@@ -46,8 +48,11 @@ struct TimelineView: View {
             }
             .scrollIndicators(.visible)
             .onChange(of: engine.currentSegment) { _, c in
-                if let c, engine.isPlaying { withAnimation(.smooth) { proxy.scrollTo("shot-\(c)", anchor: .center) } }
+                // follow the playhead — unless the user is scrolling the timeline themselves (resumes 3 s after)
+                guard let c, engine.isPlaying, Date().timeIntervalSince(userScrolledAt) > 3 else { return }
+                withAnimation(.smooth) { proxy.scrollTo("shot-\(c)", anchor: .center) }
             }
+            .onScrollPhaseChange { _, phase in if phase != .idle && phase != .animating { userScrolledAt = Date() } }
             .gesture(MagnifyGesture()
                 .onChanged { v in
                     if zoomStart == nil { zoomStart = pps }
