@@ -49,6 +49,7 @@ struct EditorView: View {
             store.command = nil
             switch c {
             case .theater: store.setTheater(!store.theater)
+            case .hideClaude: showClaude = false
             case .export: showExport = true
             case .draw: drawing.active ? (drawing = DrawingState()) : startDrawing()
             case .playPause: engine.toggle()
@@ -301,7 +302,6 @@ struct AskCapsule: View {
     let engine: PreviewEngine
     @Binding var drawing: DrawingState
     let canvas: CanvasSize
-    @State private var text = ""
 
     var body: some View {
         HStack(spacing: 10) {
@@ -321,7 +321,7 @@ struct AskCapsule: View {
             else { PlayheadLabel(engine: engine) }
             TextField(drawing.active ? "What should this become? e.g. “a thin white frame”"
                                      : (store.prepRunning ? "Tell \(store.agentName) what to change (footage still being prepared)" : "Tell \(store.agentName) what to change here"),
-                      text: $text)
+                      text: $store.askDraft)
                 .textFieldStyle(.plain)
                 .onSubmit(send)
                 .disabled(!store.agent.running)
@@ -335,7 +335,7 @@ struct AskCapsule: View {
         .glassEffect(.regular, in: .capsule)
     }
 
-    var canSend: Bool { store.agent.running && (!text.trimmingCharacters(in: .whitespaces).isEmpty || !drawing.strokes.isEmpty) }
+    var canSend: Bool { store.agent.running && (!store.askDraft.trimmingCharacters(in: .whitespaces).isEmpty || !drawing.strokes.isEmpty) }
 
     func toggleDraw() {
         if drawing.active { drawing = DrawingState() } else {
@@ -346,7 +346,7 @@ struct AskCapsule: View {
 
     func send() {
         guard canSend else { return }
-        let words = text.trimmingCharacters(in: .whitespaces)
+        let words = store.askDraft.trimmingCharacters(in: .whitespaces)
         if drawing.active {
             let strokes = drawing.strokes, t = drawing.time
             let size = CGSize(width: canvas.width, height: canvas.height)
@@ -359,7 +359,7 @@ struct AskCapsule: View {
         } else {
             store.tellClaude(words)
         }
-        text = ""
+        store.askDraft = ""
     }
 }
 

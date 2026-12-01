@@ -69,8 +69,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let host = NSHostingView(rootView: RootView().environmentObject(store))
         host.sceneBridgingOptions = [.toolbars, .title]          // SwiftUI .toolbar / .navigationTitle → this window
         w.contentView = host
-        w.setFrameAutosaveName("localcut.main")
-        if !w.setFrameUsingName("localcut.main") { w.center() }
+        if let f = Demo.windowFrame { w.setFrame(f, display: true) }
+        else {
+            w.setFrameAutosaveName("localcut.main")
+            if !w.setFrameUsingName("localcut.main") { w.center() }
+        }
         w.isReleasedWhenClosed = false
         w.makeKeyAndOrderFront(nil)
         window = w
@@ -161,6 +164,7 @@ struct RootView: View {
         .task {
             let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
             if let dir = args.first { await store.open(dir) }
+            else if Demo.active { await Demo.run(store) }
             else if let last = UserDefaults.standard.string(forKey: "lastProject"),
                     FileManager.default.fileExists(atPath: last + "/project.toml") { await store.open(last) }
         }

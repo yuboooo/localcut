@@ -190,7 +190,7 @@ def _projects_scan() -> list[dict]:
         if item.get("exists"):
             seen[item["edit_dir"]] = {"edit_dir": item["edit_dir"], "name": item["name"],
                                       "last_opened": item.get("last_opened")}
-    root = Path.home() / "Movies"
+    root = Path(os.environ.get("LOCALCUT_SCAN_ROOT") or (Path.home() / "Movies"))   # demo / tests: a different root
     if root.is_dir():
         for toml in list(root.glob("*/edit/project.toml")) + list(root.glob("localcut-projects/*/edit/project.toml")):
             e = str(toml.parent.resolve())
