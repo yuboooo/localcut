@@ -52,6 +52,7 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 - [ ] **P2 · More agents** (any CLI agent that can run in a terminal and read the skill).
 - [x] **One UI**: the web review app is gone (0.5) — the Mac app is the editor and the review; in a terminal the
       agent hands over the render and you answer in words.
+- [x] **Hold Space for 2×** and a keyboard shortcuts panel (⌘/ or ?).
 - [ ] **P2 · Version compare**: two renders side by side with the changed shots highlighted.
 - [ ] **P2 · Music picker** (candidates, beats, license) in Project Settings.
 - [ ] **P2 · Settings coverage**: everything in `config show --json` editable in Project Settings (today: name,

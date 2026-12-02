@@ -17,6 +17,8 @@ final class PreviewEngine {
     var time: Double = 0
     var duration: Double = 0
     var isPlaying = false
+    /// playing at 2× while Space is held (shown as a badge on the picture)
+    var fast = false
     var building = false
     /// While a project opens: source files prepared so far / in total.
     var loadDone = 0
@@ -100,6 +102,11 @@ final class PreviewEngine {
 
     // MARK: transport
     func toggle() { player.rate == 0 ? player.play() : player.pause() }
+    /// Hold Space: 2× (starting playback if paused); release: back to 1×, still playing.
+    func setFast(_ on: Bool) {
+        fast = on
+        if on { player.rate = 2 } else if player.rate != 0 { player.rate = 1 }
+    }
     func seek(_ t: Double, play: Bool = false) {
         player.seek(to: CMTime(seconds: max(0, t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         if play { player.play() }

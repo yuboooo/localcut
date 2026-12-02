@@ -566,8 +566,8 @@ struct TransportBar: View {
         HStack(spacing: 14) {
             HStack(spacing: 10) {
                 Button { engine.step(-2) } label: { Image(systemName: "gobackward.5") }.help("Back (J / ⌘←)")
-                Button { engine.toggle() } label: { PlayPauseIcon(engine: engine) }.help("Play / Pause (Space)")
-                    .keyboardShortcut(.space, modifiers: [])
+                Button { engine.toggle() } label: { PlayPauseIcon(engine: engine) }
+                    .help("Play / Pause (Space · hold Space for 2×)")
                 Button { engine.step(2) } label: { Image(systemName: "goforward.5") }.help("Forward (L / ⌘→)")
             }
             .buttonStyle(.borderless).font(.title3)
@@ -590,6 +590,8 @@ struct TransportBar: View {
                 Image(systemName: "plus.magnifyingglass").font(.caption).foregroundStyle(.secondary)
             }
             .help("Zoom (⌘+ / ⌘−, or pinch)")
+            Button { store.showShortcuts = true } label: { Image(systemName: "keyboard") }
+                .buttonStyle(.borderless).font(.title3).help("Keyboard shortcuts (⌘/ or ?)")
             Button { store.setTheater(true) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                 .buttonStyle(.borderless).font(.title3).help("Full-screen preview (⇧⌘F)")
         }

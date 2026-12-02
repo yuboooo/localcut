@@ -36,6 +36,15 @@ struct PlayerStage: View {
                 }
                 .frame(width: fitted.width, height: fitted.height)
                 .allowsHitTesting(drawing.active)
+                if engine.fast {                                    // Space held: 2×
+                    Text("2×").font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(14)
+                        .frame(width: fitted.width, height: fitted.height, alignment: .topTrailing)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                }
                 if fullScreenButton && !drawing.active {
                     // inside the picture, so moving onto the button never counts as leaving the film
                     FullScreenButton(shown: hover)
