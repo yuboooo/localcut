@@ -3,7 +3,7 @@ name = "localcut"
 version = "0.5.0"
 description = "Local-first, conversation-driven video editing for Apple Silicon Macs (macOS 26+): on-device ASR (zh/en), shot detection, music-synced planning, one film engine for preview and export, self-verifying renders, FCPXML export."
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "GPL-3.0-only" }
 requires-python = ">=3.11"
 dependencies = [
     "mlx-qwen3-asr[aligner]==0.4.4",
