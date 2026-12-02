@@ -79,7 +79,7 @@ struct EditorView: View {
                         .focusable()
                         .focusEffectDisabled()
                         .focused($playerFocused)
-                        .onTapGesture { playerFocused = true }
+                        .onTapGesture { focusPlayer() }
                         .onKeyPress(characters: CharacterSet(charactersIn: "jklJKL ")) { press in
                             guard !drawing.active else { return .ignored }
                             switch press.characters.lowercased() {
@@ -128,8 +128,17 @@ struct EditorView: View {
             }
             .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 10)
             .background(.background.secondary)
+            // clicking or scrubbing the timeline means "the film": Space / J K L go to the player, not the agent panel
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in focusPlayer() })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Take keyboard focus from wherever it is (e.g. the agent's terminal) and give it to the player.
+    func focusPlayer() {
+        NSApp.keyWindow?.makeFirstResponder(nil)            // the terminal (an AppKit view) lets go of the keys
+        playerFocused = false
+        DispatchQueue.main.async { playerFocused = true }
     }
 
     func startDrawing() {

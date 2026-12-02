@@ -132,6 +132,10 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans
     # quantize on the 29.97/30 grid even for 59.94 output so draft (29.97) and final match
     if fps > 31:
         FR *= 2
+    # music (cut.yaml may override project music settings — start, end_at, fade_out … — for this version);
+    # merged before the grid so a per-cut `start` moves the beats the cuts snap to
+    if cut.get("music"):
+        cfg = {**cfg, "music": {**cfg["music"], **cut["music"]}}
     m0, BEATS, DOWN = music_grid(cfg, edit_dir)
     bar = (DOWN[1] - DOWN[0]) if len(DOWN) > 1 else 2.0
     grades = cfg.get("grades", {})
@@ -238,10 +242,7 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans
         captions.append({"start": round(t0, 3), "end": round(t1, 3), "style": c.get("style", "Sub"),
                          "text": c["text"], "fade": list(c.get("fade", [300, 300]))})
 
-    # music (cut.yaml may override project music settings, e.g. end_at / fade_out for this version)
     music = None
-    if cut.get("music"):
-        cfg = {**cfg, "music": {**cfg["music"], **cut["music"]}}
     if cfg["music"].get("file"):
         m = cfg["music"]
         quiet = []
