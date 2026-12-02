@@ -13,6 +13,10 @@ public struct FilmPlan: Decodable, Sendable, Equatable {
     public var captions: [FilmCaption]
     public var music: FilmMusic?
     public var speech: [[Double]]
+    /// open the film on the cover: `lead` s of cover, then a `fade` s dissolve into the film (which starts at `lead`)
+    public var intro: FilmIntro?
+    /// seconds before the film's own first frame (0 without an intro)
+    public var lead: Double { intro?.lead ?? 0 }
 
     public var size: CGSize { CGSize(width: canvas.count > 0 ? canvas[0] : 1920, height: canvas.count > 1 ? canvas[1] : 1080) }
 
@@ -36,8 +40,9 @@ public struct FilmPlan: Decodable, Sendable, Equatable {
         captions = (try? c.decode([FilmCaption].self, forKey: .captions)) ?? []
         music = try? c.decode(FilmMusic.self, forKey: .music)
         speech = (try? c.decode([[Double]].self, forKey: .speech)) ?? []
+        intro = try? c.decodeIfPresent(FilmIntro.self, forKey: .intro)
     }
-    enum K: String, CodingKey { case canvas, fps, total, ranges, overlays, captions, music, speech }
+    enum K: String, CodingKey { case canvas, fps, total, ranges, overlays, captions, music, speech, intro }
 }
 
 public struct FilmRange: Decodable, Sendable, Equatable {
@@ -142,4 +147,10 @@ public struct FilmMusic: Decodable, Sendable, Equatable {
     public var end_at: Double?
     /// [t0, t1] or [t0, t1, dB]: hold the bed down over these output times
     public var quiet: [[Double]]?
+}
+
+public struct FilmIntro: Decodable, Sendable, Equatable {
+    public var cover: String
+    public var lead: Double
+    public var fade: Double
 }

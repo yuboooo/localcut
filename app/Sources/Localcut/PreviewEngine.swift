@@ -32,6 +32,8 @@ final class PreviewEngine {
     @ObservationIgnored private var timeTask: Task<Void, Never>?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var segmentStarts: [(t: Double, end: Double, i: Int)] = []
+    /// a cover intro plays before the film's 0:00 (the player's time = film time + lead)
+    @ObservationIgnored private var lead: Double = 0
 
     init() {
         player.actionAtItemEnd = .pause
@@ -41,7 +43,8 @@ final class PreviewEngine {
         }
     }
 
-    private func setTime(_ t: Double) {
+    private func setTime(_ playerTime: Double) {
+        let t = max(0, playerTime - lead)
         time = t
         let seg = segmentStarts.first(where: { t >= $0.t && t < $0.end })?.i
         if seg != currentSegment { currentSegment = seg }
@@ -90,11 +93,13 @@ final class PreviewEngine {
         item.audioTimePitchAlgorithm = .spectral
         player.replaceCurrentItem(with: item)
         // film ranges are the plan's ranges in the same order
-        segmentStarts = built.segments.map { (t: $0.start, end: $0.end, i: $0.index < plan.ranges.count ? plan.ranges[$0.index].i : $0.index) }
+        lead = built.lead
+        segmentStarts = built.segments.map { (t: $0.start - lead, end: $0.end - lead,
+                                              i: $0.index < plan.ranges.count ? plan.ranges[$0.index].i : $0.index) }
         followTime(of: item)
-        duration = built.duration
+        duration = built.duration - lead
         loadTotal = 0
-        await player.seek(to: CMTime(seconds: min(keep, max(0, duration - 0.05)), preferredTimescale: 600),
+        await player.seek(to: CMTime(seconds: playerTime(min(keep, max(0, duration - 0.05))), preferredTimescale: 600),
                           toleranceBefore: .zero, toleranceAfter: .zero)
         setTime(player.currentTime().seconds)
         if wasPlaying { player.play() }
@@ -107,8 +112,11 @@ final class PreviewEngine {
         fast = on
         if on { player.rate = 2 } else if player.rate != 0 { player.rate = 1 }
     }
+    /// Film time → player time. 0:00 means the very start, so the cover intro (if any) plays from there.
+    private func playerTime(_ t: Double) -> Double { t <= 0.0005 ? 0 : t + lead }
+
     func seek(_ t: Double, play: Bool = false) {
-        player.seek(to: CMTime(seconds: max(0, t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        player.seek(to: CMTime(seconds: playerTime(max(0, t)), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         if play { player.play() }
     }
     func step(_ d: Double) { seek(time + d) }
@@ -122,7 +130,7 @@ final class PreviewEngine {
         gen.requestedTimeToleranceBefore = .zero
         gen.requestedTimeToleranceAfter = .zero
         gen.appliesPreferredTrackTransform = false
-        return try? await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
+        return try? await gen.image(at: CMTime(seconds: playerTime(t), preferredTimescale: 600)).image
     }
 }
 

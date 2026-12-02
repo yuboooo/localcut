@@ -16,6 +16,8 @@ public final class FilmComposer: @unchecked Sendable {
         /// output start / end of each range (index into plan.ranges)
         public let segments: [(start: Double, end: Double, index: Int)]
         public let duration: Double
+        /// the film's own time 0 is at `lead` (a cover intro comes first)
+        public let lead: Double
     }
 
     public static let colorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
@@ -98,7 +100,13 @@ public final class FilmComposer: @unchecked Sendable {
         else { throw EngineError.composition("could not create tracks") }
         let ts: CMTimeScale = 60000
         let frame = plan.frameDuration
+        let lead = CMTime(seconds: plan.lead, preferredTimescale: ts)
         var cursor = CMTime.zero
+        if plan.lead > 0.001 {                                   // the cover intro: nothing from the film yet
+            vTrack.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: lead))
+            aTrack.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: lead))
+            cursor = lead
+        }
         var segs: [(range: CMTimeRange, index: Int)] = []
         var gains: [(CMTimeRange, Float)] = []
 
@@ -109,7 +117,7 @@ public final class FilmComposer: @unchecked Sendable {
             let src = CMTimeRange(start: CMTime(seconds: r.start, preferredTimescale: ts),
                                   end: CMTime(seconds: r.end, preferredTimescale: ts))
             // the output length the planner decided (whole frames): pin each range to its planned start
-            let at = CMTime(seconds: r.t, preferredTimescale: ts)
+            let at = CMTime(seconds: r.t + plan.lead, preferredTimescale: ts)
             if at > cursor { vTrack.insertEmptyTimeRange(CMTimeRange(start: cursor, end: at)); aTrack.insertEmptyTimeRange(CMTimeRange(start: cursor, end: at)) }
             let start = max(at, cursor)
             let outDur = CMTime(seconds: (r.end - r.start) / max(r.speed, 0.01), preferredTimescale: ts)
@@ -139,12 +147,12 @@ public final class FilmComposer: @unchecked Sendable {
 
         let audioMix = AVMutableAudioMix()
         audioMix.inputParameters = mixParameters(plan, comp: comp, source: aTrack, gains: gains, total: cursor.seconds)
-            + (await musicParameters(plan, comp: comp, total: cursor.seconds))
+            + (await musicParameters(plan, comp: comp, total: cursor.seconds - plan.lead))
 
         let vc = try await videoComposition(plan, comp: comp, segs: segs)
         return Built(composition: comp, videoComposition: vc, audioMix: audioMix,
                      segments: segs.map { ($0.range.start.seconds, $0.range.end.seconds, $0.index) },
-                     duration: cursor.seconds)
+                     duration: cursor.seconds, lead: plan.lead)
     }
 
     // MARK: sound
@@ -179,9 +187,11 @@ public final class FilmComposer: @unchecked Sendable {
         let ts: CMTimeScale = 60000
         let songLen = ((try? await mt.load(.timeRange))?.duration.seconds).flatMap { $0.isFinite ? $0 : nil } ?? 0
         let s0 = max(0, m.start)
-        var at = 0.0, loops = 0
-        while at < total - 0.01, songLen - s0 > 0.5, loops < 50 {
-            let len = min(songLen - s0, total - at)
+        let lead = plan.lead                       // the music starts with the film, after a cover intro
+        if lead > 0.001 { track.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: lead, preferredTimescale: ts))) }
+        var at = lead, loops = 0
+        while at < lead + total - 0.01, songLen - s0 > 0.5, loops < 50 {
+            let len = min(songLen - s0, lead + total - at)
             try? track.insertTimeRange(CMTimeRange(start: CMTime(seconds: s0, preferredTimescale: ts),
                                                    duration: CMTime(seconds: len, preferredTimescale: ts)),
                                        of: mt, at: CMTime(seconds: at, preferredTimescale: ts))
@@ -196,20 +206,21 @@ public final class FilmComposer: @unchecked Sendable {
         var merged: [(Double, Double)] = []
         for s in speech { if let l = merged.last, s.0 <= l.1 + 0.8 { merged[merged.count - 1].1 = max(l.1, s.1) } else { merged.append(s) } }
         speech = merged
-        for s in speech { windows.append((s.0, s.1, duck)) }
+        for s in speech { windows.append((s.0 + lead, s.1 + lead, duck)) }
         for r in plan.ranges where r.quiet {
             let d = (r.end - r.start) / max(r.speed, 0.01) + r.hold
-            windows.append((r.t, r.t + d, quiet))
+            windows.append((r.t + lead, r.t + d + lead, quiet))
         }
         // [t0, t1] or [t0, t1, dB] (the planner writes the level of each span)
-        for q in m.quiet ?? [] where q.count >= 2 { windows.append((q[0], q[1], q.count > 2 ? lin(q[2]) : quiet)) }
+        for q in m.quiet ?? [] where q.count >= 2 { windows.append((q[0] + lead, q[1] + lead, q.count > 2 ? lin(q[2]) : quiet)) }
         windows.sort { $0.0 < $1.0 }
-        let endAt = min(m.end_at ?? total, total)
+        let endAt = min(m.end_at ?? total, total) + lead
         let fadeOut = max(0.05, m.fade_out), fadeStart = max(0, endAt - fadeOut)
-        var cursorT = 0.0
-        var cursorCM = CMTime.zero              // where the last ramp ended, in whole ticks
+        var cursorT = lead
+        var cursorCM = CMTime(seconds: lead, preferredTimescale: ts)              // where the last ramp ended, in whole ticks
         var level: Float = m.fade_in > 0.01 ? 0 : bed
         p.setVolume(level, at: .zero)
+        if lead > 0.001 { p.setVolume(level, at: CMTime(seconds: lead, preferredTimescale: ts)) }
         func ramp(to v: Float, at t: Double, over d: Double) {
             guard d > 0.001, t >= cursorT - 0.0001 else { return }
             // in ticks, never before the previous ramp's end: AVPlayer drops the whole track's mix when two ramps
@@ -221,7 +232,7 @@ public final class FilmComposer: @unchecked Sendable {
             cursorT = t + d
             cursorCM = end
         }
-        if m.fade_in > 0.01 { ramp(to: bed, at: 0, over: min(m.fade_in, max(0.05, fadeStart))) }
+        if m.fade_in > 0.01 { ramp(to: bed, at: lead, over: min(m.fade_in, max(0.05, fadeStart - lead))) }
         for (a, b, v) in windows where a + 0.2 < fadeStart {
             let s = max(a, cursorT)
             if s + 0.2 >= fadeStart { break }
@@ -255,6 +266,11 @@ public final class FilmComposer: @unchecked Sendable {
         var luts: [String: CIFilter] = [:]
         for l in Set(plan.ranges.compactMap { $0.lut }) { if let f = LUT.filter(path: l) { luts[l] = f } }
         let overlays = plan.overlays, captions = plan.captions, images = self.images
+        let lead = plan.lead, intro = plan.intro
+        // the cover, whole, on black at the canvas size (fitted like any picture of another shape)
+        let coverImage: CIImage? = intro.flatMap { i in
+            images.canvasImage(i.cover, size: size, fit: true)
+        }
         let bds = backdrops, lutFilters = luts
         let canvas = CGRect(origin: .zero, size: size)
 
@@ -286,16 +302,27 @@ public final class FilmComposer: @unchecked Sendable {
                     img = bd.composited(over: pic.composited(over: CIImage(color: .black).cropped(to: canvas)))
                 }
             }
+            let ft = t - lead                                     // the film's own time (overlays, captions)
             // graphics overlays — the frame for this exact output frame (no rounding gaps between shots)
-            for o in overlays where !o.frames.isEmpty && t >= o.start - 0.0005 && t < o.start + o.duration - 0.0005 {
-                let k = o.frames.count == 1 ? 0 : min(o.frames.count - 1, max(0, Int(((t - o.start) * o.fps) + 0.001)))
+            for o in overlays where !o.frames.isEmpty && ft >= o.start - 0.0005 && ft < o.start + o.duration - 0.0005 {
+                let k = o.frames.count == 1 ? 0 : min(o.frames.count - 1, max(0, Int(((ft - o.start) * o.fps) + 0.001)))
                 if let ov = images.canvasImage(o.frames[k], size: size) { img = ov.composited(over: img) }
             }
             // subtitles and captions LAST (libass images of the same .ass)
-            for c in captions where t >= c.start - 0.0005 && t < c.end - 0.0005 {
-                let rel = t - c.start
+            for c in captions where ft >= c.start - 0.0005 && ft < c.end - 0.0005 {
+                let rel = ft - c.start
                 if let key = c.keys.last(where: { $0.t <= rel + 0.001 }) ?? c.keys.first,
                    let cap = images.canvasImage(key.path, size: size) { img = cap.composited(over: img) }
+            }
+            // the cover intro on top: fully until `lead`, then dissolving into the film over `fade`
+            if let intro, let cv = coverImage, t < lead + intro.fade - 0.0005 {
+                if t < lead - 0.0005 {
+                    img = cv
+                } else {
+                    let a = CGFloat(max(0, min(1, 1 - (t - lead) / max(0.01, intro.fade))))
+                    let faded = cv.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: a)])
+                    img = faded.composited(over: img)
+                }
             }
             var out = img.cropped(to: canvas)
             // AVFoundation raises (and the app dies) if the result is empty / infinite — always hand back a frame
@@ -487,16 +514,24 @@ final class ImageCache: @unchecked Sendable {
     init() { cache.totalCostLimit = 1_200_000_000 }
 
     /// Decoded now (not lazily on every render) and scaled to the canvas.
-    func canvasImage(_ path: String, size: CGSize) -> CIImage? {
+    /// fit: keep the picture's shape, centred on black (a cover); otherwise stretched to the canvas (overlays,
+    /// captions and backdrops are made at the canvas size).
+    func canvasImage(_ path: String, size: CGSize, fit: Bool = false) -> CIImage? {
         // the file's date is part of the key: a regenerated frame with the same name is decoded again
         let m = ((try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let key = "\(path)|\(Int(size.width))|\(m)" as NSString
+        let key = "\(path)|\(Int(size.width))|\(m)|\(fit)" as NSString
         if let c = cache.object(forKey: key) { return c }
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         else { return nil }
         var img = CIImage(cgImage: cg)
-        if img.extent.width > 0, abs(img.extent.width - size.width) > 0.5 || abs(img.extent.height - size.height) > 0.5 {
+        if fit, img.extent.width > 0, img.extent.height > 0 {
+            let k = min(size.width / img.extent.width, size.height / img.extent.height)
+            let scaled = img.transformed(by: CGAffineTransform(scaleX: k, y: k))
+            img = scaled.transformed(by: CGAffineTransform(translationX: (size.width - scaled.extent.width) / 2,
+                                                           y: (size.height - scaled.extent.height) / 2))
+                .composited(over: CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)))
+        } else if img.extent.width > 0, abs(img.extent.width - size.width) > 0.5 || abs(img.extent.height - size.height) > 0.5 {
             img = img.transformed(by: CGAffineTransform(scaleX: size.width / img.extent.width, y: size.height / img.extent.height))
         }
         cache.setObject(img, forKey: key, cost: cg.bytesPerRow * cg.height)

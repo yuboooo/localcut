@@ -94,8 +94,11 @@ def _embed(video: Path, cover: Path, out: Path) -> None:
         pic.unlink(missing_ok=True)
 
 
-def apply(L: Layout, cfg: dict, exported: Path) -> Path | None:
-    """Give an exported video its cover (in place). Returns the cover copy in exports/, or None."""
+def apply(L: Layout, cfg: dict, exported: Path, baked: dict | None = None) -> Path | None:
+    """Give an exported video its cover (in place). Returns the cover copy in exports/, or None.
+
+    baked: the opening the film engine already drew into the render (render.py records it in the snapshot). Then
+    only the cover picture is attached; the slow re-encode (_with_intro) is only for renders made without it."""
     cover = chosen(L, cfg)
     if cover is None:
         return None
@@ -103,7 +106,8 @@ def apply(L: Layout, cfg: dict, exported: Path) -> Path | None:
     final_tmp = exported.with_name(exported.stem + ".cover" + exported.suffix)
     try:
         src = exported
-        if (cfg.get("output") or {}).get("cover_intro"):
+        has_opening = bool(baked) and Path(baked.get("cover", "")).resolve() == cover.resolve()
+        if (cfg.get("output") or {}).get("cover_intro") and not has_opening:
             _with_intro(exported, cover, tmp)
             src = tmp
         _embed(src, cover, final_tmp)

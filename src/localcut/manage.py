@@ -258,7 +258,9 @@ def deliver(L: Layout, cut: str | None, render: str | None, allow_draft: bool, f
     print(f"video    → {L.rel(out)}")
     from . import config as C, covers
     cfg = C.load(L.edit)
-    if (cover := covers.apply(L, cfg, out)) is not None:
+    snap = L.snapshot(pick.path)
+    baked = _read(snap, {}).get("_intro") if snap.exists() else None      # the opening the engine drew
+    if (cover := covers.apply(L, cfg, out, baked=baked)) is not None:
         intro = " — and it opens the film" if cfg["output"].get("cover_intro") else ""
         print(f"cover    → embedded in the video{intro}; image: {L.rel(cover)}")
     snap = L.snapshot(pick.path)

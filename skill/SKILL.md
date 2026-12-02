@@ -93,7 +93,8 @@ then `localcut status` for the details when you need them.
   - The user picks one in the app (Export / Project Settings → Cover); new files in `covers/` show up there by
     themselves. Don't choose for them — unless they ask ("use cover 2"): then set it in `edit/project.toml`:
     `[output] cover = "covers/cover-2.jpg"` (`""` = no cover).
-  - `[output] cover_intro = true` also opens the film on the cover (0.5 s, then a 0.3 s dissolve) — for chat apps
+  - `[output] cover_intro = true` also opens the film on the cover (0.5 s, then a 0.3 s dissolve; drawn by the film
+    engine, so the preview shows it before 0:00 and the render includes it) — for chat apps
     (WeChat …) that thumbnail the first frame instead of reading the embedded cover. Mention it when the user shares
     by chat.
   - `localcut deliver` does the rest: embeds the chosen cover in the exported video (Finder / Quick Look / AirDrop

@@ -60,5 +60,28 @@ class CoverIntroTests(unittest.TestCase):
         self._check(["-pix_fmt", "yuv420p", "-c:v", "h264_videotoolbox", "-b:v", "4M"], "h264", "yuv420p")
 
 
+class BakedOpeningTests(unittest.TestCase):
+    def test_a_render_that_already_opens_on_the_cover_is_not_reencoded(self):
+        from unittest import mock
+        from localcut.layout import Layout
+        with tempfile.TemporaryDirectory() as d:
+            edit = Path(d) / "trip" / "edit"
+            (edit / "covers").mkdir(parents=True)
+            (edit / "project.toml").write_text("[project]\n")
+            cover = edit / "covers" / "c.png"
+            cover.write_bytes(b"png")
+            L = Layout(edit)
+            exported = edit / "exports" / "film.mp4"
+            exported.parent.mkdir()
+            exported.write_bytes(b"film")
+            cfg = {"output": {"cover": "covers/c.png", "cover_intro": True}}
+            embed = lambda src, cov, out: out.write_bytes(src.read_bytes())
+            with mock.patch.object(covers, "_with_intro", side_effect=lambda v, c, o: o.write_bytes(b"x")) as slow, mock.patch.object(covers, "_embed", side_effect=embed):
+                covers.apply(L, cfg, exported, baked={"cover": str(cover), "lead": 0.5, "fade": 0.3})
+                slow.assert_not_called()                                  # the engine drew the opening already
+                covers.apply(L, cfg, exported, baked=None)
+                slow.assert_called_once()                                 # an older render: add it afterwards
+
+
 if __name__ == "__main__":
     unittest.main()

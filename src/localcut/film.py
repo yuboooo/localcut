@@ -167,8 +167,17 @@ def _window(edit: Path, folder) -> dict | None:
     return {"frame": str((d / "frame.png").resolve()), "rect": [float(v) for v in rect]}
 
 
+def intro_for(L: Layout, cfg: dict) -> dict | None:
+    """[output] cover_intro with a chosen cover → the film opens on it (drawn by the engine, so the preview shows it)."""
+    from . import covers
+    if not (cfg.get("output") or {}).get("cover_intro"):
+        return None
+    c = covers.chosen(L, cfg)
+    return {"cover": str(c), "lead": covers.INTRO_HOLD, "fade": covers.INTRO_FADE} if c else None
+
+
 def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/1001", music: bool = True,
-              subtitles: bool = True, strict: bool = False) -> dict:
+              subtitles: bool = True, strict: bool = False, intro: dict | None = None) -> dict:
     """strict: raise when subtitles can't be drawn (renders); otherwise the film plays without them (the preview)."""
     from . import caption_images
     ranges, skipped, spans = [], set(), []
@@ -222,5 +231,5 @@ def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/100
     return {
         "canvas": [int(size[0]), int(size[1])], "fps": str(fps), "total": float(edl["total_duration_s"]),
         "ranges": ranges, "overlays": overlays, "captions": captions,
-        "music": mus, "speech": spans, "skipped_filters": sorted(skipped),
+        "music": mus, "speech": spans, "skipped_filters": sorted(skipped), "intro": intro,
     }
