@@ -36,12 +36,14 @@ Each change touches people-facing docs (README, INSTALL, CONTRIBUTING, in-app te
 | install / requirements | INSTALL.md · `scripts/install.sh` · README "Install" |
 | anything user-visible | TODO (done / new) · version in `pyproject.toml` + `app/build.sh` when releasing |
 
-Then search for the old behaviour and names (`grep -rn "<old>" README.md INSTALL.md AGENTS.md CONTRIBUTING.md skill src app`)
+`scripts/check_docs.py` (also in CI) fails when a command, cut-list field or project folder is missing from README or
+SKILL.md — it can't judge *how well* something is explained, so the table above still applies. Then search for the old behaviour and names (`grep -rn "<old>" README.md INSTALL.md AGENTS.md CONTRIBUTING.md skill src app`)
 and ask: *could a new user — and their agent — do this from the docs alone?*
 
 ## Before you finish
 ```bash
 .venv/bin/python -m pytest -q tests
+.venv/bin/python scripts/check_docs.py
 app/build.sh --install                     # if app/ changed
 node --check src/localcut/review/static/app.js   # if the web review app changed
 ```

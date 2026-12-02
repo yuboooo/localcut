@@ -17,5 +17,7 @@ jobs:
           VIRTUAL_ENV=$PWD/.venv uv pip install -e ".[dev]" httpx
       - name: Unit tests
         run: .venv/bin/python -m pytest -q tests
+      - name: Docs cover commands, cut-list fields and project folders (people + agents)
+        run: .venv/bin/python scripts/check_docs.py
       - name: Review app JS parses
         run: node --check src/localcut/review/static/app.js
