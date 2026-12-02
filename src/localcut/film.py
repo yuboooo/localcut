@@ -168,7 +168,8 @@ def _window(edit: Path, folder) -> dict | None:
 
 
 def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/1001", music: bool = True,
-              subtitles: bool = True) -> dict:
+              subtitles: bool = True, strict: bool = False) -> dict:
+    """strict: raise when subtitles can't be drawn (renders); otherwise the film plays without them (the preview)."""
     from . import caption_images
     ranges, skipped, spans = [], set(), []
     for r in edl["ranges"]:
@@ -213,6 +214,8 @@ def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/100
     try:
         captions = caption_images.render(L, edl, size=(int(size[0]), int(size[1]))) if subtitles else []
     except Exception as e:                                     # noqa: BLE001 — e.g. ffmpeg without libass
+        if strict:
+            raise
         import sys
         print(f"captions: {e} — the film plays without subtitles (localcut doctor)", file=sys.stderr)
         captions = []

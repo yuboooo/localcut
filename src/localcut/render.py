@@ -255,7 +255,8 @@ def render_with_engine(engine: str, edl: dict, L: Layout, cfg: dict, out_path: P
     long_, short = (1280, 720) if args.draft else (OUTPUT["long"], OUTPUT["short"])
     size = (short, long_) if portrait else (long_, short)
     fps = args.fps or str(cfg["output"].get("fps", "30000/1001"))
-    plan = film_plan(L, edl, size, fps=fps, music=not args.no_music, subtitles=not args.no_subtitles)
+    plan = film_plan(L, edl, size, fps=fps, music=not args.no_music, subtitles=not args.no_subtitles,
+                     strict=True)
     if plan.get("skipped_filters"):
         print(f"  note: the film engine has no equivalent of {', '.join(plan['skipped_filters'])} — skipped")
     plan_path = L.plan_dir(edl.get("cut", DEFAULT_CUT)) / "film.json"

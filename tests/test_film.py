@@ -1,6 +1,7 @@
 """The film plan the one engine renders (preview and export): grade split, LUT baking, plan fields."""
 
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -95,6 +96,34 @@ class FilmPlanTests(unittest.TestCase):
         self.assertEqual(p["skipped_filters"], ["deband"])
         with mock.patch("localcut.caption_images.render", return_value=[]):
             self.assertIsNone(film.film_plan(self.L, edl, (1920, 1080), music=False)["music"])
+
+
+def _has_libass() -> bool:
+    from localcut import config as C
+    C.activate_tools(C.load(None))                     # Homebrew's ffmpeg-full first on PATH, like the CLI
+    if not shutil.which("ffmpeg"):
+        return False
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
+    return " subtitles " in out
+
+
+class CaptionImageTests(unittest.TestCase):
+    @unittest.skipUnless(_has_libass(), "needs ffmpeg with libass")
+    def test_static_and_animated_lines_are_all_drawn(self):
+        from localcut import caption_images
+        with tempfile.TemporaryDirectory() as d:
+            edit = Path(d) / "trip" / "edit"
+            edit.mkdir(parents=True)
+            (edit / "project.toml").write_text("[project]\n")
+            edl = {"sources": {}, "ranges": [{"source": "A", "start": 0, "end": 3, "_t": 0,
+                                              "subs": [[0.5, 2.0, "你好", "Hello"]]}],
+                   "captions": [{"start": 0.2, "end": 2.5, "style": "Title", "text": "TITLE", "fade": [300, 300]}],
+                   "total_duration_s": 3.0}
+            events = caption_images.render(Layout(edit), edl)
+            self.assertEqual(len(events), 2)                                  # one subtitle line + one title
+            for e in events:
+                self.assertTrue(e["keys"])
+                self.assertTrue(all(Path(p).exists() for _, p in e["keys"]))
 
 
 if __name__ == "__main__":

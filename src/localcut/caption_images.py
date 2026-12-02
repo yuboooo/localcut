@@ -22,6 +22,7 @@ from .layout import Layout
 FPS = 15                    # animation frames per second (enough for fades / punch-ins)
 ANIM_EDGE = 1.2             # seconds animated at each end of a long animated event
 ANIM_RE = re.compile(r"\\(t\(|fad|move|k[fo]?\d|fade)")
+CACHE_VERSION = "2"          # bump when the images change (2: frames numbered from 0000 — 1 lost every static line)
 DIALOGUE_RE = re.compile(r"^Dialogue: (\d+),([^,]+),([^,]+),(.*)$")
 
 
@@ -63,7 +64,7 @@ def _render(header: str, line_rest: str, layer: str, dur: float, out: Path, size
             [_ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
              "-i", f"color=c=black@0.0:s={w}x{h}:r=30:d={last:.3f},format=rgba",
              "-vf", f"subtitles={ass}:alpha=1,select='{sel}'", "-fps_mode", "passthrough",
-             str(out / "%04d.png")], check=True, capture_output=True)
+             "-start_number", "0", str(out / "%04d.png")], check=True, capture_output=True)
         (out / "done").write_text("", encoding="utf-8")
     return [[round(t, 3), str(p)] for t, p in zip(times, pngs) if p.exists()]
 
@@ -84,8 +85,11 @@ def render(L: Layout, edl: dict, size: tuple[int, int] = (1920, 1080)) -> list[d
         dur = max(0.05, t1 - t0)
         style = rest.split(",", 1)[0]
         style_line = next((l for l in head.splitlines() if l.startswith(f"Style: {style},")), "")
-        key = hashlib.sha1(f"{size}|{style_line}|{layer}|{rest}|{dur:.3f}".encode()).hexdigest()[:16]
+        key = hashlib.sha1(f"{CACHE_VERSION}|{size}|{style_line}|{layer}|{rest}|{dur:.3f}".encode()).hexdigest()[:16]
         jobs.append((t0, t1, layer, rest, dur, root / key))
     with ThreadPoolExecutor(max_workers=6) as ex:
         keys = list(ex.map(lambda j: _render(header, j[3], j[2], j[4], j[5], size), jobs))
-    return [{"start": round(t0, 3), "end": round(t1, 3), "keys": k} for (t0, t1, *_), k in zip(jobs, keys) if k]
+    missing = sum(1 for k in keys if not k)
+    if missing:
+        raise RuntimeError(f"{missing} of {len(keys)} subtitle / caption lines could not be drawn by libass")
+    return [{"start": round(t0, 3), "end": round(t1, 3), "keys": k} for (t0, t1, *_), k in zip(jobs, keys)]
