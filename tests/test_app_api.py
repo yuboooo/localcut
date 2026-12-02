@@ -75,22 +75,9 @@ class AppApi(unittest.TestCase):
         (frames / "0001.png").write_bytes(b"")
         segs = [self.segs[0], {**self.segs[1], "overlays": [{"file": "work/overlays/x/frame", "at": 0.5, "dur": 1}]}]
         st = app_api.preview(self.L, "main", {"segments": segs})
-        ov = st["plan"]["overlays"][0]
-        self.assertAlmostEqual(ov["start_in_output"], st["plan"]["ranges"][1]["t"] + 0.5, places=2)
+        ov = st["plan"]["film"]["overlays"][0]
+        self.assertAlmostEqual(ov["start"], st["plan"]["ranges"][1]["t"] + 0.5, places=2)
         self.assertEqual(len(ov["frames"]), 1)
-
-    def test_accept_moves_graphics_out_of_the_proposal(self):
-        pdir = self.L.work / "proposals" / "20250101-120000"
-        (pdir / "overlays" / "border").mkdir(parents=True)
-        (pdir / "overlays" / "border" / "0001.png").write_bytes(b"")
-        segs = [{**self.segs[0], "overlays": [{"file": "work/proposals/20250101-120000/overlays/border", "at": 0}]}]
-        (pdir / "cut.yaml").write_text(yaml.safe_dump({"grade": "base", "segments": segs}))
-        app_api.accept(self.L, "main", "20250101-120000")
-        saved = yaml.safe_load(self.L.cut_file("main").read_text())
-        self.assertEqual(saved["segments"][0]["overlays"][0]["file"], "work/overlays/20250101-120000/border")
-        self.assertTrue((self.L.work / "overlays" / "20250101-120000" / "border" / "0001.png").exists())
-        with self.assertRaises(ValueError):
-            app_api.accept(self.L, "main", "../../x")
 
     def test_review_external_edit_then_resolve(self):
         app_api.state(self.L, "main")                         # first look: baseline = current list
@@ -164,7 +151,6 @@ class AppApi(unittest.TestCase):
             app_api.set_settings(self.L, "main", {"style": "no-such-style"})
 
     def test_style_library(self):
-        import os
         from localcut import config as C
         old, old_dirs = C.USER_STYLES, list(C.DEFAULTS["styles"]["dirs"])
         C.USER_STYLES = Path(self.tmp.name) / "user-styles"

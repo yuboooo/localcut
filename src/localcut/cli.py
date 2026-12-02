@@ -19,7 +19,6 @@
     localcut status --brief              a few lines for an agent: footage ready?, pending review, next steps
     localcut deliver [--cut C]           newest verified final (or --render NAME) → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
     localcut clean [--renders] [--yes]   free disk (regenerable clips, proxies, temp; superseded drafts)
-    localcut migrate [--yes]             move a 0.1 project (flat edit/) into the current layout
     localcut cover <video> --at T ...    a cover option → covers/ (pick it in the app; deliver embeds it)
     localcut timeline <video> <t0> <t1>  filmstrip + waveform for a range
     localcut config show [--explain]     merged settings (and which layer set each one)
@@ -41,7 +40,6 @@ import importlib
 import warnings
 
 warnings.filterwarnings("ignore", category=SyntaxWarning)   # jieba's legacy regex escapes
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -349,7 +347,7 @@ def style_cmd(argv: list[str]) -> None:
 COMMANDS = {"config": config_cmd, "style": style_cmd, "doctor": doctor, "init": init, "ingest": ingest,
             "render": render, "subs": subs, "export": export,
             "status": manage("status"), "deliver": manage("deliver"), "clean": manage("clean"),
-            "migrate": manage("migrate"), "open": open_app}
+            "open": open_app}
 
 
 def main() -> None:
@@ -358,7 +356,7 @@ def main() -> None:
         return
     cmd, argv = sys.argv[1], sys.argv[2:]
     if cmd in COMMANDS:
-        if cmd not in ("doctor", "init", "config", "style", "status", "clean", "migrate", "open"):
+        if cmd not in ("doctor", "init", "config", "style", "status", "clean", "open"):
             C.activate_tools(C.load(_edit_dir_from(argv)))
         COMMANDS[cmd](argv)
         return

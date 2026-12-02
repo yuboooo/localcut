@@ -38,13 +38,6 @@ final class Store: ObservableObject {
     private var prepTask: Task<Void, Never>?
     private var prepStarted = Date()
 
-    // AI
-    enum AIPhase: Equatable { case idle, thinking(String), proposal, failed(String) }
-    @Published var ai: AIPhase = .idle
-    @Published var proposal: Proposal?
-    private var lastRequest: (text: String, t: Double?, image: String?)?
-    private var aiTask: Task<Void, Never>?
-
     // export
     @Published var exporting = false
     @Published var exportLog: [String] = []
@@ -91,11 +84,10 @@ final class Store: ObservableObject {
     private var redoStack: [[JSON]] = []
     let engine = PreviewEngine()
 
-    var plan: Plan? { showBefore ? (beforePlan ?? state?.plan) : (proposal?.state?.plan ?? state?.plan) }
+    var plan: Plan? { showBefore ? (beforePlan ?? state?.plan) : state?.plan }
     var review: Review? { state?.review }
     var reviewing: Bool { state?.review?.pending == true }
     func change(forShot i: Int) -> Change? { review?.changes.first { $0.new_index == i } }
-    var showingProposal: Bool { proposal?.state != nil }
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
@@ -139,7 +131,7 @@ final class Store: ObservableObject {
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil {      // tests never become "last project"
             if !Demo.active { UserDefaults.standard.set(d, forKey: "lastProject") }
         }
-        undoStack = []; redoStack = []; proposal = nil; ai = .idle
+        undoStack = []; redoStack = []
         await reload(cut: nil)
         await refreshRenders()
         startWatching()
@@ -267,7 +259,6 @@ final class Store: ObservableObject {
     }
 
 
-    var prepElapsed: Double { Date().timeIntervalSince(prepStarted) }
 
     /// Back to the project gallery.
     func closeProject() {
@@ -290,13 +281,13 @@ final class Store: ObservableObject {
             error = nil
             watchedMTime = cutMTime()
             await prepareReview()
-            await engine.load(plan: s.plan, canvas: s.project.canvas, seekTo: c == nil ? 0 : nil)
+            await engine.load(plan: s.plan, seekTo: c == nil ? 0 : nil)
         } catch { self.error = error.localizedDescription }
     }
 
     func switchCut(_ c: String) async {
         guard c != cut else { return }
-        undoStack = []; redoStack = []; discardProposal()
+        undoStack = []; redoStack = []
         await reload(cut: c)
     }
 
@@ -330,7 +321,7 @@ final class Store: ObservableObject {
             state = s
             watchedMTime = cutMTime()
             await prepareReview()
-            await engine.load(plan: plan, canvas: s.project.canvas)
+            await engine.load(plan: plan)
             await refreshRenders()
         } catch { self.error = error.localizedDescription }
     }
@@ -371,7 +362,7 @@ final class Store: ObservableObject {
     func setBefore(_ before: Bool) async {
         guard before != showBefore, let s = state else { return }
         showBefore = before
-        await engine.load(plan: plan, canvas: s.project.canvas)
+        await engine.load(plan: plan)
     }
 
     func jump(to c: Change) {
@@ -391,7 +382,7 @@ final class Store: ObservableObject {
             state = s
             watchedMTime = cutMTime()
             await prepareReview()
-            await engine.load(plan: s.plan, canvas: s.project.canvas)
+            await engine.load(plan: s.plan)
         } catch { self.error = error.localizedDescription }
     }
 
@@ -595,7 +586,7 @@ final class Store: ObservableObject {
         state = s
         error = nil
         watchedMTime = cutMTime()
-        if rebuildPreview { await engine.load(plan: plan, canvas: s.project.canvas) }
+        if rebuildPreview { await engine.load(plan: plan) }
     }
 
     /// Every edit: record undo, show it, save in the background. Rapid edits coalesce: while a save is running,
@@ -643,8 +634,6 @@ final class Store: ObservableObject {
         segs.remove(at: i)
         await commit(segs)
     }
-
-    func duplicateCheckIndex(_ i: Int) -> Bool { (state?.segments.count ?? 0) > i }
 
     /// Edit one subtitle line. lang: 2 = first language (e.g. Chinese), 3 = second (e.g. English).
     func editSubtitle(segment i: Int, line k: Int, lang: Int, text: String) async {
@@ -694,64 +683,6 @@ final class Store: ObservableObject {
     }
 
     // MARK: AI
-    func ask(_ text: String, at t: Double?, image: String? = nil, retry: String? = nil) {
-        guard editDir != nil else { return }
-        lastRequest = (text, t, image)
-        ai = .thinking(text.isEmpty ? "Looking at your drawing…" : text)
-        engine.pause()
-        aiTask?.cancel()
-        aiTask = Task {
-            let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "AI edit")
-            defer { ProcessInfo.processInfo.endActivity(activity) }
-            var args = ["app", "propose", "--cut", cut, "--text", text]
-            if let t { args += ["--t", String(format: "%.3f", t)] }
-            if let image { args += ["--image", image] }
-            if let retry { args += ["--retry", retry] }
-            do {
-                let p = try await Backend.json(Proposal.self, cli(args))
-                if Task.isCancelled { return }
-                if p.changed, let s = p.state {
-                    proposal = p
-                    ai = .proposal
-                    await engine.load(plan: s.plan, canvas: s.project.canvas, seekTo: max(0, (t ?? 0) - 2), autoplay: true)
-                } else {
-                    proposal = nil
-                    ai = .failed(p.summary)
-                }
-            } catch {
-                if !Task.isCancelled { ai = .failed(error.localizedDescription) }
-            }
-        }
-    }
-
-    func cancelAI() { aiTask?.cancel(); ai = .idle }
-
-    func keepProposal() async {
-        guard let p = proposal, let old = state?.segments else { return }
-        do {
-            let s = try await Backend.json(AppState.self, cli(["app", "accept", "--cut", cut, "--id", p.id]))
-            undoStack.append(old); redoStack = []
-            state = s
-            proposal = nil
-            ai = .idle
-            await engine.load(plan: s.plan, canvas: s.project.canvas)
-        } catch { ai = .failed(error.localizedDescription) }
-    }
-
-    func tryAgain() {
-        guard let r = lastRequest else { return }
-        let prev = proposal?.id
-        discardProposal(reload: false)
-        ask(r.text, at: r.t, image: r.image, retry: prev)
-    }
-
-    func discardProposal(reload: Bool = true) {
-        let had = proposal != nil
-        proposal = nil
-        ai = .idle
-        if had, reload, let s = state { Task { await engine.load(plan: s.plan, canvas: s.project.canvas) } }
-    }
-
     // MARK: export
     // MARK: covers (edit/covers/ — usually made by the agent; the chosen one is embedded on export)
     @Published var covers: CoversReply?

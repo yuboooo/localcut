@@ -25,7 +25,6 @@ public struct FilmPlan: Decodable, Sendable, Equatable {
         let f = Double(fps) ?? 30
         return CMTime(value: 1000, timescale: CMTimeScale((f * 1000).rounded()))
     }
-    public var framesPerSecond: Double { 1 / frameDuration.seconds }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)

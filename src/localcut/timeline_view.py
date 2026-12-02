@@ -123,7 +123,6 @@ def words_in_range(transcript_path: Path, start: float, end: float) -> list[dict
     data = json.loads(transcript_path.read_text())
     out: list[dict] = []
     for w in data.get("words", []):
-        t = w.get("type", "word")
         ws = w.get("start")
         we = w.get("end")
         if ws is None or we is None:
@@ -180,7 +179,6 @@ def load_font(size: int) -> ImageFont.ImageFont:
 BG = (18, 18, 22)
 FG = (235, 235, 235)
 DIM = (110, 110, 120)
-ACCENT = (255, 140, 60)
 SILENCE = (50, 80, 120, 120)  # muted blue, semi-transparent
 WAVE = (140, 180, 255)
 
@@ -237,7 +235,6 @@ def render_timeline(
         )
 
         # Filmstrip
-        x = 50
         strip_width = canvas_width - 100
         if total_frame_w <= strip_width:
             cursor = 50

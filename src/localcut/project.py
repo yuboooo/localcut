@@ -68,21 +68,16 @@ def init_project(videos_dir: Path, style: str = "", verbose: bool = True) -> Pat
     edit = vd / "edit"
     edit.mkdir(exist_ok=True)
     L = Layout(edit)
-    legacy = (edit / "cut.yaml").exists() and not L.cuts.is_dir()
     L.ensure()
     for p, text in ((L.project_toml, PROJECT_TEMPLATE.format(style=style, name=slug(vd.name) or "my-film")),
                     (L.cut_file(DEFAULT_CUT), CUT_TEMPLATE), (L.project_md, NOTES_TEMPLATE)):
         if p.exists():
             if verbose:
                 print(f"  exists, kept: {p}")
-        elif p.parent == L.cuts and legacy:
-            pass                                   # old layout: `localcut migrate` moves cut.yaml here
         else:
             p.write_text(text, encoding="utf-8")
             if verbose:
                 print(f"  created: {p}")
-    if legacy and verbose:
-        print("  this project uses the old layout — run: localcut migrate")
     register(edit)
     return edit
 
@@ -123,10 +118,6 @@ def listing() -> list[dict]:
         e = Path(p["edit_dir"])
         L = Layout(e)
         out.append({**p, "exists": e.is_dir(), "has_edl": any(L.edl(c).exists() for c in L.cut_names()),
-                    "transcribed": L.transcripts.is_dir(),
-                    "legacy_layout": (e / "cut.yaml").exists() or (e / "edl.json").exists()})
+                    "transcribed": L.transcripts.is_dir()})
     return out
 
-
-def is_registered(edit_dir: str) -> bool:
-    return any(p["edit_dir"] == edit_dir for p in _load())

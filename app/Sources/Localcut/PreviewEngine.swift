@@ -57,7 +57,7 @@ final class PreviewEngine {
     }
 
     /// Rebuild for a plan; keeps the playhead where it was (or at `seekTo`).
-    func load(plan: Plan?, canvas: CanvasSize, seekTo: Double? = nil, autoplay: Bool = false) async {
+    func load(plan: Plan?, seekTo: Double? = nil, autoplay: Bool = false) async {
         generation += 1
         let gen = generation
         guard let plan, let film = plan.film, !film.ranges.isEmpty else {

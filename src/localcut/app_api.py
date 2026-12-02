@@ -4,12 +4,7 @@
     localcut app state   [--cut C]                project, cut list, its plan (output timeline + `film`: the film
                                                   plan the engine previews / exports, see film.py), thumbnails, hints
     localcut app save    [--cut C]   < {segments}  write cuts/<C>.yaml (previous version kept), re-plan, → state
-    localcut app preview [--cut C]   < {segments}  plan without writing (for proposals), → state
-    localcut app propose [--cut C] --text T [--t SEC] [--image PNG] [--retry ID]
-                                                  one-shot: a headless Claude Code (`claude -p`) edits a copy of
-                                                  the cut list → proposal (not applied). For scripts; the app
-                                                  itself runs the user's agent in a terminal panel instead.
-    localcut app accept  [--cut C] --id ID        apply a proposal (its graphics move to work/overlays/)
+    localcut app preview [--cut C]   < {segments}  plan without writing (live trims), → state
     localcut app renders                          renders + exports
     localcut app resolve [--cut C]   < {rejected}  finish a review: undo the rejected changes, accept the rest
     localcut app context [--cut C]   < {…}         write work/app/context.json (what the user is looking at)
@@ -89,18 +84,6 @@ def _words(L: Layout, stem: str) -> list[dict]:
         return json.loads(p.read_text(encoding="utf-8")).get("words", [])
     except (FileNotFoundError, json.JSONDecodeError):
         return []
-
-
-def _window(edit: Path, folder) -> dict | None:
-    """A shot's `window` presentation for the app preview: the frame image and the window rect (1920x1080 px)."""
-    if not folder:
-        return None
-    d = Path(folder) if Path(folder).is_absolute() else (edit / folder)
-    try:
-        rect = json.loads((d / "window.json").read_text())["rect"]
-    except (OSError, ValueError, KeyError):
-        return None
-    return {"frame": str((d / "frame.png").resolve()), "rect": [float(v) for v in rect]}
 
 
 def _heard(words: list[dict], t0: float, t1: float) -> str:
@@ -289,7 +272,7 @@ def review(L: Layout, cut: str, segments: list, plan: dict | None) -> dict:
 
 def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = False) -> dict:
     cfg = C.load(L.edit)
-    on_disk = data is None or write_plan          # previews of proposals are not reviewed
+    on_disk = data is None or write_plan          # live previews (trims in progress) are not reviewed
     data = data if data is not None else _load_cut(L, cut)
     edl, problems = _plan(L, cut, data, write_plan)
     thumbs = _thumbs(L)
@@ -327,7 +310,7 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
             ranges.append({
                 "i": i, "source": r["source"], "path": edl["sources"].get(r["source"]),
                 "start": r["start"], "end": r["end"], "speed": sp, "hold": float(r.get("hold_end", 0.0)),
-                "t": r["_t"], "dur": round(dur, 4), "fit": r.get("fit"), "zoom": r.get("zoom"), "window": _window(L.edit, r.get("window")),
+                "t": r["_t"], "dur": round(dur, 4), "fit": r.get("fit"),
                 "mute": bool(r.get("mute")),
                 "gain_db": float(r.get("gain_db", 0.0)), "label": r.get("beat", ""),
                 "type": src_seg.get("type", "dialogue"), "subs": subs, "thumb": thumb, "frames": frames,
@@ -338,14 +321,8 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
             m = edl["music"]
             mf = Path(m["file"])
             music = {**m, "path": str(mf if mf.is_absolute() else (L.edit / mf).resolve())}
-        overlays = []
-        for o in edl.get("overlays", []):
-            f = Path(o["file"])
-            f = f if f.is_absolute() else (L.edit / f)
-            frames = sorted(str(p) for p in f.glob("*.png")) if f.is_dir() else ([str(f)] if f.exists() else [])
-            overlays.append({**o, "frames": frames})
-        plan = {"ranges": ranges, "captions": edl.get("captions", []), "overlays": overlays, "music": music,
-                "total": edl["total_duration_s"]}
+        # shots for the script / timeline; the picture and sound themselves are in plan["film"]
+        plan = {"ranges": ranges, "music": music, "total": edl["total_duration_s"]}
         # the film as the engine draws it — the app previews this, `localcut render` exports this (film.py)
         from . import film
         cv = _canvas(cfg)
@@ -467,136 +444,6 @@ def preview(L: Layout, cut: str, body: dict) -> dict:
     data = _load_cut(L, cut)
     data["segments"] = _validate(body.get("segments"))
     return state(L, cut, data, write_plan=False)
-
-
-# ---------------------------------------------------------------- AI proposals
-
-
-AGENT_BRIEF = """You are the editor inside localcut, a video editing tool. The user is watching their film in the
-localcut app and asked for a change. Make that change by editing ONE file: {proposal_cut}
-
-That file is this film's cut list (YAML; one entry per segment in output order; times are SOURCE seconds).
-Field reference: {repo}/README.md section "Cut lists" and {repo}/skill/SKILL.md. Overlays (graphics on top of a
-segment) are `overlays: [{{file, at, dur, fps}}]` where file is a transparent PNG or a folder of PNG frames
-0001.png, 0002.png, … (path relative to the edit dir {edit}).
-
-The user's request: {text}
-{where}
-{image}
-{retry}
-Context you can read (do not modify anything except the files named here):
-- transcripts with word timings: {edit}/work/transcripts/<source>.json, reading view {edit}/work/takes_packed.md
-- shot lists and frames: {edit}/work/scenes/, the current plan: {edit}/work/plans/{cut}/edl.json
-- project notes and the user's taste: {edit}/project.md, {user_prefs}
-- to look at any moment of a source: `{localcut} timeline <source video> <t0> <t1>` writes an image you can read
-
-Rules:
-- Make the smallest change that does what the user asked; keep everything else exactly as it is.
-- Never touch the footage. Write only {proposal_cut}, files inside {proposal_dir}, and {summary}.
-- Graphics (frames, lines, borders, stickers, highlights, arrows the user drew): draw them with Python + Pillow
-  ({python}) as transparent PNG frames sized {w}x{h} into {proposal_dir}/overlays/<name>/0001.png …
-  (fps 30; animate when it helps — e.g. lines that draw themselves in), and add them to the right segment's
-  `overlays` with file: {proposal_rel}/overlays/<name>. Keep the look clean and light, matching the film.
-- Subtitles are `subs: [[src_t0, src_t1, "<Chinese>", "<English>"]]`; keep both languages consistent.
-- When done, write {summary}: one or two short, plain sentences for the user saying what you changed
-  (no file names, no jargon). If the request cannot be done, change nothing and explain why there.
-"""
-
-
-def _segment_at(edl: dict | None, t: float | None) -> tuple[int, dict] | None:
-    if not edl or t is None:
-        return None
-    for i, r in enumerate(edl["ranges"]):
-        d = (r["end"] - r["start"]) / r.get("speed", 1.0) + r.get("hold_end", 0.0)
-        if r["_t"] <= t < r["_t"] + d:
-            return i, r
-    return None
-
-
-def propose(L: Layout, cut: str, text: str, t: float | None, image: str | None, retry: str | None,
-            timeout: int = 900) -> dict:
-    pid = time.strftime("%Y%m%d-%H%M%S")
-    pdir = L.proposals / pid
-    pdir.mkdir(parents=True, exist_ok=True)
-    pcut = pdir / "cut.yaml"
-    shutil.copy2(L.cut_file(cut), pcut)
-    cfg = C.load(L.edit)
-    canvas = _canvas(cfg)
-    edl = json.loads(L.edl(cut).read_text(encoding="utf-8")) if L.edl(cut).exists() else None
-    where = ""
-    hit = _segment_at(edl, t)
-    if hit:
-        i, r = hit
-        src_t = r["start"] + (t - r["_t"]) * r.get("speed", 1.0)
-        where = (f"Where: at {t:.1f} s in the film — segment #{i + 1} \"{r.get('beat', '')}\" (source {r['source']}, "
-                 f"source time {src_t:.2f} s).")
-    elif t is not None:
-        where = f"Where: at {t:.1f} s in the film."
-    img = ""
-    if image:
-        src = Path(image)
-        if src.is_file():
-            dst = pdir / f"request{src.suffix.lower()}"
-            shutil.copy2(src, dst)
-            img = (f"The user drew on the frame — see {dst} (the paused frame with their drawing on top). Read it "
-                   "and treat the drawing as the instruction: where it is, what shape, what it should become.")
-    prev = ""
-    if retry:
-        old = L.proposals / retry / "summary.txt"
-        if old.exists():
-            prev = (f"An earlier attempt did this and the user wants something different: "
-                    f"\"{old.read_text(encoding='utf-8').strip()}\". Try another approach.")
-    summary = pdir / "summary.txt"
-    repo = C.REPO_ROOT
-    exe = Path(sys.executable).with_name("localcut")
-    brief = AGENT_BRIEF.format(
-        proposal_cut=pcut, repo=repo, edit=L.edit, text=text.strip(), where=where, image=img, retry=prev,
-        cut=cut, user_prefs=C.USER_PREFERENCES, localcut=exe if exe.exists() else "localcut",
-        proposal_dir=pdir, proposal_rel=L.rel(pdir), summary=summary, python=sys.executable,
-        w=canvas["width"], h=canvas["height"])
-    (pdir / "request.json").write_text(json.dumps({"text": text, "t": t, "image": bool(img), "retry": retry,
-                                                   "cut": cut}, ensure_ascii=False), encoding="utf-8")
-    claude = shutil.which("claude")
-    if not claude:
-        raise RuntimeError("the `claude` command (Claude Code) was not found — install it to use AI edits")
-    py = sys.executable
-    tools = ["Read", "Write", "Edit", "Glob", "Grep", f"Bash({py}:*)", f"Bash({py} *)",
-             f"Bash({exe}:*)", f"Bash({exe} *)", "Bash(localcut:*)", "Bash(localcut *)"]
-    cmd = [claude, "-p", brief, "--permission-mode", "acceptEdits", "--allowedTools", *tools,
-           "--add-dir", str(L.edit), "--output-format", "json", "--no-session-persistence"]
-    r = subprocess.run(cmd, cwd=str(L.edit), capture_output=True, text=True, timeout=timeout,
-                       stdin=subprocess.DEVNULL)
-    (pdir / "agent.log").write_text(r.stdout + "\n" + r.stderr, encoding="utf-8")
-    if r.returncode != 0 and not summary.exists():
-        raise RuntimeError(f"the AI editor stopped with an error (see {L.rel(pdir / 'agent.log')})")
-    data = yaml.safe_load(pcut.read_text(encoding="utf-8")) or {}
-    before = _load_cut(L, cut)
-    changed = data != before
-    st = state(L, cut, {**before, **data, "segments": _validate(data.get("segments"))}) if changed else None
-    return {"id": pid, "summary": summary.read_text(encoding="utf-8").strip() if summary.exists() else
-            ("Done." if changed else "No change was made."), "changed": changed, "state": st}
-
-
-def accept(L: Layout, cut: str, pid: str) -> dict:
-    if not re.match(r"^\d{8}-\d{6}$", pid):
-        raise ValueError("bad proposal id")
-    pdir = L.proposals / pid
-    data = yaml.safe_load((pdir / "cut.yaml").read_text(encoding="utf-8")) or {}
-    rel_old = L.rel(pdir) + "/overlays/"
-    if (pdir / "overlays").is_dir():
-        dst = L.overlays / pid
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(pdir / "overlays", dst)
-        rel_new = L.rel(dst) + "/"
-        for s in data.get("segments", []):
-            for o in s.get("overlays", []) or []:
-                if str(o.get("file", "")).startswith(rel_old):
-                    o["file"] = rel_new + str(o["file"])[len(rel_old):]
-    data["segments"] = _validate(data.get("segments"))
-    write_cut(L, cut, data, note="AI edit accepted in the localcut app")
-    set_baseline(L, cut, data["segments"])
-    return state(L, cut, data, write_plan=True)
 
 
 # ---------------------------------------------------------------- new project
@@ -1174,15 +1021,10 @@ def serve() -> None:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localcut app")
-    ap.add_argument("cmd", choices=["projects", "state", "save", "preview", "propose", "accept", "renders",
+    ap.add_argument("cmd", choices=["projects", "state", "save", "preview", "renders",
                                     "resolve", "context", "waveform", "serve", "ingest"])
     ap.add_argument("--edit-dir", type=Path, default=None)
     ap.add_argument("--cut", default=None)
-    ap.add_argument("--text", default="")
-    ap.add_argument("--t", type=float, default=None)
-    ap.add_argument("--image", default=None)
-    ap.add_argument("--retry", default=None)
-    ap.add_argument("--id", default=None)
     ap.add_argument("--source", default=None)
     args = ap.parse_args(argv)
     if args.cmd == "serve":
@@ -1226,12 +1068,6 @@ def main(argv: list[str] | None = None) -> None:
             _out(waveform(L, args.source))
         elif args.cmd == "context":
             _out(write_context(L, cut, json.loads(sys.stdin.read() or "{}")))
-        elif args.cmd == "propose":
-            if not args.text.strip() and not args.image:
-                _fail("say what should change")
-            _out(propose(L, cut, args.text, args.t, args.image, args.retry))
-        elif args.cmd == "accept":
-            _out(accept(L, cut, args.id or ""))
         elif args.cmd == "renders":
             from .manage import export_stem, is_outdated, verify_counts
             out = []

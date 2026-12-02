@@ -1,6 +1,5 @@
 """Tests for localcut's own modules (transcript shaping, planner, subtitles, config)."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
