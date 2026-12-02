@@ -418,7 +418,8 @@ localcut open                     # open the current project in it (or drop a fo
   settings; create or change one with your agent.
 - **Undo / redo** (⌘Z / ⇧⌘Z) for every change, version history, **Export** (⌘E) renders the full-quality video,
   checks it, and puts it in `exports/` with a DaVinci Resolve timeline. **Cover**: pick one of the images in the project's
-  `covers/` (ask your agent for options — new ones show up by themselves), the current frame, or none; it is embedded in
+  `covers/` (ask your agent for options — new ones show up by themselves; hover one to look at it full size or show it
+  in Finder, *Open Folder* opens `covers/`), the current frame, or none; it is embedded in
   the video (Finder, Quick Look, AirDrop show it before playing) and saved next to it for uploads; optionally the film
   also opens on it for 0.5 s, for chat apps that show the first frame. If the self-check fails, the sheet lists why
   (with the setting to change when it's a rule you break on purpose) and offers *Export Anyway*.
