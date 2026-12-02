@@ -305,7 +305,7 @@ segments:
   out: 8.2
   type: fixed
   fit: blur                      # vertical clip in a 16:9 timeline: blur | black (bars) | crop
-  gain_db: 14                    # boosted ambience gets a limiter automatically
+  gain_db: 14                    # up to +24; applied as is (no per-shot limiter): keep the boosted peak under 0 dBFS
   quiet_music: true              # hold the music bed down (e.g. to hear wildlife)
 ```
 
