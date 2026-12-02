@@ -44,7 +44,6 @@ then `localcut status` for the details when you need them.
 | `localcut grade <in> -o <out>` / `--list-presets` | try a grade on a clip |
 | `localcut pack` | rebuild `work/takes_packed.md` from transcripts |
 | `localcut clean [--renders] [--yes]` | free disk: regenerable clips / proxies / temp; `--renders` also superseded drafts (dry run without `--yes`) |
-| `localcut migrate [--yes]` | move an old flat project (`cut.yaml`, `draft_v2.mp4` … in `edit/`) into this layout |
 | `localcut style list` / `style new <name> [--from <videos>]` | list styles / learn a user style from reference videos |
 | `localcut config show --explain` / `config paths` | merged settings and where each comes from |
 | `localcut open [<edit dir>]` | open the project in the Mac app (if installed) |
@@ -70,7 +69,6 @@ then `localcut status` for the details when you need them.
   `edit/`. Scratch files (helper scripts, notes for yourself, test frames) go in `work/tmp/`.
 - Every generated file and folder name is English / ASCII (`cut-sheet-v2.md`, not a translated name), even when
   the film and the conversation are in another language. Content inside files may be in any language.
-- If `localcut status` reports old-layout files, offer `localcut migrate` (dry run first, then `--yes`).
 - **Project status comes first.** In the Mac app every message carries a `[localcut project status]` block
   (from `localcut status --brief`); elsewhere, run that command yourself before acting. If it says the footage is
   PREPARING or NOT PREPARED, say so plainly with what is missing and how long is left — never tell the user the

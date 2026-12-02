@@ -1,6 +1,5 @@
 import argparse
 import contextlib
-import importlib.util
 import io
 import json
 import subprocess
@@ -96,7 +95,7 @@ class RenderRateTests(unittest.TestCase):
                 patch.object(render, "extract_segment") as extract,
             ):
                 with contextlib.redirect_stdout(io.StringIO()):
-                    render.extract_all_segments(edl, edit_dir, preview=False)
+                    render.extract_all_segments(edl, edit_dir)
 
         probe.assert_called_once_with((edit_dir / "first.mp4").resolve())
         self.assertEqual([call.kwargs["rate"] for call in extract.call_args_list], ["60/1", "60/1"])
@@ -109,7 +108,7 @@ class RenderRateTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 render.extract_all_segments(
-                    self._edl(), Path(temp_dir), preview=False, fps="30"
+                    self._edl(), Path(temp_dir), fps="30"
                 )
 
         probe.assert_not_called()
@@ -126,7 +125,7 @@ class RenderRateTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 render.extract_all_segments(
-                    self._edl(), Path(temp_dir), preview=False
+                    self._edl(), Path(temp_dir)
                 )
 
         self.assertEqual(

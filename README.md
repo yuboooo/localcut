@@ -196,7 +196,6 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut timeline <video> <t0> <t1>` | Filmstrip + waveform of a range |
 | `localcut grade <in> -o <out>` | Apply a grade to a clip |
 | `localcut clean [--renders] [--yes]` | Free disk: regenerable clips, proxies, temp; `--renders` also superseded drafts. Dry run without `--yes` |
-| `localcut migrate [--yes]` | Move a 0.1 project (flat `edit/`) into the current layout. Never deletes. Dry run without `--yes` |
 | `localcut status --brief [--quiet-outside]` | A few lines for an agent: is the footage ready, what is pending, what to do next (the Mac app sends it with every message; `--quiet-outside` prints nothing outside a project, for global hooks) |
 | `localcut open [<folder>]` | Open a project (or a footage folder) in the Mac app |
 | `localcut app serve` | The Mac app's backend (JSON lines on stdin/stdout; see `src/localcut/app_api.py`) |
@@ -361,9 +360,6 @@ Naming rules:
 - Every generated name is English / ASCII. The film itself (subtitles, titles, notes) can be in any language.
   Set `[project] name` for the name used in `exports/`; the default is the footage folder's name.
 
-Projects made with 0.1 (everything flat in `edit/`): `localcut migrate` shows the moves, `--yes` applies them.
-Unknown files are moved to `edit/_legacy/`, nothing is deleted.
-
 ## Mac app
 
 `app/` is a native macOS app (SwiftUI + AVFoundation, macOS 26) — the simplest way to edit. Build and install it
@@ -481,7 +477,7 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 | `app/` | The native Mac app (SwiftUI): editor, timeline, embedded agent terminal (SwiftTerm), review, full-screen preview |
 | `config.py` | Layered configuration with provenance; user area; ffmpeg discovery |
 | `planner.py` | cut list → frame-exact, music-synced EDL; repeat and shooting-order checks |
-| `layout.py`, `manage.py` | Project folder layout and naming; `status`, `deliver`, `clean`, `migrate` |
+| `layout.py`, `manage.py` | Project folder layout and naming; `status`, `deliver`, `clean` |
 | `verify.py` | Render self-check: segments, duration drift, A/V, pops, loudness, levels, bar alignment, contact sheets |
 | `scenes.py` | Proxy-accelerated shot detection, dense frames for long takes, contact sheets |
 | `beats.py` | Tempo, beats, downbeats, energy sections |

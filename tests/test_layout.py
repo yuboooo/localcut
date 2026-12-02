@@ -1,9 +1,7 @@
-"""Edit-dir layout: versioned render names, ASCII names, migrate / deliver / clean."""
+"""Edit-dir layout: versioned render names, ASCII names, deliver / clean."""
 
 import json
-import os
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -45,60 +43,6 @@ class LayoutTests(unittest.TestCase):
         d = self.edit / "renders" / "main"
         d.mkdir(parents=True)
         self.assertEqual(find_edit_dir(d), self.edit.resolve())
-
-    def _legacy_project(self):
-        e = self.edit
-        for name in ("cut.yaml", "cut_long.yaml", "short_cut.yaml"):
-            (e / name).write_text("segments: []\n")
-        (e / "edl.json").write_text(json.dumps({"ranges": []}))
-        (e / "edl_long.json").write_text(json.dumps({"ranges": []}))
-        (e / "master.ass").write_text("")
-        (e / "transcripts").mkdir()
-        (e / "transcripts" / "A.json").write_text("{}")
-        (e / "clips_draft").mkdir()
-        (e / "music").mkdir()
-        (e / "music" / "song.mp3").write_bytes(b"")
-        (e / "music" / "song_beats.json").write_text("{}")
-        t = time.time() - 100
-        for i, name in enumerate(("draft.mp4", "draft_v2.mp4", "final_v2_4K.mp4", "draft_long.mp4",
-                                  "short_final_nomusic.mp4", "base.mp4")):
-            (e / name).write_bytes(b"x")
-            os.utime(e / name, (t + i, t + i))
-        (e / "draft_v2.edl.json").write_text(json.dumps({"ranges": []}))
-        (e / "verify" / "draft_v2").mkdir(parents=True)
-        (e / "verify" / "draft_v2" / "report.md").write_text("ok")
-        (e / "feedback.json").write_text(json.dumps([{"id": "a", "render": "draft_v2.mp4", "status": "open"}]))
-        (e / "notes_v1.py").write_text("")
-        (e / "剪辑单_v1.md").write_text("")
-
-    def test_migrate_dry_run_moves_nothing(self):
-        self._legacy_project()
-        manage.migrate(self.L, yes=False)
-        self.assertTrue((self.edit / "cut.yaml").exists())
-
-    def test_migrate(self):
-        self._legacy_project()
-        manage.migrate(self.L, yes=True)
-        L, e = self.L, self.edit
-        self.assertEqual(sorted(L.cut_names()), ["long", "main", "short"])
-        self.assertTrue(L.edl("main").exists() and L.edl("long").exists() and L.subs("main").exists())
-        names = [r.name for r in L.all_renders()]
-        self.assertEqual(names, ["long-v001-draft.mp4", "main-v001-draft.mp4", "main-v002-draft.mp4",
-                                 "main-v003-final.mp4", "short-v001-final-nomusic.mp4"])
-        v2 = L.render_dir("main") / "main-v002-draft.mp4"
-        self.assertTrue(L.snapshot(v2).exists())
-        self.assertTrue((L.verify_dir(v2) / "report.md").exists())
-        self.assertTrue((e / "_legacy" / "feedback.json").exists())   # old comments are archived, not lost
-        self.assertTrue((L.transcripts / "A.json").exists())
-        self.assertTrue((L.beats / "song_beats.json").exists())
-        self.assertTrue((L.music / "song.mp3").exists())
-        self.assertTrue((L.tmp / "base.mp4").exists())
-        self.assertTrue((e / "_legacy" / "notes_v1.py").exists())
-        self.assertTrue((e / "_legacy" / "剪辑单_v1.md").exists())           # archive keeps original names
-        top = {p.name for p in e.iterdir()}
-        self.assertTrue(top <= manage.KEEP_TOP, top - manage.KEEP_TOP)
-        self.assertTrue(L.readme.exists())
-        manage.migrate(L, yes=True)                                          # idempotent
 
     def test_deliver_and_clean(self):
         final = self.L.render_dir("main") / "main-v003-final.mp4"

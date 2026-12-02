@@ -24,7 +24,6 @@ struct Change: Decodable, Identifiable, Hashable {
     var id: String
     var kinds: [String]
     var new_index: Int?
-    var base_index: Int?
     var before_new_index: Int?
     var label: String
     var detail: String
@@ -51,8 +50,6 @@ struct CanvasSize: Decodable {
 
 struct Plan: Decodable {
     var ranges: [PlanRange]
-    var captions: [Caption]
-    var overlays: [Overlay]
     var music: Music?
     var total: Double
     /// The film as LocalcutEngine renders it (film.py) — the preview plays exactly this; exports render exactly this.
@@ -70,8 +67,6 @@ struct PlanRange: Decodable, Identifiable {
     var t: Double
     var dur: Double
     var fit: String?
-    var zoom: [[Double]]?          // camera moves: [t, cx, cy, scale] keyframes (see render.zoom_keys)
-    var window: WindowSpec?        // shown in a rounded window on a designed backdrop (see render.window_spec)
     var mute: Bool
     var gain_db: Double
     var label: String
@@ -88,29 +83,6 @@ struct Sub: Decodable, Hashable {
     var t1: Double
     var zh: String
     var en: String
-    var src0: Double
-    var src1: Double
-}
-
-struct Caption: Decodable, Hashable {
-    var start: Double
-    var end: Double
-    var style: String
-    var text: String
-}
-
-/// A shot's `window` presentation: frame.png (backdrop with a transparent hole) and the hole, in 1920x1080 px.
-struct WindowSpec: Decodable, Hashable {
-    var frame: String
-    var rect: [Double]
-}
-
-struct Overlay: Decodable, Hashable {
-    var file: String
-    var start_in_output: Double
-    var duration: Double
-    var fps: Double
-    var frames: [String]
 }
 
 struct Music: Decodable {
@@ -130,13 +102,6 @@ struct Hint: Decodable, Hashable {
     var text: String
 }
 
-struct Proposal: Decodable {
-    var id: String
-    var summary: String
-    var changed: Bool
-    var state: AppState?
-}
-
 struct RenderItem: Decodable, Identifiable, Hashable {
     var name: String
     var path: String
@@ -144,7 +109,6 @@ struct RenderItem: Decodable, Identifiable, Hashable {
     var version: Int
     var mode: String
     var nomusic: Bool
-    var outdated: Bool?
     var exported: Bool
     var mtime: Double
     var id: String { name }
@@ -180,13 +144,6 @@ struct ProjectEntry: Decodable, Identifiable, Hashable {
 struct ProjectsReply: Decodable { var projects: [ProjectEntry] }
 
 struct ErrorReply: Decodable { var error: String }
-
-/// Strips CJK/ASS markup from caption text for on-screen preview ("Title\\N{\\fs32}SUB" → "Title\nSUB").
-func plainCaption(_ s: String) -> String {
-    var out = s.replacingOccurrences(of: "\\N", with: "\n")
-    while let r = out.range(of: "\\{[^}]*\\}", options: .regularExpression) { out.removeSubrange(r) }
-    return out
-}
 
 func timecode(_ t: Double) -> String {
     guard t.isFinite else { return "–" }

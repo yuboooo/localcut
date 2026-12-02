@@ -402,7 +402,7 @@ enum Debug {
         store.engine.seek(1.0)
         try? await Task.sleep(for: .seconds(1))
         snapshot(to: dir + "/1-loaded")
-        // drawing → PNG the AI editor reads
+        // drawing → PNG the agent reads
         let strokes = [Stroke(points: [CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.9, y: 0.1), CGPoint(x: 0.9, y: 0.9),
                                        CGPoint(x: 0.1, y: 0.9), CGPoint(x: 0.1, y: 0.1)], color: .red, width: 0.006)]
         let frame = await store.engine.snapshot(at: 1.0)
@@ -410,14 +410,6 @@ enum Debug {
             try? FileManager.default.copyItem(atPath: path, toPath: dir + "/drawing.png")
             trace("ST drawing: \(path) frame=\(frame != nil)")
         }
-        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NOAI"] != nil { trace("ST done (no AI)"); return }
-        store.ask("Make the last shot about one second shorter", at: 1.0)
-        for _ in 0..<240 { if case .thinking = store.ai { try? await Task.sleep(for: .milliseconds(500)) } else { break } }
-        trace("ST ai: \(store.ai) summary=\(store.proposal?.summary ?? "-") total=\(store.plan?.total ?? -1)")
-        try? await Task.sleep(for: .seconds(2))
-        snapshot(to: dir + "/2-proposal")
-        await store.keepProposal()
-        trace("ST kept: total=\(store.state?.plan?.total ?? -1) canUndo=\(store.canUndo)")
         trace("ST done")
     }
 

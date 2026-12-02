@@ -508,48 +508,6 @@ struct ExportSheet: View {
 }
 
 
-struct ChangeTimeline: View {
-    @EnvironmentObject var store: Store
-    let engine: PreviewEngine
-
-    var body: some View {
-        GeometryReader { geo in
-            let total = max(0.1, store.plan?.total ?? engine.duration)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary).frame(height: 6)
-                PlayheadBar(engine: engine, total: total, width: geo.size.width)
-                ForEach(store.review?.changes ?? []) { c in
-                    if let t = c.t {
-                        let w = max(4, (c.dur ?? 0) / total * geo.size.width)
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(ChangeStyle.color(c.kind).opacity(store.rejected.contains(c.id) ? 0.25 : 1))
-                            .frame(width: w, height: 12)
-                            .offset(x: min(geo.size.width - w, t / total * geo.size.width))
-                            .onTapGesture { store.jump(to: c) }
-                            .help("\(c.label): \(c.detail)")
-                    }
-                }
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onEnded { v in
-                engine.seek(max(0, min(1, v.location.x / geo.size.width)) * total)
-            })
-        }
-        .frame(height: 14)
-    }
-}
-
-struct PlayheadBar: View {
-    let engine: PreviewEngine
-    let total: Double
-    let width: Double
-    var body: some View {
-        Capsule().fill(Color.accentColor.opacity(0.5))
-            .frame(width: max(0, min(1, engine.time / total)) * width, height: 6)
-    }
-}
-
 enum ChangeStyle {
     static func color(_ kind: String) -> Color {
         switch kind {

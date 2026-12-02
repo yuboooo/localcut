@@ -27,8 +27,6 @@ public final class FilmComposer: @unchecked Sendable {
                                   kCVImageBufferYCbCrMatrixKey as String: kCVImageBufferYCbCrMatrix_ITU_R_709_2]
         return CVImageBufferCreateColorSpaceFromAttachments(att as CFDictionary)?.takeRetainedValue() ?? colorSpace
     }()
-    /// One Core Image context for every frame (Rec. 709 output).
-    public static let ciContext = CIContext(options: [.workingColorSpace: colorSpace, .outputColorSpace: colorSpace])
 
     private let lock = NSLock()
     private var assets: [String: AVURLAsset] = [:]

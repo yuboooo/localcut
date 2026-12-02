@@ -10,14 +10,14 @@ struct ScriptView: View {
     var body: some View {
         let ranges = store.plan?.ranges ?? []
         let current = engine.currentSegment                     // changes once per shot, not every frame
-        let hints = store.showingProposal ? [:] : Dictionary(grouping: store.state?.hints ?? [], by: \.segment)
+        let hints = Dictionary(grouping: store.state?.hints ?? [], by: \.segment)
         ScrollViewReader { proxy in
             List(selection: Binding(get: { store.selection }, set: { i in
                 store.selection = i
                 guard let i, let r = store.plan?.ranges.first(where: { $0.i == i }) else { return }
                 if let c = store.change(forShot: i) { store.jump(to: c) } else { store.engine.seek(r.t + 0.01) }
             })) {
-                if let problems = store.state?.problems, !problems.isEmpty, !store.showingProposal {
+                if let problems = store.state?.problems, !problems.isEmpty {
                     DisclosureGroup {
                         ForEach(problems, id: \.self) { p in
                             Text(p).font(.caption).foregroundStyle(.secondary).lineLimit(3)
@@ -33,14 +33,14 @@ struct ScriptView: View {
                         ForEach(removed(before: r.i)) { c in RemovedRow(change: c).listRowSeparator(.hidden) }
                         ShotRow(r: r, isCurrent: r.i == current,
                                 hints: hints[r.i] ?? [],
-                                editable: !store.showingProposal && !store.reviewing,
+                                editable: !store.reviewing,
                                 change: store.showBefore ? nil : store.change(forShot: r.i))
                             .id(r.i)
                             .tag(r.i)
                             .listRowSeparator(.hidden)
                     }
                     .onMove { from, to in
-                        guard !store.showingProposal, !store.reviewing else { return }
+                        guard !store.reviewing else { return }
                         Task { await store.move(from: from, to: to) }
                     }
                     ForEach(removed(before: Int.max)) { c in RemovedRow(change: c).listRowSeparator(.hidden) }
@@ -305,15 +305,6 @@ final class ImageStore: @unchecked Sendable {
     /// Already decoded? (never decodes — safe to call from a view body)
     func cached(_ path: String, maxPixel: Int) -> CGImage? { cache.object(forKey: key(path, maxPixel)) }
 
-    /// Cached, or decoded right now (overlay frames: long PNG sequences don't all fit in the cache, and a
-    /// missing frame would make the graphic flicker or vanish).
-    func cachedOrDecode(_ path: String, maxPixel: Int) -> CGImage? {
-        if let c = cached(path, maxPixel: maxPixel) { return c }
-        guard let img = Self.decode(path, maxPixel: maxPixel) else { return nil }
-        cache.setObject(img, forKey: key(path, maxPixel), cost: img.bytesPerRow * img.height)
-        return img
-    }
-
     func image(_ path: String, maxPixel: Int) async -> CGImage? {
         if let c = cached(path, maxPixel: maxPixel) { return c }
         return await withCheckedContinuation { cont in
@@ -321,17 +312,6 @@ final class ImageStore: @unchecked Sendable {
                 let img = Self.decode(path, maxPixel: maxPixel)
                 if let img { self.cache.setObject(img, forKey: self.key(path, maxPixel), cost: img.bytesPerRow * img.height) }
                 cont.resume(returning: img)
-            }
-        }
-    }
-
-    /// Decode a list ahead of time (e.g. the frames of a graphics overlay).
-    func preload(_ paths: [String], maxPixel: Int) {
-        for p in paths where cached(p, maxPixel: maxPixel) == nil {
-            queue.async {
-                if let img = Self.decode(p, maxPixel: maxPixel) {
-                    self.cache.setObject(img, forKey: self.key(p, maxPixel), cost: img.bytesPerRow * img.height)
-                }
             }
         }
     }

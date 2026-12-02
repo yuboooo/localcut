@@ -86,9 +86,8 @@ def run(cmd: list[str], quiet: bool = False) -> None:
 import os
 import functools
 
-VT_QUALITY = {"final": "72", "preview": "62", "draft": "45", "composite": "75"}
-X264_SETTINGS = {"final": ("fast", "20"), "preview": ("medium", "22"),
-                 "draft": ("ultrafast", "28"), "composite": ("fast", "18")}
+VT_QUALITY = {"final": "72", "draft": "45", "composite": "75"}
+X264_SETTINGS = {"final": ("fast", "20"), "draft": ("ultrafast", "28"), "composite": ("fast", "18")}
 
 
 @functools.lru_cache(maxsize=1)
@@ -118,7 +117,7 @@ def out_pix_fmt(mode: str) -> str:
 
 
 def video_encoder_args(mode: str) -> list[str]:
-    """Encoder args for mode in {final, preview, draft, composite}."""
+    """Encoder args for mode in {final, draft, composite}."""
     if OUTPUT["codec"] == "hevc" and mode != "draft" and _videotoolbox_available():
         common = ["-allow_sw", "0", "-profile:v", "main10", "-tag:v", "hvc1"]
         if mode == "composite":
@@ -127,8 +126,7 @@ def video_encoder_args(mode: str) -> list[str]:
             mbps = OUTPUT["bitrate_mbps"] or (100 if OUTPUT["long"] >= 3840 else 30)
             return ["-c:v", "hevc_videotoolbox", "-b:v", f"{mbps}M", "-maxrate", f"{int(mbps * 1.4)}M",
                     "-bufsize", f"{mbps * 2}M", *common]
-        q = {"final": "74", "preview": "62"}[mode]   # per-segment intermediates: quality mode
-        return ["-c:v", "hevc_videotoolbox", "-q:v", q, *common]
+        return ["-c:v", "hevc_videotoolbox", "-q:v", "74", *common]   # per-segment intermediates: quality mode
     if _videotoolbox_available():
         return ["-c:v", "h264_videotoolbox", "-q:v", VT_QUALITY[mode],
                 "-allow_sw", "0", "-profile:v", "high"]
@@ -374,7 +372,6 @@ def extract_segment(
     duration: float,
     grade_filter: str,
     out_path: Path,
-    preview: bool = False,
     draft: bool = False,
     rate: str | None = None,
     speed: float = 1.0,
@@ -408,7 +405,6 @@ def extract_segment(
 
     Quality ladder (VideoToolbox hardware; libx264 fallback in parentheses):
       - final (default): 1080p VT q72  (x264 fast CRF 20)
-      - preview:         1080p VT q62  (x264 medium CRF 22) — evaluable for QC
       - draft:           720p  VT q45  (x264 ultrafast CRF 28) — cut-point check only
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -480,7 +476,7 @@ def extract_segment(
     af = ",".join(af_parts)
     duration_in = duration
 
-    enc_mode = "draft" if draft else ("preview" if preview else "final")
+    enc_mode = "draft" if draft else "final"
 
     # Frame rate: use the rate the caller resolved once for the whole render
     # (every segment must share it — concat -c copy in Rule 2 requires a uniform
@@ -528,7 +524,6 @@ def range_out_duration(r: dict) -> float:
 def extract_all_segments(
     edl: dict,
     edit_dir: Path,
-    preview: bool,
     draft: bool = False,
     fps: str | None = None,
 ) -> list[Path]:
@@ -542,7 +537,7 @@ def extract_all_segments(
     resolved = resolve_grade_filter(edl.get("grade"))
     is_auto = resolved == "__AUTO__"
     clips_dir = Layout(edit_dir).clips(edl.get("cut", DEFAULT_CUT),
-                                       "draft" if draft else ("preview" if preview else "final"))
+                                       "draft" if draft else "final")
     clips_dir.mkdir(parents=True, exist_ok=True)
 
     ranges = edl["ranges"]
@@ -593,7 +588,7 @@ def extract_all_segments(
         print(f"  [{i:02d}] {src_name}  {start:7.2f}-{end:7.2f}  ({duration:5.2f}s)  {note}")
         if is_auto:
             print(f"        grade: {seg_filter or '(none)'}")
-        extract_segment(src_path, start, duration, seg_filter, out_path, preview=preview, draft=draft,
+        extract_segment(src_path, start, duration, seg_filter, out_path, draft=draft,
                         rate=out_rate, speed=float(r.get("speed", 1.0)), gain_db=float(r.get("gain_db", 0.0)),
                         hold_end=float(r.get("hold_end", 0.0)), mute=bool(r.get("mute", False)),
                         fit=fit, canvas=canvas, zoom=r.get("zoom"),
@@ -717,7 +712,6 @@ def build_master_srt(edl: dict, edit_dir: Path, out_path: Path) -> None:
     - Output times computed as word.start - segment_start + segment_offset
     """
     transcripts_dir = Layout(edit_dir).transcripts
-    sources = edl["sources"]
 
     entries: list[tuple[float, float, str]] = []
     seg_offset = 0.0
@@ -1093,11 +1087,6 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("edl", type=Path, help="Path to edl.json")
     ap.add_argument("-o", "--output", type=Path, required=True, help="Output video path")
     ap.add_argument(
-        "--preview",
-        action="store_true",
-        help="Preview mode: 1080p, medium, CRF 22 — evaluable for QC, faster than final.",
-    )
-    ap.add_argument(
         "--draft",
         action="store_true",
         help="Draft mode: 720p, ultrafast, CRF 28 — cut-point verification only.",
@@ -1113,10 +1102,10 @@ def main(argv: list[str] | None = None) -> None:
         help="Skip subtitles even if the EDL references one",
     )
     ap.add_argument("--res", type=int, choices=[1080, 2160], default=1080,
-                    help="Final/preview output height for landscape (1080 = 1920x1080, 2160 = 3840x2160 4K).")
+                    help="Final output height for landscape (1080 = 1920x1080, 2160 = 3840x2160 4K).")
     ap.add_argument("--bitrate", type=int, default=0, help="Delivered HEVC bitrate in Mbps (0 = auto).")
     ap.add_argument("--codec", choices=["h264", "hevc"], default="h264",
-                    help="Final/preview codec. hevc = HEVC Main10 10-bit (VideoToolbox), matches DJI/iPhone masters.")
+                    help="Final codec. hevc = HEVC Main10 10-bit (VideoToolbox), matches DJI/iPhone masters.")
     ap.add_argument(
         "--no-music",
         action="store_true",
@@ -1169,7 +1158,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # 1. Extract per-segment (auto-grade per range if EDL grade is "auto")
     segment_paths = extract_all_segments(
-        edl, edit_dir, preview=args.preview, draft=args.draft, fps=args.fps
+        edl, edit_dir, draft=args.draft, fps=args.fps
     )
 
     # 2. Concat → base

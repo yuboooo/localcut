@@ -171,7 +171,6 @@ def build(edl: dict, edl_dir: Path, name: str, fps: str | None,
     portrait = first.height > first.width
     seq_w = width or (1080 if portrait else 1920)
     seq_h = height or (1920 if portrait else 1080)
-    frame_dur = 1 / seq_rate
 
     res: list[str] = []
     fmt_ids: dict[tuple, str] = {}

@@ -247,15 +247,6 @@ class Layout:
         """Graphics attached to segments (cut-list `overlays`): one folder of PNG frames per graphic."""
         return self.work / "overlays"
 
-    @property
-    def proposals(self) -> Path:
-        """One-shot `localcut app propose` results."""
-        return self.work / "proposals"
-
-    @property
-    def ingest_log(self) -> Path:
-        return self.work / "ingest.log"
-
     # heavy and cheap to rebuild → removed by `localcut clean`
     def cleanable(self) -> list[Path]:
         return [self.work / "clips", self.tmp, self.proxies]
