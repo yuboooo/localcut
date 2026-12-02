@@ -17,7 +17,7 @@
     localcut export fcpxml [--cut C]     plan → DaVinci Resolve / FCP timeline
     localcut status                      cuts, renders (current / outdated / verified / exported), comments, disk use
     localcut status --brief              a few lines for an agent: footage ready?, pending review, next steps
-    localcut deliver [--cut C]           approved final → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
+    localcut deliver [--cut C]           newest verified final (or --render NAME) → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
     localcut clean [--renders] [--yes]   free disk (regenerable clips, proxies, temp; superseded drafts)
     localcut migrate [--yes]             move a 0.1 project (flat edit/) into the current layout
     localcut cover <video> --at T ...    a cover option → covers/ (pick it in the app; deliver embeds it)
@@ -30,8 +30,6 @@
     localcut grade <in> -o <out>         apply a grade to a clip
     localcut open [folder]               open the localcut Mac app on a project
     localcut app serve                   the Mac app's backend (JSON lines; see app_api.py for every method)
-    localcut review                      web review app (loopback only): player + cut sheet + comments + approvals
-    localcut feedback [--done ID…]       read / resolve comments and approvals left in the web review app
 
 Most commands take --edit-dir (default: current directory).
 """
@@ -54,7 +52,7 @@ from .layout import DEFAULT_CUT, Layout, check_cut_name, find_edit_dir
 PASSTHROUGH = {
     "transcribe": "transcribe", "scenes": "scenes", "pack": "pack", "beats": "beats",
     "plan": "planner", "verify": "verify", "sheet": "sheet", "cover": "cover",
-    "timeline": "timeline_view", "grade": "grade", "review": "review.server", "feedback": "feedback",
+    "timeline": "timeline_view", "grade": "grade", 
     "app": "app_api",
 }
 
@@ -139,7 +137,7 @@ def init(argv: list[str]) -> None:
         edit = init_project(args.videos_dir, args.style)
     except ValueError as e:
         sys.exit(str(e))
-    print(f"project registered: {edit}  (open it with: localcut review)")
+    print(f"project ready: {edit}  (Mac app: localcut open {edit})")
 
 
 # ---------------------------------------------------------------- ingest
@@ -370,7 +368,7 @@ def main() -> None:
         C.activate_tools(cfg)
         if cmd == "transcribe":
             _module("transcribe").configure(cfg["asr"])
-        if cmd in ("plan", "verify", "sheet", "cover", "pack", "feedback") and "--edit-dir" not in argv:
+        if cmd in ("plan", "verify", "sheet", "cover", "pack") and "--edit-dir" not in argv:
             argv = [*argv, "--edit-dir", str(edit)]
         _module(PASSTHROUGH[cmd]).main(argv)
         return

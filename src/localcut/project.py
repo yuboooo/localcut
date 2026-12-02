@@ -1,7 +1,7 @@
 """Projects: create (init) and the per-user project registry.
 
-The registry (~/.config/localcut/projects.json) lists edit dirs the user has worked on, so the review app
-can switch between them. It only stores paths — forgetting a project never deletes files.
+The registry (~/.config/localcut/projects.json) lists edit dirs the user has worked on, so the Mac app
+can list them. It only stores paths — forgetting a project never deletes files.
 """
 
 from __future__ import annotations
@@ -122,13 +122,8 @@ def listing() -> list[dict]:
     for p in _load():
         e = Path(p["edit_dir"])
         L = Layout(e)
-        fb = L.feedback
-        try:
-            open_comments = sum(1 for x in json.loads(fb.read_text(encoding="utf-8")) if x.get("status") == "open")
-        except (FileNotFoundError, json.JSONDecodeError):
-            open_comments = 0
         out.append({**p, "exists": e.is_dir(), "has_edl": any(L.edl(c).exists() for c in L.cut_names()),
-                    "transcribed": L.transcripts.is_dir(), "open_comments": open_comments,
+                    "transcribed": L.transcripts.is_dir(),
                     "legacy_layout": (e / "cut.yaml").exists() or (e / "edl.json").exists()})
     return out
 

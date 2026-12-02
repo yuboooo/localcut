@@ -19,7 +19,7 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
       "door knock" across all footage.
 - [ ] **P2 · Audio captions for key spans.** Evaluate local audio-language models (e.g. the Qwen Omni family)
       on Apple Silicon: quality, speed, memory, license. Local-only — no cloud audio APIs.
-- [ ] **P2 · Listening checklist in the review app.** Every verify WARN that needs ears becomes a row with a
+- [ ] **P2 · Listening checklist in the Mac app.** Every verify WARN that needs ears becomes a row with a
       one-click "play these 4 seconds" button and OK / needs-fix.
 - [ ] **P3 · Speech quality / noise score** (DNSMOS-like) to rank takes and flag unusable audio.
 - [ ] **P3 · Music mood / energy tags** for choosing tracks; taste stays with the user.
@@ -50,19 +50,12 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 - [ ] **P2 · Zoom in the UI**: set `zoom` keyframes by drawing a box on the frame; keyframe marks on the timeline.
 - [x] **P2 · Camera moves and window shots** (`zoom`, `window` in the cut list) for launch / screen-recording films.
 - [ ] **P2 · More agents** (any CLI agent that can run in a terminal and read the skill).
+- [x] **One UI**: the web review app is gone (0.5) — the Mac app is the editor and the review; in a terminal the
+      agent hands over the render and you answer in words.
+- [ ] **P2 · Version compare**: two renders side by side with the changed shots highlighted.
+- [ ] **P2 · Music picker** (candidates, beats, license) in Project Settings.
 - [ ] **P2 · Settings coverage**: everything in `config show --json` editable in Project Settings (today: name,
       shape, style, music).
-
-## Review app (web)
-
-- [ ] **P1 · Edit settings in the UI** on top of `config show --json` (today it is read-only), writing to the
-      right layer (project / user / style) with a preview of the effect.
-- [ ] **P1 · Edit the cut sheet in the UI** (trim / reorder / drop / fix subtitle text) → writes `cuts/<cut>.yaml`.
-      (Done in the Mac app; the web app still only reorders / removes.)
-- [ ] **P2 · Version compare**: two renders side by side with the changed segments highlighted.
-- [ ] **P2 · Music picker** (candidates, beats, license) and **cover picker** (candidate frames, title preview).
-- [ ] **P2 · Footage wall actions**: mark shots "want" / "don't use", visible to the agent.
-- [ ] **P3 · Localised UI** (zh-CN first). Default stays English.
 
 ## Editing pipeline
 
@@ -85,7 +78,7 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 
 ## Project, packaging and quality
 
-- [x] **P1 · CI** (GitHub Actions on macOS arm64): unit tests, `node --check`. (lint still to add)
+- [x] **P1 · CI** (GitHub Actions on macOS arm64): unit tests, docs check. (lint still to add)
 - [ ] **P1 · Versioning and CHANGELOG**; tagged releases.
 - [ ] **P2 · Real-footage regression fixture**: a small, license-clean multi-clip project with expected
       verify results.

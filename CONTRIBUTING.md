@@ -21,7 +21,6 @@ git clone https://github.com/yuboooo/localcut.git && cd localcut
 scripts/install.sh --no-skill          # or --no-models if you already have them cached
 .venv/bin/python -m pytest -q tests    # all tests must pass
 .venv/bin/python scripts/check_docs.py # commands, cut-list fields, project folders documented for people + agents
-node --check src/localcut/review/static/app.js   # if you touch the web review app
 app/build.sh --install                 # if you touch the Mac app or the film engine (macOS 26 + Xcode); must build without errors
 ```
 Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full`, Python 3.12 via `uv`; for the
@@ -41,10 +40,9 @@ personal projects or styles appear, and `LOCALCUT_REPO=<symlink>` so the reposit
    dirs (patch `localcut.project.REGISTRY` / use `LOCALCUT_HOME` for anything touching the user area).
 3. **Frame-exact and verifiable.** Planner output must stay frame-quantized; if you add a render feature,
    add a `verify` check that would catch it breaking.
-4. **Review app security.** Loopback-only bind; same-origin check on every state-changing route; files served
-   only from server-built listings inside `edit/`; render project data with `textContent` (never `innerHTML`);
-   no inline scripts (strict CSP). Add a test for any new route.
-5. **No new heavy dependencies without discussion**, and no JavaScript build step / npm dependencies in the review app.
+4. **No network listeners.** localcut serves nothing on the network: the Mac app talks to its backend over a pipe
+   (`localcut app serve`, stdin/stdout). A change that opens a port needs discussion first.
+5. **No new heavy dependencies without discussion.**
 6. **One project layout.** Every path inside `edit/` comes from `localcut/layout.py` — never build
    `edit / "something"` in a module. Generated file and folder names are English / ASCII; content (subtitles,
    titles, notes) may be in any language. Outputs are never overwritten: renders are numbered.

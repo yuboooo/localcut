@@ -10,7 +10,6 @@
     ├── exports/           ★ deliverables only — what you publish / hand to Resolve
     ├── renders/<cut>/     every render, numbered, never overwritten: <cut>-v003-draft.mp4
     │   └── .meta/<render>/   its EDL snapshot, verify report + images, cut sheet
-    ├── review/            comments and approvals from the web review app
     └── work/              derived, regenerable: transcripts, shots, plans, clips, temp;
                            work/overlays/<name>/ graphics (PNG frames), work/animations/slot_<id>/ animation
                            projects, work/app/ the Mac app's state (context for the agent, last reviewed cut list)
@@ -45,7 +44,6 @@ This is a localcut project. Your footage (the folder above) is never modified; e
 | **`exports/`** | **Finished deliverables only** — approved masters, Resolve timelines, covers | `localcut deliver` |
 | `renders/<cut>/` | Every render, numbered and never overwritten: `<cut>-v003-draft.mp4` | `localcut render` |
 | `renders/<cut>/.meta/` | Per render: the exact cut it was made from, the self-check report, the cut sheet | automatic |
-| `review/` | Your comments and approvals from `localcut review` (web review app) | the review app |
 | `work/` | Transcripts, shot detection, plans, per-segment clips, temp files — all regenerable; `work/app/` is the Mac app's state | automatic |
 
 - Looking for the finished video? → `exports/`.
@@ -186,18 +184,6 @@ class Layout:
         v = self.next_version(cut)
         return self.render_dir(cut) / f"{cut}-v{v:03d}-{mode}{'-nomusic' if nomusic else ''}.mp4"
 
-    @property
-    def review(self) -> Path:
-        return self.edit / "review"
-
-    @property
-    def feedback(self) -> Path:
-        return self.review / "feedback.json"
-
-    @property
-    def gates(self) -> Path:
-        return self.review / "review.json"
-
     # ---- derived / regenerable
     @property
     def work(self) -> Path:
@@ -281,7 +267,7 @@ class Layout:
             return str(p)
 
     def ensure(self) -> None:
-        for d in (self.cuts, self.music, self.covers, self.exports, self.renders, self.review, self.work):
+        for d in (self.cuts, self.music, self.covers, self.exports, self.renders, self.work):
             d.mkdir(parents=True, exist_ok=True)
         if not self.readme.exists():
             self.readme.write_text(README, encoding="utf-8")
