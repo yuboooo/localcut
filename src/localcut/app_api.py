@@ -556,8 +556,6 @@ def create_project(body: dict) -> dict:
     text = toml.read_text(encoding="utf-8")
     name = slug(str(body.get("name", "") or "")) or slug(folder.name) or "my-film"
     text = re.sub(r'^name = ".*?"', f'name = "{name}"', text, count=1, flags=re.M)
-    if "no_repeat_shots" in body:                       # reusing shots on purpose (recaps, launch films)
-        text = toml_set(text, "rules", "no_repeat_shots", bool(body["no_repeat_shots"]))
     if body.get("orientation") in ("landscape", "portrait"):
         text = re.sub(r'^orientation = ".*?"', f'orientation = "{body["orientation"]}"', text, count=1, flags=re.M)
     toml.write_text(text, encoding="utf-8")
@@ -719,6 +717,8 @@ def set_settings(L: Layout, cut: str, body: dict) -> dict:
         if any(x not in styles for x in parts):
             raise ValueError(f"unknown style: {body['style']}")
         text = toml_set(text, "project", "style", "+".join(parts))
+    if "no_repeat_shots" in body:                       # reusing shots on purpose (recaps, launch films)
+        text = toml_set(text, "rules", "no_repeat_shots", bool(body["no_repeat_shots"]))
     if body.get("orientation") in ("landscape", "portrait"):
         text = toml_set(text, "output", "orientation", body["orientation"])
     if "music_import" in body:                          # copy a track into music/ (never move the user's file)

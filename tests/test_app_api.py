@@ -37,6 +37,14 @@ class AppApi(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_allowing_reused_shots_clears_the_problem(self):
+        segs = [self.segs[0], {**self.segs[0], "beat": "again"}]            # the same range twice
+        app_api.save(self.L, "main", {"segments": segs})
+        self.assertTrue(any(p.startswith("repeated shot") for p in app_api.state(self.L, "main")["problems"]))
+        st = app_api.set_settings(self.L, "main", {"no_repeat_shots": False})["state"]
+        self.assertIn("no_repeat_shots = false", self.L.project_toml.read_text())
+        self.assertFalse(any(p.startswith("repeated shot") for p in st["problems"]))
+
     def test_state_is_output_timeline(self):
         st = app_api.state(self.L, "main")
         r = st["plan"]["ranges"]
