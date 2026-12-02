@@ -48,6 +48,8 @@ final class Store: ObservableObject {
     @Published var showBefore = false
     @Published var kept: Set<String> = []          // changes the user explicitly kept (undecided ones are kept on Apply)
     @Published var reviewIndex = 0                 // the change the review bar is on
+    @Published var drawingActive = false           // Space doesn't play while drawing on the frame
+    @Published var showShortcuts = false           // the keyboard shortcuts panel (⌘/ or ?)
     @Published var theater = false                 // full-screen preview (see TheaterView)
     private var theaterMadeFullScreen = false
 

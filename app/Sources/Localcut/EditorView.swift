@@ -42,6 +42,7 @@ struct EditorView: View {
         .sheet(isPresented: $store.showSettings) { SettingsSheet().environmentObject(store) }
         .sheet(isPresented: $store.showStyleLibrary) { StyleLibrary().environmentObject(store) }
         .onAppear { playerFocused = true; store.writeContext(force: true) }
+        .onChange(of: drawing.active) { _, on in store.drawingActive = on }
         .onChange(of: engine.currentSegment) { _, _ in store.writeContext() }
         .onChange(of: engine.isPlaying) { _, playing in if !playing { store.writeContext(force: true) } }
         .onChange(of: store.command) { _, c in
@@ -80,10 +81,11 @@ struct EditorView: View {
                         .focusEffectDisabled()
                         .focused($playerFocused)
                         .onTapGesture { focusPlayer() }
-                        .onKeyPress(characters: CharacterSet(charactersIn: "jklJKL ")) { press in
+                        .onKeyPress(characters: CharacterSet(charactersIn: "jklJKL?")) { press in
                             guard !drawing.active else { return .ignored }
                             switch press.characters.lowercased() {
-                            case " ", "k": engine.toggle()
+                            case "k": engine.toggle()
+                            case "?": store.showShortcuts = true
                             case "j": engine.step(-2)
                             case "l": engine.step(2)
                             default: return .ignored

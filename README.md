@@ -404,9 +404,12 @@ localcut open                     # open the current project in it (or drop a fo
 - **Instant preview = the export** — the cut plays straight from your original footage through the same film
   engine that renders the export: speed, freezes, vertical clips, zoom / window shots, the style's colour (a 3D LUT
   baked from its grade, plus its grain / denoise / sharpening), graphics, and subtitles / titles rendered by libass from the same `.ass` (cached
-  per line; only what changed is re-rendered), with the same music ducking. No rendering while you edit. Space / K play (clicking the picture or the timeline gives them the keys, also away from the agent panel),
+  per line; only what changed is re-rendered), with the same music ducking. No rendering while you edit. Space / K play — **hold Space for 2×** (clicking the picture or the timeline gives
+  them the keys, also away from the agent panel),
   J / L and ⌘← / ⌘→ skip 2 s. **Full screen** with ⇧⌘F or the ⤢ button; there, K / J / L and ← / → (5 s), Esc or F
   to leave.
+- **Keyboard shortcuts**: ⌘/ (or ?, or the ⌨ button next to the timeline, or Help → Keyboard Shortcuts) shows them
+  all; every button's tooltip names its key.
 - **Draw** (⌘D) on the frame to show the agent what you mean; **⌥⌘I** shows / hides the agent panel.
 - **Script** — the film as a list of shots with their words. Click a subtitle to edit it; after you change a
   Chinese line, *Update English* asks your agent to fix the translation. Lines whose text doesn't match the audio

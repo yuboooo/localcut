@@ -30,6 +30,10 @@ struct LocalcutApp: App {
                         .keyboardShortcut("i", modifiers: [.command, .option])
                 }
                 SidebarCommands()
+                CommandGroup(replacing: .help) {
+                    Button("Keyboard Shortcuts") { AppDelegate.shared?.store.showShortcuts = true }
+                        .keyboardShortcut("/", modifiers: .command)
+                }
                 CommandMenu("Film") {
                     Button("Play / Pause") { AppDelegate.shared?.store.command = .playPause }
                     Button("Full-Screen Preview") { AppDelegate.shared?.store.command = .theater }.keyboardShortcut("f", modifiers: [.command, .shift])
@@ -56,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         AppDelegate.shared = self
         Debug.store = store
+        SpaceKey.install(store)
         Task.detached(priority: .utility) { _ = Backend.environment }   // resolve the login PATH once, early
         NSApp.setActivationPolicy(.regular)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820),
@@ -161,6 +166,7 @@ struct RootView: View {
         .overlay { if let title = store.opening { OpeningCard(title: title, engine: store.engine) } }
         .frame(minWidth: 960, minHeight: 640)
         .sheet(item: $store.newProject) { info in NewProjectSheet(info: info).environmentObject(store) }
+        .sheet(isPresented: $store.showShortcuts) { ShortcutsPanel() }
         .task {
             let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
             if let dir = args.first { await store.open(dir) }
