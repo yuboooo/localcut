@@ -194,7 +194,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut subs [--cut C]` | EDL → subtitles (runs automatically before render) |
 | `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml`, drawn by the film engine (`--no-music`, `--no-subtitles`, `-o` …) |
 | `localcut verify [<render>]` | Self-check report + images (default: the newest render) |
-| `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]` | The newest verified final (or `--render NAME`) → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--force`: even if unverified / failing) |
+| `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--accept-rules] [--force]` | The newest verified final (or `--render NAME`) → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--accept-rules`: although a cut-list rule such as a reused shot is broken; `--force`: even if unverified / failing) |
 | `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |
 | `localcut export fcpxml [--cut C \| --render NAME]` | Working Resolve / Final Cut timeline (original media, speed, freeze, volume) |
 | `localcut cover <video> --at T --title … [--size WxH] [-o FILE]` | A cover option from a frame, with title → `covers/<project>-cover.jpg` (3:4 by default); pick it in the app, `deliver` embeds it |
@@ -421,8 +421,9 @@ localcut open                     # open the current project in it (or drop a fo
   `covers/` (ask your agent for options — new ones show up by themselves; hover one to look at it full size or show it
   in Finder, *Open Folder* opens `covers/`), the current frame, or none; it is embedded in
   the video (Finder, Quick Look, AirDrop show it before playing) and saved next to it for uploads; optionally the film
-  also opens on it for 0.5 s, for chat apps that show the first frame. If the self-check fails, the sheet lists why
-  (with the setting to change when it's a rule you break on purpose) and offers *Export Anyway*.
+  also opens on it for 0.5 s, for chat apps that show the first frame. Rule problems (a shot used twice) are shown **before** anything
+  is rendered, with *allow it in this project* or *ask the agent to fix it*; technical quality (true peak, sync) is the
+  renderer's job, not a question for you. If an export still stops, the sheet says why in one sentence (*Details* has the log).
 
 How the agent knows where things stand: before every message the app runs `localcut status --brief` and hands the
 result to the agent (footage ready or still preparing, pending review, next steps). For Claude Code this is a hook

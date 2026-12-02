@@ -556,6 +556,8 @@ def create_project(body: dict) -> dict:
     text = toml.read_text(encoding="utf-8")
     name = slug(str(body.get("name", "") or "")) or slug(folder.name) or "my-film"
     text = re.sub(r'^name = ".*?"', f'name = "{name}"', text, count=1, flags=re.M)
+    if "no_repeat_shots" in body:                       # reusing shots on purpose (recaps, launch films)
+        text = toml_set(text, "rules", "no_repeat_shots", bool(body["no_repeat_shots"]))
     if body.get("orientation") in ("landscape", "portrait"):
         text = re.sub(r'^orientation = ".*?"', f'orientation = "{body["orientation"]}"', text, count=1, flags=re.M)
     toml.write_text(text, encoding="utf-8")
@@ -705,7 +707,8 @@ def get_settings(L: Layout) -> dict:
 
 
 def set_settings(L: Layout, cut: str, body: dict) -> dict:
-    """Change project settings from the app; returns the new state (re-planned: music and shape affect the plan)."""
+    """Change project settings from the app; returns the new state (re-planned: music and shape affect the plan).
+    Keys: name, style, no_repeat_shots, orientation, music_import, music_file, …"""
     from .layout import slug
     text = L.project_toml.read_text(encoding="utf-8")
     if "name" in body:

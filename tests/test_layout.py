@@ -72,5 +72,25 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(final.exists())
 
 
+class AcceptRulesTests(unittest.TestCase):
+    def test_only_rule_failures_can_be_accepted(self):
+        with tempfile.TemporaryDirectory() as d:
+            edit = Path(d) / "trip" / "edit"
+            edit.mkdir(parents=True)
+            (edit / "project.toml").write_text("[project]\n")
+            L = Layout(edit)
+            final = L.render_dir("main") / "main-v001-final.mp4"
+            final.parent.mkdir(parents=True)
+            final.write_bytes(b"video")
+            rep = L.verify_dir(final) / "report.md"
+            rep.parent.mkdir(parents=True)
+            r = next(x for x in L.all_renders() if x.name == final.name)
+            rep.write_text("- FAIL repeated shot: 'a' and 'b' overlap in X\n**1 FAIL, 0 WARN**\n")
+            self.assertEqual(manage.verify_counts(L, r, accept_rules=True), (0, 0))
+            rep.write_text("- FAIL repeated shot: 'a' and 'b' overlap in X\n- FAIL audio 3.0s vs video 5.0s\n"
+                           "**2 FAIL, 0 WARN**\n")
+            self.assertEqual(manage.verify_counts(L, r, accept_rules=True), (1, 0))   # the real problem still counts
+
+
 if __name__ == "__main__":
     unittest.main()
