@@ -1,6 +1,14 @@
 """Render a video from an EDL.
 
-Implements the HEURISTICS render pipeline in the correct order:
+Two renderers ([tools] renderer / --renderer):
+
+  native (default when built) — the film engine `localcut-engine` (Swift: AVFoundation + Core Image +
+  VideoToolbox) draws the film plan from `film.film_plan` — the exact plan and code the Mac app previews, so the
+  export matches the preview frame for frame (picture, colour LUT, grain, zoom / window, graphics, subtitles,
+  music ducking). The plan is kept next to the EDL as `film.json`; ffmpeg then only normalizes loudness
+  (two-pass loudnorm, video stream copied).
+
+  ffmpeg (fallback for Macs without the engine) — the older pipeline below:
 
   1. Per-segment extract with color grade + 30ms audio fades baked in
   2. Lossless -c copy concat into base.mp4
@@ -16,6 +24,7 @@ Usage:
     localcut render --draft [--cut main]     → renders/<cut>/<cut>-v<NNN>-draft.mp4 (numbered automatically)
     localcut render --final [--cut main]     → renders/<cut>/<cut>-v<NNN>-final.mp4
     localcut render --final --no-subtitles / --no-music / -o <path>
+    localcut render --final --renderer ffmpeg   (force the fallback pipeline)
 """
 
 from __future__ import annotations
@@ -910,7 +919,8 @@ def build_final_composite(
         t = float(ov["start_in_output"])
         end = t + float(ov["duration"])
         filter_parts.append(f"[{idx}:v]format=rgba,scale={bw}:{bh},setpts=PTS-STARTPTS+{t}/TB[a{idx}]")
-        filter_parts.append(f"{current}[a{idx}]overlay=enable='between(t,{t:.3f},{end:.3f})':eof_action=pass[v{idx}]")
+        hf = 0.5 / 29.97                                   # half a frame: windows meet at frame centres, no gaps
+        filter_parts.append(f"{current}[a{idx}]overlay=enable='gte(t,{t - hf:.4f})*lt(t,{end - hf:.4f})':eof_action=pass[v{idx}]")
         current = f"[v{idx}]"
 
     # Subtitles LAST — Rule 1
@@ -1117,6 +1127,9 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Skip audio loudness normalization. Default is on (-14 LUFS, -1 dBTP, LRA 11).",
     )
+    ap.add_argument("--renderer", choices=["auto", "native", "ffmpeg"], default=None,
+                    help="native = the film engine the Mac app previews with (what you see is what you get); "
+                         "ffmpeg = the older pipeline. Default: [tools] renderer in config (auto = native if built).")
     ap.add_argument(
         "--fps",
         type=parse_fps,
@@ -1140,6 +1153,19 @@ def main(argv: list[str] | None = None) -> None:
     L.tmp.mkdir(parents=True, exist_ok=True)
     out_path = args.output.resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    from . import config as C
+    cfg = C.load(edit_dir)
+    renderer = args.renderer or cfg["tools"].get("renderer", "auto")
+    engine = C.engine_path(cfg)
+    if renderer == "native" and not engine:
+        sys.exit("the film engine isn't built — run: app/build.sh --install  (or pass --renderer ffmpeg)")
+    if renderer in ("auto", "native") and engine:
+        render_native(engine, edl, L, cfg, out_path, args)
+        _finish(edl, L, out_path)
+        return
+    print("renderer: ffmpeg (the film engine isn't built — the preview may differ slightly)" if renderer == "auto"
+          else "renderer: ffmpeg")
 
     # 1. Extract per-segment (auto-grade per range if EDL grade is "auto")
     segment_paths = extract_all_segments(
@@ -1184,13 +1210,60 @@ def main(argv: list[str] | None = None) -> None:
         apply_loudnorm_two_pass(tmp_composite, out_path, preview=args.draft)
         tmp_composite.unlink(missing_ok=True)
 
+    base_path.unlink(missing_ok=True)
+    _finish(edl, L, out_path)
+
+
+def render_native(engine: str, edl: dict, L: Layout, cfg: dict, out_path: Path, args) -> None:
+    """Render with the film engine: the same composition the Mac app previews (picture, colour, graphics,
+    subtitles, sound), hardware-encoded; then the usual two-pass loudness normalization."""
+    from .film import film_plan
+    portrait = cfg["output"].get("orientation") == "portrait"
+    long_, short = (1280, 720) if args.draft else (OUTPUT["long"], OUTPUT["short"])
+    size = (short, long_) if portrait else (long_, short)
+    fps = args.fps or str(cfg["output"].get("fps", "30000/1001"))
+    plan = film_plan(L, edl, size, fps=fps, music=not args.no_music)
+    if plan.get("skipped_filters"):
+        print(f"  note: the grade's {', '.join(plan['skipped_filters'])} can't be part of the colour LUT — skipped")
+    plan_path = L.plan_dir(edl.get("cut", DEFAULT_CUT)) / "film.json"
+    plan_path.parent.mkdir(parents=True, exist_ok=True)
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+    codec = "h264" if args.draft else OUTPUT["codec"]
+    raw = L.tmp / f"{out_path.stem}.engine.mp4"
+    cmd = [engine, "render", "--plan", str(plan_path), "--out", str(raw), "--codec", codec]
+    if args.draft:
+        cmd.append("--draft")
+    elif OUTPUT.get("bitrate_mbps"):
+        cmd += ["--bitrate", str(OUTPUT["bitrate_mbps"])]
+    print(f"renderer: native engine · {size[0]}×{size[1]} {codec} · {plan['total']:.1f}s")
+    shown = -1
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    for line in proc.stdout:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if "progress" in ev and int(ev["progress"] * 10) > shown:
+            shown = int(ev["progress"] * 10)
+            print(f"  encoding {shown * 10}%", flush=True)
+    err = proc.stderr.read()
+    if proc.wait() != 0:
+        sys.exit(f"film engine failed: {err.strip() or proc.returncode}")
+    if args.no_loudnorm:
+        raw.replace(out_path)
+    else:
+        print("loudness normalization → social-ready (-14 LUFS / -1 dBTP / LRA 11)")
+        apply_loudnorm_two_pass(raw, out_path, preview=args.draft)
+        raw.unlink(missing_ok=True)
+
+
+def _finish(edl: dict, L: Layout, out_path: Path) -> None:
     # snapshot of the cut this render was made from (the review app shows the matching cut sheet)
     snap = L.snapshot(out_path)
     snap.parent.mkdir(parents=True, exist_ok=True)
     snap.write_text(json.dumps(edl, ensure_ascii=False, indent=1))
     from .sheet import build as build_sheet
     (snap.parent / "cut_sheet.md").write_text(build_sheet(edl, out_path.stem), encoding="utf-8")
-    base_path.unlink(missing_ok=True)
     size_mb = out_path.stat().st_size / (1024 * 1024)
     print(f"\ndone: {out_path} ({size_mb:.1f} MB)")
 

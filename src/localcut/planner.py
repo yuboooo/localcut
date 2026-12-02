@@ -86,6 +86,22 @@ def music_grid(cfg: dict, edit_dir: Path) -> tuple[float, list[float], list[floa
     if not bj.exists():
         raise SystemExit(f"no beat analysis at {bj} — run: localcut beats {edit_dir / m['file']}")
     b = json.loads(bj.read_text())
+    if m.get("bpm"):
+        # a measured grid overrides the detector (its tempo can be a little off, so the bars drift over a film):
+        # a beat every 60/bpm through first_downbeat, a bar every 4 beats
+        P = 60.0 / float(m["bpm"])
+        fd = float(m.get("first_downbeat") or b["downbeats"][0])
+        back = int(fd // P)                      # whole beats before the first real bar start
+        d0 = fd - back * P
+        n = int((float(b["duration"]) - d0) / P) + 1
+        b["beats"] = [round(d0 + k * P, 4) for k in range(n)]
+        b["downbeats"] = b["beats"][back % 4::4]
+    shift = int(m.get("downbeat_shift", 0)) % 4
+    if shift and b.get("downbeats") and b.get("beats"):
+        # the detected bar phase is a guess: move "beat 1" by N beats when the ear says the bars start elsewhere
+        bt = b["beats"]
+        first = min(range(len(bt)), key=lambda i: abs(bt[i] - b["downbeats"][0]))
+        b["downbeats"] = bt[(first + shift) % 4::4]
     m0 = b["downbeats"][0] if m.get("start", "first_downbeat") == "first_downbeat" else float(m["start"])
     beats = [t - m0 for t in b["beats"] if t >= m0]
     down = [t - m0 for t in b["downbeats"] if t >= m0]

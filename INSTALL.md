@@ -19,7 +19,8 @@ file top to bottom. Humans can do the same steps by hand.
 - Homebrew (`command -v brew`). If missing, ask the user to install it from https://brew.sh — it needs their password.
 - ~10 GB free disk (models ~6 GB, environment ~2 GB).
 - An agent: Claude Code (`claude`) and/or Codex (`codex`) — the skill is registered for each one installed.
-- Mac app only: macOS 26 (`sw_vers -productVersion`) and Xcode (`command -v swift`).
+- Mac app and film engine: macOS 26 (`sw_vers -productVersion`) and Xcode (`command -v swift`). Without them
+  everything still works; `localcut render` uses its ffmpeg fallback.
 - Check what is already there, so you only ask for what is missing:
   `brew list --versions ffmpeg-full; command -v uv claude codex swift; sw_vers -productVersion;
   ls -l ~/.claude/skills/localcut ~/.codex/skills/localcut 2>/dev/null`
@@ -44,7 +45,9 @@ file top to bottom. Humans can do the same steps by hand.
    It: checks the platform → `brew install ffmpeg-full uv` (only if missing) → creates `.venv` and installs
    the package → creates the user area `~/.config/localcut/` (never overwrites) → links
    `~/.local/bin/localcut` → downloads models → links `~/.claude/skills/localcut` and/or
-   `~/.codex/skills/localcut` → (with `--app`) builds `~/Applications/localcut.app` → runs `localcut doctor`.
+   `~/.codex/skills/localcut` → builds the film engine `localcut-engine` (macOS 26 + Xcode; it renders exactly what
+   the Mac app previews — without it renders fall back to ffmpeg) → (with `--app`) builds
+   `~/Applications/localcut.app` → runs `localcut doctor`.
    **First run takes 5–20 minutes** (model download, progress is printed). Run it with a long timeout
    (≥ 30 min) or in the background and wait for it to finish.
 4. Verify end to end with the synthetic sample (≈2 minutes), from the repository folder. The sample is written to

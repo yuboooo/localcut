@@ -39,8 +39,11 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
       preview, undo / history, export — `app/`.
 - [x] **P1 · Your own agent inside the app** (Claude Code or Codex) with per-change review (keep / undo each).
 - [ ] **P1 · Signed, notarized download** so the app installs without Xcode.
-- [ ] **P1 · Colour grade in the instant preview** (Core Image equivalents of the style's eq / colorbalance /
-      curves / noise) — today the preview matches the export in everything but colour.
+- [x] **P1 · One film engine for preview and export** (`LocalcutEngine`, Swift: AVFoundation + Core Image +
+      VideoToolbox) — the app previews and `localcut render` exports the same plan (`film.json`): colour as a 3D
+      LUT baked from the grade, grain, zoom / window, graphics, subtitles, music ducking.
+- [ ] **P3 · Temporal denoise in the engine** (hqdn3d's temporal part; the engine denoises each frame on its own)
+      and the rarer spatial filters (deband, deflicker — listed in `skipped_filters`).
 - [x] **P1 · Preview subtitles = export subtitles** (libass-rendered, cached per line).
 - [x] **P1 · Covers**: pick an image (agent-made options in `covers/`, the current frame, or none) — embedded in the
       export, copied next to it, optional opening on it for chat apps.

@@ -23,6 +23,8 @@ at any time.
 - **Frame-exact planning** — a declarative cut list (`cuts/main.yaml`) becomes an EDL whose timeline matches the render to the frame.
 - **Self-verification** — every render is checked (A/V sync, duration drift, pops at cuts, loudness, title
   readability) before a person watches it.
+- **What you see is what you export** — one film engine (Swift: AVFoundation + Core Image) draws both the Mac
+  app's preview and every render: same frames, colour, graphics, subtitles and sound.
 - **Hand-off** — 4K HEVC 10-bit masters via VideoToolbox, FCPXML for Resolve/Final Cut, 3:4 covers, cut sheets.
 - **Tidy projects** — numbered renders that are never overwritten, a separate `exports/` folder for finished
   deliverables, and `localcut status` to see which version is current, verified and delivered.
@@ -82,7 +84,7 @@ Requirements: Apple Silicon Mac (M1+), macOS 14+ (the Mac app: macOS 26 + Xcode)
 
 ```bash
 git clone https://github.com/yuboooo/localcut.git && cd localcut
-scripts/install.sh --app  # brew ffmpeg-full + uv, .venv, user area, models, agent skill, Mac app, `localcut doctor`
+scripts/install.sh --app  # brew ffmpeg-full + uv, .venv, user area, models, agent skill, film engine, Mac app, `localcut doctor`
 ```
 
 The skill is registered for every agent that is installed (`--agent claude|codex|both` to choose). Leave out
@@ -99,8 +101,12 @@ mkdir -p ~/.local/bin && ln -sfn "$PWD/.venv/bin/localcut" ~/.local/bin/localcut
 mkdir -p ~/.claude/skills && ln -sfn "$PWD/skill" ~/.claude/skills/localcut     # Claude Code
 mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills" && ln -sfn "$PWD/skill" "${CODEX_HOME:-$HOME/.codex}/skills/localcut"   # Codex
 localcut doctor                      # checks ffmpeg features, MLX GPU, models, fonts
-app/build.sh --install               # optional: the Mac app → ~/Applications/localcut.app
+(cd app && swift build -c release --product localcut-engine)   # the film engine (macOS 26 + Xcode)
+app/build.sh --install               # optional: the Mac app → ~/Applications/localcut.app (includes the engine)
 ```
+
+The **film engine** (`localcut-engine`) renders exactly what the Mac app previews. Without it (older macOS, no
+Xcode) `localcut render` falls back to an ffmpeg pipeline that looks almost the same (`tools.renderer`).
 
 `ffmpeg-full` is keg-only: it does not replace a regular `ffmpeg`. localcut finds it automatically
 (`tools.ffmpeg_dir = "auto"`). Models (~6 GB) download from Hugging Face on first use, or ahead of time:
@@ -177,7 +183,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut beats <music>` | Tempo, beats, downbeats, energy sections (+ PNG) |
 | `localcut plan [--cut C]` | `cuts/<C>.yaml` → EDL; flags repeated shots and out-of-order shots. `C` defaults to `main` |
 | `localcut subs [--cut C]` | EDL → subtitles (runs automatically before render) |
-| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml` (`--no-music`, `-o` …) |
+| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml` (`--no-music`, `-o`, `--renderer auto\|native\|ffmpeg` …) |
 | `localcut verify [<render>]` | Self-check report + images (default: the newest render) |
 | `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]` | Approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--force`: even if unverified / failing) |
 | `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |
@@ -249,6 +255,9 @@ codec       = "hevc"        # h264 | hevc (Main10, 10-bit)
 bitrate_mbps = 100
 cover       = "covers/cover-1.png"   # embedded in the exported video; cover_intro = true also opens the film on it
 
+[tools]
+renderer    = "auto"        # auto | native (the film engine: export = preview) | ffmpeg (fallback pipeline)
+
 [rules]
 chronological   = true      # warn when segments are out of shooting order
 no_repeat_shots = true      # error when a source range is used twice
@@ -257,6 +266,9 @@ no_repeat_shots = true      # error when a source range is used twice
 file = "music/track.mp3"    # license recorded in music/LICENSE.md
 bed_db = -14                # level with nobody talking
 duck_db = -26               # under speech (driven by the transcript, not a sidechain)
+bpm = 0                     # measured tempo: replaces the detected beat grid (set with first_downbeat)
+first_downbeat = 0          # seconds into the song of a real bar start (used with bpm)
+downbeat_shift = 0          # bars sound off by N beats (cuts land on beat 3)? move "beat 1" by N (0–3)
 
 [credits]
 filmed_by = ["…"]
@@ -388,10 +400,10 @@ localcut open                     # open the current project in it (or drop a fo
   two-up shows the frames at the cut), drag a shot to reorder, ⌘B splits at the playhead, ⌫ deletes, right-click
   for speed / sound / framing, double-click a subtitle to edit it; pinch or ⌘+/⌘− to zoom. The timeline follows
   the playhead and scrolls on its own when you scrub past an edge.
-- **Instant preview** — the cut plays straight from your original footage (speed, freezes, vertical clips,
-  music ducking), with subtitles, titles and graphics on top — subtitles and titles are rendered by libass from the
-  same `.ass` as the export, so fonts, sizes, outlines, positions and animations look exactly like the film (cached
-  per line; only what changed is re-rendered). The colour grade still shows only in exports. No rendering while you edit. Space / K play,
+- **Instant preview = the export** — the cut plays straight from your original footage through the same film
+  engine that renders the export: speed, freezes, vertical clips, zoom / window shots, the style's colour (a 3D LUT
+  baked from its grade, plus its grain / denoise / sharpening), graphics, and subtitles / titles rendered by libass from the same `.ass` (cached
+  per line; only what changed is re-rendered), with the same music ducking. No rendering while you edit. Space / K play,
   J / L and ⌘← / ⌘→ skip 2 s. **Full screen** with ⇧⌘F or the ⤢ button; there, K / J / L and ← / → (5 s), Esc or F
   to leave.
 - **Draw** (⌘D) on the frame to show the agent what you mean; **⌥⌘I** shows / hides the agent panel.

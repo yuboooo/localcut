@@ -1,7 +1,8 @@
 """JSON interface for the native Mac app (`localcut app …`). Everything here prints one JSON object to stdout.
 
     localcut app projects                         registered projects
-    localcut app state   [--cut C]                project, cut list, its plan (output timeline), thumbnails, hints
+    localcut app state   [--cut C]                project, cut list, its plan (output timeline + `film`: the film
+                                                  plan the engine previews / exports, see film.py), thumbnails, hints
     localcut app save    [--cut C]   < {segments}  write cuts/<C>.yaml (previous version kept), re-plan, → state
     localcut app preview [--cut C]   < {segments}  plan without writing (for proposals), → state
     localcut app propose [--cut C] --text T [--t SEC] [--image PNG] [--retry ID]
@@ -345,14 +346,11 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
             overlays.append({**o, "frames": frames})
         plan = {"ranges": ranges, "captions": edl.get("captions", []), "overlays": overlays, "music": music,
                 "total": edl["total_duration_s"]}
-        # subtitles + captions exactly as the export draws them (libass), so the preview matches the film
-        try:
-            from . import caption_images
-            cv = _canvas(cfg)
-            plan["caption_images"] = caption_images.render(L, edl, size=(int(cv["width"]), int(cv["height"])))
-        except Exception as e:                    # never block editing on a preview nicety
-            plan["caption_images"] = None
-            print(f"caption images: {e}", file=sys.stderr)
+        # the film as the engine draws it — the app previews this, `localcut render` exports this (film.py)
+        from . import film
+        cv = _canvas(cfg)
+        plan["film"] = film.film_plan(L, edl, (int(cv["width"]), int(cv["height"])),
+                                      fps=str(cfg["output"].get("fps", "30000/1001")))
     if on_disk and plan:
         write_summary(L, cut, plan)
     rv = review(L, cut, segs, plan) if on_disk else {"changes": [], "pending": False,

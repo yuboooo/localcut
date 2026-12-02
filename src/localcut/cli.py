@@ -9,8 +9,9 @@
     localcut beats <music>               tempo / beats / bars / sections
     localcut plan [--cut C]              cuts/<C>.yaml → work/plans/<C>/edl.json   (C defaults to "main")
     localcut subs [--cut C]              plan → subtitles (.ass)
-    localcut render --draft|--final [--cut C]
-                                         → renders/<C>/<C>-v<NNN>-<draft|final>.mp4 (numbered, never overwritten)
+    localcut render --draft|--final [--cut C] [--renderer auto|native|ffmpeg]
+                                         → renders/<C>/<C>-v<NNN>-<draft|final>.mp4 (numbered, never overwritten);
+                                           drawn by the film engine — the same frames the Mac app previews
     localcut verify [<render>]           self-check report + images (default: the newest render)
     localcut sheet [--cut C]             plan → cut sheet (markdown)
     localcut export fcpxml [--cut C]     plan → DaVinci Resolve / FCP timeline
@@ -94,6 +95,12 @@ def doctor(_argv: list[str]) -> None:
         line(" zscale " in filters, "zimg/zscale (HDR → SDR tone mapping)")
         line("h264_videotoolbox" in encs, "VideoToolbox H.264 encoder")
         line("hevc_videotoolbox" in encs, "VideoToolbox HEVC encoder (4K / 10-bit masters)")
+    eng = C.engine_path(cfg)
+    if eng:
+        line(True, f"film engine (renders = the app's preview): {eng}")
+    else:                                   # optional: renders fall back to ffmpeg
+        print("  [--] film engine not built — renders use the ffmpeg fallback "
+              "(macOS 26 + Xcode: cd app && swift build -c release --product localcut-engine)")
     try:
         import mlx.core as mx
         line(True, f"MLX device: {mx.default_device()}")
@@ -187,6 +194,8 @@ def _plan_for(edit: Path, argv: list[str]) -> tuple[Path, str, list[str]]:
 
 
 def render(argv: list[str]) -> None:
+    if "-h" in argv or "--help" in argv:
+        _module("render").main(["--help"]); return
     edit = _edit_dir_from(argv)
     L = Layout(edit)
     cfg = C.load(edit)

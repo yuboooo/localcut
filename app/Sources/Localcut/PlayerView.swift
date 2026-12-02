@@ -14,7 +14,7 @@ struct AVPlayerViewRep: NSViewRepresentable {
     func updateNSView(_ v: AVPlayerView, context: Context) { if v.player !== player { v.player = player } }
 }
 
-/// The video with everything the final render will burn in, drawn live: subtitles, title cards, graphics.
+/// The film as it will be exported (LocalcutEngine draws every frame: picture, colour, graphics, subtitles).
 struct PlayerStage: View {
     let engine: PreviewEngine
     let plan: Plan?
@@ -30,9 +30,8 @@ struct PlayerStage: View {
             ZStack {
                 Color.black
                 AVPlayerViewRep(player: engine.player)
+                // graphics, subtitles and captions are part of every frame (LocalcutEngine) — exactly as exported
                 ZStack {
-                    GraphicsLayer(plan: plan, engine: engine)
-                    CaptionLayer(plan: plan, engine: engine, scale: fitted.width / canvas.width)
                     if drawing.active { DrawingCanvas(state: $drawing) }
                 }
                 .frame(width: fitted.width, height: fitted.height)
@@ -54,98 +53,6 @@ struct PlayerStage: View {
         return s.width / s.height > r ? CGSize(width: s.height * r, height: s.height) : CGSize(width: s.width, height: s.width / r)
     }
 }
-
-struct CaptionLayer: View {
-    let plan: Plan?
-    let engine: PreviewEngine                 // read `time` here so only this layer redraws every frame
-    let scale: Double
-
-    var body: some View {
-        if let images = plan?.caption_images { rendered(images) } else { drawn }
-    }
-
-    /// The export's own subtitles (libass images) — what you see is what the film will have.
-    func rendered(_ images: [CaptionImage]) -> some View {
-        let time = engine.time
-        let active = images.filter { time >= $0.start && time < $0.end }
-        return ZStack {
-            ForEach(active, id: \.self) { e in
-                let rel = time - e.start
-                if let k = e.keys.last(where: { $0.t <= rel + 0.001 }) ?? e.keys.first,
-                   let img = ImageStore.shared.cachedOrDecode(k.path, maxPixel: 1920) {
-                    Image(decorative: img, scale: 1).resizable().scaledToFit()
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .onChange(of: images, initial: true) { _, imgs in
-            ImageStore.shared.preload(imgs.compactMap { $0.keys.first?.path }, maxPixel: 1920)
-        }
-    }
-
-    /// Fallback when the backend couldn't render them: an approximation drawn by the app.
-    @ViewBuilder var drawn: some View {
-        let time = engine.time
-        let subs = (plan?.ranges ?? []).flatMap { $0.subs }.filter { time >= $0.t0 && time < $0.t1 }
-        let caps = (plan?.captions ?? []).filter { time >= $0.start && time < $0.end }
-        ZStack {
-            ForEach(caps, id: \.self) { c in
-                let big = ["Title", "Day", "Genre", "End", "Quote"].contains(c.style)
-                Text(plainCaption(c.text))
-                    .font(.system(size: (big ? 64 : 40) * scale, weight: big ? .bold : .semibold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 6 * scale)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.style == "Sub" ? .bottom : .center)
-                    .padding(.bottom, 60 * scale)
-            }
-            if let s = subs.first {
-                VStack(spacing: 4 * scale) {
-                    if !s.zh.isEmpty { Text(s.zh).font(.system(size: 46 * scale, weight: .semibold)) }
-                    if !s.en.isEmpty { Text(s.en).font(.system(size: 30 * scale, weight: .medium)).opacity(0.92) }
-                }
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.75), radius: 4 * scale)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 48 * scale)
-                .padding(.horizontal, 80 * scale)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// Graphics overlays: a PNG, or PNG frames played at the overlay's fps. Frames are decoded ahead of time
-/// (ImageStore.preload); the body only looks them up.
-struct GraphicsLayer: View {
-    let plan: Plan?
-    let engine: PreviewEngine
-    static let maxPixel = 1280
-
-    var body: some View {
-        let time = engine.time
-        let active = (plan?.overlays ?? []).filter { time >= $0.start_in_output && time < $0.start_in_output + $0.duration }
-        ZStack {
-            ForEach(active, id: \.self) { o in
-                if !o.frames.isEmpty {
-                    let k = min(o.frames.count - 1, max(0, Int((time - o.start_in_output) * o.fps)))
-                    // a long sequence can be evicted from the cache: decode the frame on a miss instead of skipping it
-                    if let img = ImageStore.shared.cachedOrDecode(o.frames[k], maxPixel: Self.maxPixel) {
-                        Image(decorative: img, scale: 1).resizable().scaledToFit()
-                    }
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .onChange(of: plan?.overlays ?? [], initial: true) { _, ovs in
-            // only the first frames of each overlay: preloading every frame of long sequences overflows the cache
-            // and evicts the frames that are about to play
-            ImageStore.shared.preload(ovs.flatMap { $0.frames.prefix(24) }, maxPixel: Self.maxPixel)
-        }
-    }
-}
-
 
 /// While an edge is dragged: the outgoing and incoming frames side by side, updating live.
 struct TrimTwoUp: View {
