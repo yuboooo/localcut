@@ -13,7 +13,7 @@ enum UICommand: Equatable { case hideClaude, theater, export, draw, playPause, b
 @MainActor
 final class Store: ObservableObject {
     @Published var editDir: String?
-    @Published var state: AppState? { didSet { planVersion &+= 1 } }
+    @Published var state: AppState? { didSet { planVersion &+= 1; watchedInputs = inputsStamp() } }
     @Published var cut: String = "main"
     @Published var error: String?
     @Published var saving = false
@@ -66,6 +66,7 @@ final class Store: ObservableObject {
     }
     private var beforePlan: Plan?
     private var watchedMTime: Date?
+    private var watchedInputs: [String: Date] = [:]
     private var watchTimer: Timer?
     let agent = AgentSession()
     let agents = Agents()
@@ -305,11 +306,24 @@ final class Store: ObservableObject {
         }
     }
 
+    /// modification dates of everything the film depends on (see AppState.inputs)
+    private func inputsStamp() -> [String: Date] {
+        var out: [String: Date] = [:]
+        for p in state?.inputs ?? [] {
+            out[p] = (try? FileManager.default.attributesOfItem(atPath: p))?[.modificationDate] as? Date ?? .distantPast
+        }
+        return out
+    }
+
     private func checkForOutsideChange() async {
         guard !saving, editDir != nil else { return }
         let m = cutMTime()
-        guard let m, m != watchedMTime else { return }
-        watchedMTime = m
+        let cutChanged = m != nil && m != watchedMTime
+        // the agent may also change project.toml (music, levels), a style, the music file or graphics frames
+        let inputsChanged = !cutChanged && inputsStamp() != watchedInputs
+        guard cutChanged || inputsChanged else { return }
+        if cutChanged { watchedMTime = m }
+        watchedInputs = inputsStamp()
         try? await Task.sleep(for: .milliseconds(300))        // let the writer finish
         await reloadKeepingPlace()
     }

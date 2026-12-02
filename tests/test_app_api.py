@@ -44,6 +44,9 @@ class AppApi(unittest.TestCase):
         self.assertAlmostEqual(r[1]["dur"], 2.0, places=1)                  # 4 s at 2x
         self.assertAlmostEqual(r[1]["t"], r[0]["dur"], places=2)
         self.assertAlmostEqual(r[0]["subs"][0]["t0"], 0.2, places=1)         # source 1.2 → output 0.2
+        # the app reloads when any file the film depends on changes, not only the cut list
+        self.assertIn(str(self.L.cut_file("main")), st["inputs"])
+        self.assertIn(str(self.L.project_toml), st["inputs"])
         self.assertEqual(r[0]["heard"], "你好")
         self.assertEqual(st["hints"], [])
         self.assertTrue(r[0]["path"].endswith("A_0001_D.mp4"))
