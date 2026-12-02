@@ -192,7 +192,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut beats <music>` | Tempo, beats, downbeats, energy sections (+ PNG) |
 | `localcut plan [--cut C]` | `cuts/<C>.yaml` → EDL; flags repeated shots and out-of-order shots. `C` defaults to `main` |
 | `localcut subs [--cut C]` | EDL → subtitles (runs automatically before render) |
-| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml`, drawn by the film engine (`--no-music`, `--no-subtitles`, `-o` …) |
+| `localcut render --draft` / `--final` `[--cut C]` `[--no-cache]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml`, drawn by the film engine (`--no-music`, `--no-subtitles`, `-o` …). Re-rendering an unchanged cut is instant; a subtitle-only fix reuses the loudness measurement (cache in `work/tmp/render-cache/`, `--no-cache` forces a full render) |
 | `localcut verify [<render>]` | Self-check report + images (default: the newest render) |
 | `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]` | The newest verified final (or `--render NAME`) → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--force`: even if unverified / failing) |
 | `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |

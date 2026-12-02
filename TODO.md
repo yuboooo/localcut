@@ -61,6 +61,9 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 
 - [x] **One renderer** (0.5): the film engine renders every video (no per-segment extraction any more — a 3-minute
       draft takes well under a minute, so a subtitle fix needs no special fast path).
+- [x] **P2 · Fast re-render** (render cache): re-rendering an unchanged cut copies the previous output instead of
+      re-running the engine, and a subtitle-only fix reuses the loudness measurement — the sound is unchanged when
+      only the captions changed (`--no-cache` forces a full render; manifests in `work/tmp/render-cache/`).
 - [ ] **P1 · Cut-sheet round trip** without the agent: `localcut sheet --apply` reads edits back into `cuts/<cut>.yaml`.
 - [ ] **P2 · Read Resolve edits back**: import an FCPXML exported from Resolve into a cut list.
 - [ ] **P2 · Draft loudness**: use two-pass normalization for drafts too (one-pass reads ~2 LU low).
