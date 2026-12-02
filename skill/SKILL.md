@@ -34,7 +34,7 @@ then `localcut status` for the details when you need them.
 | `localcut scenes <video\|dir>` | shots, 3 frames per shot (one every 8 s in long takes), contact sheets `work/scenes/*_sheet.jpg` |
 | `localcut beats <music>` | tempo, beats, bar starts, energy sections (→ `work/beats/`) |
 | `localcut plan [--cut C]` | `cuts/<C>.yaml` → frame-exact, beat-synced plan; flags repeated shots / order problems. `C` defaults to `main` |
-| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4`, numbered automatically, never overwritten (re-plans a changed cut list first). Output format from `project.toml` |
+| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4`, numbered automatically, never overwritten (re-plans a changed cut list first). Output format from `project.toml`. Drawn by the film engine — the same frames the Mac app previews (`--renderer ffmpeg` = fallback) |
 | `localcut verify [<render>]` | self-check report + `cuts.jpg` + `captions.jpg` (default: the newest render) |
 | `localcut deliver [--cut C]` | approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml`. The only way files get into `exports/` |
 | `localcut export fcpxml [--cut C]` | working Resolve/FCP timeline of the current plan (speed, freeze, volume included) |
@@ -85,7 +85,8 @@ then `localcut status` for the details when you need them.
   `cuts/<cut>.yaml` directly with the smallest change that does what was asked; do not ask for confirmation and
   do not render — the app shows the user each change, one at a time, to keep or undo (the last reviewed version is
   `work/app/accepted-<cut>.json`). Graphics go in as `overlays` (transparent PNG frames under
-  `work/overlays/<name>/`). Answer in one or two short sentences.
+  `work/overlays/<name>/`). Answer in one or two short sentences. The preview is the export (one film engine):
+  whatever the user sees after your change — colour, zoom, graphics, subtitles, music — is what `render` produces.
 - **Covers** (what people see before pressing play):
   - Make 2–3 options in `edit/covers/` when asked (or as a final touch): `localcut cover <render or source> --at T
     --title "…" --size 1920x1080 -o covers/cover-1.jpg` for a titled frame, or design one with PIL
@@ -291,7 +292,13 @@ Mental model is ASC CDL. Per channel: `out = (in * slope + offset) ** power`, th
 
 For anything else — portraiture, nature, product, music video, documentary — invent your own chain. `localcut grade --filter '<raw ffmpeg>'` accepts any filter string.
 
-Hard rules: apply **per-segment during extraction** (not post-concat, which re-encodes twice). Never go aggressive without testing skin tones.
+Hard rules: put the grade in the style (`[grades] base`) or on a segment (`grade:`) — the planner and the film
+engine apply it; never re-encode a render to grade it. The engine turns the chain's **per-pixel** part (eq,
+colorbalance, curves, colorchannelmixer, hue, lut3d …) into a 3D LUT, `noise` into grain and denoise (hqdn3d,
+nlmeans), sharpen (unsharp, cas), blur (gblur, boxblur) and vignette into Core Image filters, so the Mac app's
+preview shows it exactly as it exports. Anything else spatial (deband, deflicker, …) is skipped —
+`work/plans/<cut>/film.json` lists it in `skipped_filters`; don't use those. Never go aggressive without testing
+skin tones.
 
 ## Animations (when requested)
 
@@ -367,6 +374,12 @@ One sub-agent = one file (unique filenames, parallel agents don't overwrite each
 
 Sound is where generated videos sound cheap. Worked rules from launch edits:
 
+- **Bar phase is a guess.** `localcut beats` estimates which beat starts each bar; when the user hears the cuts
+  land on beat 3 (or 2, 4), set `[music] downbeat_shift = N` in `edit/project.toml` and re-plan — every `bars` /
+  `anchor` cut moves onto the real beat 1.
+  If cuts drift (right at the start, later and later towards the end), the detected tempo is off: measure the bar
+  period and a real bar start from the track's onsets and set `[music] bpm` + `first_downbeat` — that grid replaces
+  the detector's. Check every cut against the measured hits, not against the detector's own beats.
 - **Fewer effects.** Every effect is tied to something visible (a cut, a landing, a click). ~20 stock whooshes/risers/impacts in 18s reads as generic; ~8 reads as designed.
 - **Hit on the frame.** Most effects have an attack (silence or a build before the transient). Measure it (first sample above ~-30 dBFS of the peak) and start the file `attack` seconds *before* the visible contact frame.
 - **Duck music under speech** (roughly -12 to -15 dB relative to its music-only level), and ramp it out before a stinger or end card instead of letting its own tail decay under your CTA.

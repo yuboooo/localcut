@@ -22,7 +22,7 @@ scripts/install.sh --no-skill          # or --no-models if you already have them
 .venv/bin/python -m pytest -q tests    # all tests must pass
 .venv/bin/python scripts/check_docs.py # commands, cut-list fields, project folders documented for people + agents
 node --check src/localcut/review/static/app.js   # if you touch the web review app
-app/build.sh --install                 # if you touch the Mac app (macOS 26 + Xcode); must build without errors
+app/build.sh --install                 # if you touch the Mac app or the film engine (macOS 26 + Xcode); must build without errors
 ```
 Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full`, Python 3.12 via `uv`; for the
 Mac app, macOS 26 and Xcode.

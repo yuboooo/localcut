@@ -5,7 +5,11 @@
 ## What is here
 - `src/localcut/` — the Python package and the `localcut` CLI (`cli.py` routes subcommands to modules).
   `app_api.py` + `cutdiff.py` are the Mac app's backend (`localcut app serve`); `review/` is the web review app.
-- `app/` — the native Mac app (SwiftUI, macOS 26). Build: `app/build.sh --install`.
+- `app/` — the native Mac app (SwiftUI, macOS 26) and the **film engine** `LocalcutEngine` (Swift library +
+  `localcut-engine` CLI: AVFoundation + Core Image + VideoToolbox). One engine draws the app's preview and every
+  `localcut render` (native renderer), from the plan `src/localcut/film.py` builds — change how a frame or the
+  sound looks there, never in only one of preview / export. `render.py` keeps an ffmpeg fallback for Macs without
+  the engine. Build: `app/build.sh --install` (engine only: `cd app && swift build -c release --product localcut-engine`).
 - `skill/` — the agent skill (`SKILL.md`, `sops/`), linked into `~/.claude/skills` and `~/.codex/skills`.
 - `styles/` — built-in platform styles (generic, sourced). `tests/` — `pytest`.
 

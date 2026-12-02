@@ -77,6 +77,13 @@ if ((SKILL)); then
   done
 else say "7/7 skipped skill registration"; fi
 
+say "film engine (renders exactly what the Mac app previews)"
+if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]] && command -v swift >/dev/null; then
+  (cd "$REPO/app" && swift build -c release --product localcut-engine 2>&1 | tail -1)
+else
+  echo "needs macOS 26 + Swift (Xcode or Command Line Tools) — skipped; renders fall back to the ffmpeg pipeline"
+fi
+
 if ((APP)); then
   say "Mac app"
   if [[ "$(sw_vers -productVersion | cut -d. -f1)" -lt 26 ]]; then echo "the Mac app needs macOS 26 — skipped (everything else works)"

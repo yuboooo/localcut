@@ -34,6 +34,12 @@ DEFAULTS: dict = {
     "tools": {
         # "auto" prefers Homebrew's keg-only ffmpeg-full (libass + zimg + VideoToolbox), then PATH
         "ffmpeg_dir": "auto",
+        # the film engine (Swift, AVFoundation + Core Image) that renders exactly what the Mac app previews.
+        # "auto": the app bundle's copy, then the repo build (app/.build/release), then PATH
+        "engine": "auto",
+        # who renders `localcut render`: "native" (the engine — preview = export) or "ffmpeg" (the older pipeline,
+        # for Macs where the engine can't be built). "auto" = native when the engine is available.
+        "renderer": "auto",
     },
     "asr": {
         "model": "Qwen/Qwen3-ASR-1.7B",
@@ -72,6 +78,9 @@ DEFAULTS: dict = {
     "music": {
         "file": "",
         "start": "first_downbeat",   # seconds into the song, or "first_downbeat"
+        "bpm": 0,                    # measured tempo: overrides the detected beat grid when set (with first_downbeat)
+        "first_downbeat": 0,         # seconds into the song of a real bar start (used with bpm)
+        "downbeat_shift": 0,         # beats to move the detected bar start by (0–3), when the bars sound off by N beats
         "bed_db": -14.0,
         "duck_db": -26.0,
         "attack": 0.25,
@@ -191,6 +200,21 @@ def ffmpeg_dir(cfg: dict) -> str | None:
             return cand
     found = shutil.which("ffmpeg")
     return str(Path(found).parent) if found else None
+
+
+def engine_path(cfg: dict) -> str | None:
+    """The localcut-engine binary, or None when it isn't built (macOS 26 + Swift)."""
+    e = (cfg.get("tools") or {}).get("engine", "auto")
+    if e and e != "auto":
+        p = Path(e).expanduser()
+        return str(p) if p.exists() else None
+    for cand in (os.environ.get("LOCALCUT_ENGINE"),
+                 str(Path.home() / "Applications/localcut.app/Contents/MacOS/localcut-engine"),
+                 "/Applications/localcut.app/Contents/MacOS/localcut-engine",
+                 str(REPO_ROOT / "app/.build/release/localcut-engine")):
+        if cand and Path(cand).exists():
+            return cand
+    return shutil.which("localcut-engine")
 
 
 def activate_tools(cfg: dict) -> None:

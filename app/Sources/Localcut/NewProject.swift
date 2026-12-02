@@ -276,7 +276,7 @@ struct SettingsSheet: View {
                         }
                         Button("Style Library…") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { store.showStyleLibrary = true } }
                     } footer: {
-                        Text("A style sets the colour look, subtitle look and music levels. The colour look shows in exports; the preview here shows the cut, subtitles and sound.")
+                        Text("A style sets the colour look, subtitle look and music levels. The preview shows all of it, exactly as it will export.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Section { CoverPicker().environmentObject(store) }
