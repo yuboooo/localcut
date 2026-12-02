@@ -279,6 +279,7 @@ struct SettingsSheet: View {
                         Text("A style sets the colour look, subtitle look and music levels. The colour look shows in exports; the preview here shows the cut, subtitles and sound.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    Section { CoverPicker().environmentObject(store) }
                     if let d = store.editDir { AgentSettings(agents: store.agents, editDir: d) }
                     Section("Music") {
                         Picker("Track", selection: Binding(get: { st.music.file ?? "" }, set: { change(["music_file": .string($0)]) })) {
@@ -313,7 +314,7 @@ struct SettingsSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 520, height: 640)
+        .frame(width: 560, height: 720)
         .task { await store.loadSettings(); sync() }
         .onChange(of: store.settings) { _, _ in sync() }
     }

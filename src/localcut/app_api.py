@@ -13,6 +13,7 @@
     localcut app resolve [--cut C]   < {rejected}  finish a review: undo the rejected changes, accept the rest
     localcut app context [--cut C]   < {…}         write work/app/context.json (what the user is looking at)
     localcut app waveform --source FILE           audio peaks for the timeline (cached in work/app/waveforms/)
+    (serve also: covers / set_cover — the cover images in covers/ and the chosen one, see covers.py)
     localcut app serve                            stay running: one JSON request per line on stdin → one reply
                                                   per line on stdout ({"id", "result"} or {"id", "error"}).
                                                   The app keeps one of these alive, so edits don't pay for
@@ -1007,6 +1008,40 @@ def style_preview(L: Layout, cut: str, body: dict) -> dict:
             "grade": grade, "source": str(src), "source_time": t}
 
 
+# ---------------------------------------------------------------- covers
+
+
+def covers_state(L: Layout) -> dict:
+    """Cover images in covers/ (newest first), which one is chosen, and whether it opens the film."""
+    from . import covers
+    cfg = C.load(L.edit)
+    ch = covers.chosen(L, cfg)
+    return {"covers": covers.listing(L), "chosen": str(ch.resolve()) if ch else "",
+            "intro": bool(cfg["output"].get("cover_intro")), "dir": str(L.covers)}
+
+
+def set_cover(L: Layout, body: dict) -> dict:
+    """body: {"path": image | "" (no cover)} and/or {"intro": bool}. An image outside covers/ is copied in."""
+    text = L.project_toml.read_text(encoding="utf-8")
+    if "path" in body:
+        p = str(body["path"] or "")
+        if p:
+            src = Path(p).expanduser()
+            if not src.exists():
+                raise ValueError(f"cover not found: {p}")
+            L.covers.mkdir(parents=True, exist_ok=True)
+            if src.resolve().parent != L.covers.resolve():
+                dst = L.covers / src.name
+                shutil.copy2(src, dst)
+                src = dst
+            p = str(src.resolve().relative_to(L.edit.resolve()))
+        text = toml_set(text, "output", "cover", p)
+    if "intro" in body:
+        text = toml_set(text, "output", "cover_intro", bool(body["intro"]))
+    L.project_toml.write_text(text, encoding="utf-8")
+    return covers_state(L)
+
+
 # ---------------------------------------------------------------- resident server
 
 
@@ -1044,6 +1079,10 @@ def _dispatch(method: str, a: dict):
         return write_context(L, cut, body)
     if method == "settings":
         return get_settings(L)
+    if method == "covers":
+        return covers_state(L)
+    if method == "set_cover":
+        return set_cover(L, body)
     if method == "style_preview":
         return style_preview(L, cut, body)
     if method == "set_settings":

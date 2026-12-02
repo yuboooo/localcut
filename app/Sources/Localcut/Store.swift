@@ -753,6 +753,35 @@ final class Store: ObservableObject {
     }
 
     // MARK: export
+    // MARK: covers (edit/covers/ — usually made by the agent; the chosen one is embedded on export)
+    @Published var covers: CoversReply?
+
+    func loadCovers() async {
+        guard let editDir else { return }
+        if let r = try? await server.json(CoversReply.self, "covers", ["edit_dir": .string(editDir)]), r != covers { covers = r }
+    }
+
+    func setCover(path: String? = nil, intro: Bool? = nil) async {
+        guard let editDir else { return }
+        var body: [String: JSON] = [:]
+        if let path { body["path"] = .string(path) }
+        if let intro { body["intro"] = .bool(intro) }
+        do { covers = try await server.json(CoversReply.self, "set_cover", ["edit_dir": .string(editDir), "body": .object(body)]) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    /// The frame under the playhead becomes a cover (saved in covers/) and is chosen.
+    func coverFromCurrentFrame() async {
+        guard let editDir, let img = await engine.snapshot(at: engine.time) else { return }
+        let dir = editDir + "/covers"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let path = dir + "/frame-" + timecode(engine.time).replacingOccurrences(of: ":", with: "-") + ".png"
+        let rep = NSBitmapImageRep(cgImage: img)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(fileURLWithPath: path))
+        await setCover(path: path)
+    }
+
     /// What the self-check failed on, in plain lines (shown in the Export sheet).
     @Published var exportFailures: [String] = []
 

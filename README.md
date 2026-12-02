@@ -247,6 +247,7 @@ resolution  = 2160          # 1080 | 2160
 fps         = "60000/1001"
 codec       = "hevc"        # h264 | hevc (Main10, 10-bit)
 bitrate_mbps = 100
+cover       = "covers/cover-1.png"   # embedded in the exported video; cover_intro = true also opens the film on it
 
 [rules]
 chronological   = true      # warn when segments are out of shooting order
@@ -322,6 +323,7 @@ How planning works:
     ├── project.toml  project.md settings and notes for this film
     ├── cuts/                    cut lists: main.yaml, short.yaml …
     ├── music/                   tracks + LICENSE.md
+    ├── covers/                  cover images to choose from (the chosen one: [output] cover)
     ├── exports/                 ★ deliverables only: <project>-main-v004.mp4, .fcpxml, cover
     ├── renders/
     │   └── main/
@@ -399,7 +401,10 @@ localcut open                     # open the current project in it (or drop a fo
 - **Styles** — *Style Library* (⇧⌘L): every style with a before/after on your own footage, its description and
   settings; create or change one with your agent.
 - **Undo / redo** (⌘Z / ⇧⌘Z) for every change, version history, **Export** (⌘E) renders the full-quality video,
-  checks it, and puts it in `exports/` with a DaVinci Resolve timeline. If the self-check fails, the sheet lists why
+  checks it, and puts it in `exports/` with a DaVinci Resolve timeline. **Cover**: pick one of the images in the project's
+  `covers/` (ask your agent for options — new ones show up by themselves), the current frame, or none; it is embedded in
+  the video (Finder, Quick Look, AirDrop show it before playing) and saved next to it for uploads; optionally the film
+  also opens on it for 0.5 s, for chat apps that show the first frame. If the self-check fails, the sheet lists why
   (with the setting to change when it's a rule you break on purpose) and offers *Export Anyway*.
 
 How the agent knows where things stand: before every message the app runs `localcut status --brief` and hands the

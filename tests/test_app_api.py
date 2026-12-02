@@ -211,3 +211,21 @@ class AppApi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCovers(unittest.TestCase):
+    def test_choose_copy_in_and_clear(self):
+        import tempfile
+        from localcut import app_api as A
+        from localcut.layout import Layout
+        with tempfile.TemporaryDirectory() as d:
+            edit = Path(d) / "edit"; edit.mkdir()
+            (edit / "project.toml").write_text('[project]\nname = "t"\n\n[output]\norientation = "landscape"\n')
+            L = Layout(edit)
+            img = Path(d) / "made-elsewhere.png"; img.write_bytes(b"\x89PNG\r\n\x1a\n")
+            r = A.set_cover(L, {"path": str(img), "intro": True})
+            self.assertTrue((edit / "covers" / "made-elsewhere.png").exists())          # copied into covers/
+            self.assertIn('cover = "covers/made-elsewhere.png"', (edit / "project.toml").read_text())
+            self.assertTrue(r["intro"]) ; self.assertEqual(len(r["covers"]), 1)
+            r = A.set_cover(L, {"path": ""})
+            self.assertEqual(r["chosen"], "")

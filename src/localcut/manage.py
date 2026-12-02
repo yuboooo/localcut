@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .layout import DEFAULT_CUT, Layout, Render, check_cut_name, parse_render, slug
 
-KEEP_TOP = {"project.toml", "project.md", "README.md", "cuts", "music", "exports", "renders", "review", "work",
+KEEP_TOP = {"project.toml", "project.md", "README.md", "cuts", "music", "covers", "exports", "renders", "review", "work",
             "_legacy", ".DS_Store"}
 
 
@@ -273,6 +273,11 @@ def deliver(L: Layout, cut: str | None, render: str | None, allow_draft: bool, f
     out = L.exports / f"{stem}{pick.path.suffix.lower()}"
     _clone(pick.path, out)
     print(f"video    → {L.rel(out)}")
+    from . import config as C, covers
+    cfg = C.load(L.edit)
+    if (cover := covers.apply(L, cfg, out)) is not None:
+        intro = " — and it opens the film" if cfg["output"].get("cover_intro") else ""
+        print(f"cover    → embedded in the video{intro}; image: {L.rel(cover)}")
     snap = L.snapshot(pick.path)
     if snap.exists():
         fcpxml_args(snap, L.exports / f"{stem}.fcpxml")
