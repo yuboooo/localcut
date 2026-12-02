@@ -91,6 +91,7 @@ public final class FilmComposer: @unchecked Sendable {
 
     public func build(_ plan: FilmPlan, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> Built {
         await prepare(plan.ranges.compactMap { $0.path }, progress: progress)
+        if let m = plan.music?.path { await prepare([m]) }          // a replaced music file is opened again
         let comp = AVMutableComposition()
         guard let vTrack = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
               let aTrack = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
@@ -487,7 +488,9 @@ final class ImageCache: @unchecked Sendable {
 
     /// Decoded now (not lazily on every render) and scaled to the canvas.
     func canvasImage(_ path: String, size: CGSize) -> CIImage? {
-        let key = "\(path)|\(Int(size.width))" as NSString
+        // the file's date is part of the key: a regenerated frame with the same name is decoded again
+        let m = ((try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let key = "\(path)|\(Int(size.width))|\(m)" as NSString
         if let c = cache.object(forKey: key) { return c }
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)

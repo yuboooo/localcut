@@ -11,6 +11,8 @@ struct AppState: Decodable {
     var plan: Plan?
     var problems: [String]
     var hints: [Hint]
+    /// every file this film depends on (cut list, project.toml, styles, music, graphics frames): watched for changes
+    var inputs: [String]?
 }
 
 /// Changes to the cut list made outside the app (e.g. by Claude) since the user last approved it.

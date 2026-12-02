@@ -22,6 +22,7 @@
 
 Review: the app keeps the last cut list the user approved (work/app/accepted-<cut>.json). Anything that changes
 the cut list outside the app — e.g. the agent (Claude Code / Codex) editing cuts/<cut>.yaml — shows up in `state` as `review.changes`
+(`state.inputs` lists every file the film depends on; the app reloads when any of them changes)
 (added / removed / trimmed / edited / moved, per shot) until the user accepts or rejects each one.
 
 The app never writes cut lists itself: it sends the whole segment list and this module validates, keeps
@@ -270,6 +271,29 @@ def review(L: Layout, cut: str, segments: list, plan: dict | None) -> dict:
     return {"changes": changes, "pending": bool(changes), "base_segments": base if changes else None}
 
 
+def _inputs(L: Layout, cut: str, cfg: dict, plan: dict | None) -> list[str]:
+    """Every file the film on screen depends on — the app reloads when any of them changes (the agent may edit the
+    cut list, project.toml, a style, the music or graphics frames)."""
+    paths = [L.cut_file(cut), L.project_toml, C.GLOBAL_CONFIG]
+    paths += [p for p in (C.find_style(cfg, n) for n in cfg.get("_styles_loaded", [])) if p]
+    film = (plan or {}).get("film") or {}
+    m = film.get("music")
+    if m:
+        paths += [Path(m["path"]), L.beats_json(cfg["music"].get("file") or m["path"])]
+    for o in film.get("overlays", []):
+        paths += [Path(f) for f in o.get("frames", [])]
+    for r in film.get("ranges", []):
+        if r.get("window"):
+            paths.append(Path(r["window"]["frame"]))
+    out, seen = [], set()
+    for p in paths:
+        s = str(p)
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
 def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = False) -> dict:
     cfg = C.load(L.edit)
     on_disk = data is None or write_plan          # live previews (trims in progress) are not reviewed
@@ -342,6 +366,7 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
                     "cuts": L.cut_names(), "canvas": _canvas(cfg), "exports": str(L.exports)},
         "cut": cut, "segments": segs, "plan": plan, "problems": problems, "hints": hints,
         "cut_mtime": L.cut_file(cut).stat().st_mtime if L.cut_file(cut).exists() else None,
+        "inputs": _inputs(L, cut, cfg, plan),
     }
 
 

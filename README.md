@@ -392,6 +392,8 @@ localcut open                     # open the current project in it (or drop a fo
   the message carries the playhead, the shot and the drawing (`work/app/context.json`). Choose the agent in
   *Project Settings…* (⌘,, with a project open): a default for all projects, or one per project — or click the
   agent's name at the top of the panel. With none installed, the panel shows how to install one.
+- **Live** — whatever the agent changes (cut list, `project.toml` music and levels, styles, the music file,
+  graphics) shows in the preview within a second; no restart.
 - **Review, one change at a time** — when the agent edits the cut list, the app shows what changed shot by shot:
   ‹ › to step (⌘[ ⌘]), each change plays, **Keep** (⌘Y) or **Undo** (⌘⌫), Before / After to compare, **Apply**
   (⌘↩). Undecided changes are kept.

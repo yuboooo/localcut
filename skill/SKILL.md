@@ -82,6 +82,9 @@ then `localcut status` for the details when you need them.
   `work/app/accepted-<cut>.json`). Graphics go in as `overlays` (transparent PNG frames under
   `work/overlays/<name>/`). Answer in one or two short sentences. The preview is the export (one film engine):
   whatever the user sees after your change — colour, zoom, graphics, subtitles, music — is what `render` produces.
+  The preview follows every file the film depends on — the cut list, `project.toml` (music, levels), styles, the
+  music file, graphics frames — within about a second. Never ask the user to restart the app to see a change; if it
+  doesn't show, that's a bug to report.
 - **Covers** (what people see before pressing play):
   - Make 2–3 options in `edit/covers/` when asked (or as a final touch): `localcut cover <render or source> --at T
     --title "…" --size 1920x1080 -o covers/cover-1.jpg` for a titled frame, or design one with PIL
