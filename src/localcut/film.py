@@ -189,9 +189,14 @@ def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/100
                "fade_in": float(m.get("fade_in", 0.3) or 0.0), "fade_out": float(m.get("fade_out", 3.0) or 0.0),
                "end_at": float(m["end_at"]) if m.get("end_at") else None,
                "quiet": [[float(v) for v in q[:3]] for q in (m.get("quiet") or []) if len(q) >= 2]}  # [t0, t1(, dB)]
+    try:
+        captions = caption_images.render(L, edl, size=(int(size[0]), int(size[1])))
+    except Exception as e:                                     # noqa: BLE001 — e.g. ffmpeg without libass
+        import sys
+        print(f"captions: {e} — the film plays without subtitles (localcut doctor)", file=sys.stderr)
+        captions = []
     return {
         "canvas": [int(size[0]), int(size[1])], "fps": str(fps), "total": float(edl["total_duration_s"]),
-        "ranges": ranges, "overlays": overlays,
-        "captions": caption_images.render(L, edl, size=(int(size[0]), int(size[1]))),
+        "ranges": ranges, "overlays": overlays, "captions": captions,
         "music": mus, "speech": spans, "skipped_filters": sorted(skipped),
     }

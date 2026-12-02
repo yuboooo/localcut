@@ -349,8 +349,12 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
         # the film as the engine draws it — the app previews this, `localcut render` exports this (film.py)
         from . import film
         cv = _canvas(cfg)
-        plan["film"] = film.film_plan(L, edl, (int(cv["width"]), int(cv["height"])),
-                                      fps=str(cfg["output"].get("fps", "30000/1001")))
+        try:
+            plan["film"] = film.film_plan(L, edl, (int(cv["width"]), int(cv["height"])),
+                                          fps=str(cfg["output"].get("fps", "30000/1001")))
+        except Exception as e:                                  # noqa: BLE001 — never block editing on the preview
+            plan["film"] = None
+            print(f"film plan: {e}", file=sys.stderr)
     if on_disk and plan:
         write_summary(L, cut, plan)
     rv = review(L, cut, segs, plan) if on_disk else {"changes": [], "pending": False,
