@@ -9,9 +9,11 @@
     localcut beats <music>               tempo / beats / bars / sections
     localcut plan [--cut C]              cuts/<C>.yaml → work/plans/<C>/edl.json   (C defaults to "main")
     localcut subs [--cut C]              plan → subtitles (.ass)
-    localcut render --draft|--final [--cut C]
+    localcut render --draft|--final [--cut C] [--no-cache]
                                          → renders/<C>/<C>-v<NNN>-<draft|final>.mp4 (numbered, never overwritten);
-                                           drawn by the film engine — the same frames the Mac app previews
+                                           drawn by the film engine — the same frames the Mac app previews.
+                                           Re-rendering an unchanged cut is instant and a subtitle-only fix
+                                           reuses the loudness measurement (render cache in work/tmp/render-cache/)
     localcut verify [<render>]           self-check report + images (default: the newest render)
     localcut sheet [--cut C]             plan → cut sheet (markdown)
     localcut export fcpxml [--cut C]     plan → DaVinci Resolve / FCP timeline

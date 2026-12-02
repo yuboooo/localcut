@@ -12,7 +12,8 @@
     │   └── .meta/<render>/   its EDL snapshot, verify report + images, cut sheet
     └── work/              derived, regenerable: transcripts, shots, plans, temp;
                            work/overlays/<name>/ graphics (PNG frames), work/animations/slot_<id>/ animation
-                           projects, work/app/ the Mac app's state (context for the agent, last reviewed cut list)
+                           projects, work/app/ the Mac app's state (context for the agent, last reviewed cut list),
+                           work/tmp/render-cache/ render-cache manifests (one small JSON per cut + output settings)
                            (`localcut clean` removes the heavy, cheap-to-rebuild parts)
 
 Rule of thumb: you edit the top level, you publish from exports/, you compare in renders/, and you never need to
@@ -44,7 +45,7 @@ This is a localcut project. Your footage (the folder above) is never modified; e
 | **`exports/`** | **Finished deliverables only** — approved masters, Resolve timelines, covers | `localcut deliver` |
 | `renders/<cut>/` | Every render, numbered and never overwritten: `<cut>-v003-draft.mp4` | `localcut render` |
 | `renders/<cut>/.meta/` | Per render: the exact cut it was made from, the self-check report, the cut sheet | automatic |
-| `work/` | Transcripts, shot detection, plans, temp files — all regenerable; `work/app/` is the Mac app's state | automatic |
+| `work/` | Transcripts, shot detection, plans, temp files — all regenerable; `work/app/` is the Mac app's state; render-cache manifests (`work/tmp/render-cache/`) live next to the temp files they describe | automatic |
 
 - Looking for the finished video? → `exports/`.
 - Comparing versions? → `renders/<cut>/` (higher number = newer; `localcut status` shows which are outdated).

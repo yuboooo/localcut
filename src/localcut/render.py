@@ -6,17 +6,25 @@ picture, colour (a 3D LUT baked from the grade) and grain / denoise / sharpening
 subtitles, gain and fades, the music bed with ducking. The plan is kept next to the EDL as `film.json`. ffmpeg then
 only normalizes loudness (two-pass loudnorm, the video stream is copied).
 
+Render cache: re-rendering the same cut twice in a row is instant, and a subtitle-only fix skips the loudness
+measurement — the engine still draws every frame (there is one renderer; see AGENTS.md), but the audio is
+unchanged when only the captions changed, so the last `loudnorm` measurement is reused instead of re-measuring.
+The cache is one small JSON manifest per cut + output settings in `work/tmp/render-cache/` (see
+`render_cache_path`); `--no-cache` forces a full render. Any doubt means a full render, never a stale reuse.
+
 Usage:
     localcut render --draft [--cut main]     → renders/<cut>/<cut>-v<NNN>-draft.mp4 (1280×720, numbered automatically)
     localcut render --final [--cut main]     → renders/<cut>/<cut>-v<NNN>-final.mp4 ([output] in project.toml)
-    localcut render --final --no-subtitles / --no-music / --no-loudnorm / -o <path>
+    localcut render --final --no-subtitles / --no-music / --no-loudnorm / --no-cache / -o <path>
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from fractions import Fraction
@@ -100,14 +108,19 @@ def apply_loudnorm_two_pass(
     input_path: Path,
     output_path: Path,
     preview: bool = False,
-) -> bool:
+    measurement: dict[str, str] | None = None,
+) -> dict[str, str] | None:
     """Run two-pass loudnorm on input_path, write normalized copy to output_path.
 
-    Returns True on success, False if measurement failed (caller should fall
-    back to copying the input unchanged).
+    Returns the measurement dict the second pass used, or None when the
+    one-pass preview ran instead (drafts) or the measurement failed and the
+    caller fell back to one-pass.
 
-    In preview mode, skips the measurement pass and uses a one-pass approximation
-    for speed. Final mode always does the proper two-pass.
+    `measurement` reuses a previous run's numbers instead of measuring again:
+    only pass it when the audio is provably unchanged (render.py does this
+    when only the captions changed — see `render_cache_path`). The numbers
+    are deterministic for identical audio, so a reused measurement normalizes
+    exactly like a fresh one. In preview mode it is ignored (one-pass anyway).
     """
     if preview:
         # One-pass approximation — faster, slightly less accurate.
@@ -124,11 +137,14 @@ def apply_loudnorm_two_pass(
         ]
         print(f"  loudnorm (1-pass preview) → {output_path.name}")
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        return True
+        return None
 
     # Full two-pass
-    print(f"  loudnorm pass 1: measuring {input_path.name}")
-    measurement = measure_loudness(input_path)
+    if measurement is None:
+        print(f"  loudnorm pass 1: measuring {input_path.name}")
+        measurement = measure_loudness(input_path)
+    else:
+        print(f"  loudnorm: reusing the last measurement (the sound is unchanged)")
     if measurement is None:
         print("  loudnorm measurement failed — falling back to 1-pass")
         return apply_loudnorm_two_pass(input_path, output_path, preview=True)
@@ -157,7 +173,100 @@ def apply_loudnorm_two_pass(
     ]
     print(f"  loudnorm pass 2: normalizing → {output_path.name}")
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    return True
+    return measurement
+
+
+# -------- Render cache (fast re-render for subtitle-only changes) -----------
+#
+# A one-word subtitle fix used to re-extract every segment (~3-4 min for a
+# 3-minute draft). The 0.5 one-renderer refactor removed that pipeline — the
+# engine now draws the whole film, hardware-encoded, in well under a minute —
+# so the slow step a subtitle fix can still skip is the loudness measurement:
+# captions never touch the audio, so when only they changed, the last
+# measurement is reused instead of re-measuring. And re-rendering a cut that
+# hasn't changed at all skips the engine outright: the previous output already
+# is that render, so it is copied to the new numbered version.
+#
+# The fingerprint covers everything that can change a frame or the sound:
+# the film plan (ranges, grades, overlays, music, speech spans — the plan
+# already carries content-hashed LUT paths and source paths) plus the output
+# settings (codec, size, fps, bitrate, draft/final, the --no-* flags, the
+# loudnorm targets, the engine binary's mtime). The "base" fingerprint is the
+# plan with captions removed; the "full" fingerprint includes them. A subtitle
+# edit changes the full fingerprint but not the base one, so the measurement
+# is reused while the engine still re-renders with the new captions.
+#
+# Fail-safe: any doubt means a FULL render. A missing or corrupt manifest, a
+# manifest from an older format, a missing or empty previous output, or a
+# fingerprint mismatch all invalidate the cache. Pass --no-cache to skip the
+# cache entirely (nothing is read or written).
+
+RENDER_CACHE_VERSION = 1
+
+
+def _canonical(obj: object) -> bytes:
+    """One canonical encoding for fingerprinting: sorted keys, no whitespace."""
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def plan_fingerprint(plan: dict, settings: dict) -> str:
+    """SHA-256 of a film plan + the output settings that render it."""
+    return hashlib.sha256(_canonical({"plan": plan, "settings": settings})).hexdigest()
+
+
+def render_settings(args, cfg: dict, engine: str, codec: str, size: tuple[int, int], fps: str) -> dict:
+    """Everything about a render that isn't in the film plan itself."""
+    try:
+        engine_mtime_ns: int | None = Path(engine).stat().st_mtime_ns
+    except OSError:
+        engine_mtime_ns = None
+    return {
+        "codec": codec,
+        "draft": bool(args.draft),
+        "bitrate_mbps": OUTPUT.get("bitrate_mbps", 0),
+        "size": [size[0], size[1]],
+        "fps": fps,
+        "no_music": bool(args.no_music),
+        "no_subtitles": bool(args.no_subtitles),
+        "no_loudnorm": bool(args.no_loudnorm),
+        "loudnorm": [LOUDNORM_I, LOUDNORM_TP, LOUDNORM_LRA],
+        "engine": str(engine),
+        "engine_mtime_ns": engine_mtime_ns,
+    }
+
+
+def render_cache_path(L: Layout, cut: str, mode: str, settings: dict) -> Path:
+    """Manifest for one cut + mode + output settings: work/tmp/render-cache/.
+
+    The settings hash in the name keeps different outputs (draft vs final,
+    1080p vs 4K, another codec) from sharing one entry. `localcut clean`
+    removes work/tmp/, manifest included — a missing manifest is a cache
+    miss, so the next render is simply a full one.
+    """
+    tag = hashlib.sha256(_canonical(settings)).hexdigest()[:12]
+    return L.tmp / "render-cache" / f"{cut}-{mode}-{tag}.json"
+
+
+def load_render_cache(path: Path) -> dict:
+    """Cached entry as a dict, or {} when it is missing, unreadable, the wrong
+    version, or malformed — every case is a full render, never a stale reuse."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get("version") != RENDER_CACHE_VERSION:
+        return {}
+    return data
+
+
+def save_render_cache(path: Path, entry: dict) -> None:
+    """Write one cache entry (best effort: a failed write just means the next
+    render is a full one)."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
 
 
 
@@ -176,6 +285,8 @@ def main(argv: list[str] | None = None) -> None:
                     help="Skip the music bed (e.g. a no-BGM version for in-app music).")
     ap.add_argument("--no-loudnorm", action="store_true",
                     help="Skip loudness normalization. Default is on (-14 LUFS, -1 dBTP, LRA 11).")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="Ignore the render cache: full engine render + fresh loudness measurement.")
     ap.add_argument("--fps", type=parse_fps, default=None,
                     help="Output frame rate. Default: [output] fps in project.toml. E.g. --fps 30 or 30000/1001.")
     args = ap.parse_args(argv)
@@ -249,7 +360,13 @@ def _run_engine(cmd: list[str]) -> tuple[bool, str]:
 
 def render_with_engine(engine: str, edl: dict, L: Layout, cfg: dict, out_path: Path, args) -> None:
     """Render with the film engine: the same composition the Mac app previews (picture, colour, graphics,
-    subtitles, sound), hardware-encoded; then the usual two-pass loudness normalization."""
+    subtitles, sound), hardware-encoded; then the usual two-pass loudness normalization.
+
+    Render cache (see the section above): when nothing changed since the last render with these settings, the
+    previous output is copied to the new numbered version instead of re-running the engine; when only the
+    captions changed, the engine still re-renders, but the loudness measurement is reused — the sound is
+    identical, so measuring it again would give the same numbers.
+    """
     from .film import film_plan
     portrait = cfg["output"].get("orientation") == "portrait"
     long_, short = (1280, 720) if args.draft else (OUTPUT["long"], OUTPUT["short"])
@@ -263,6 +380,21 @@ def render_with_engine(engine: str, edl: dict, L: Layout, cfg: dict, out_path: P
     plan_path.parent.mkdir(parents=True, exist_ok=True)
     plan_path.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
     codec = "h264" if args.draft else OUTPUT["codec"]
+    settings = render_settings(args, cfg, engine, codec, size, fps)
+    mode = "draft" if args.draft else "final"
+    cut = edl.get("cut", DEFAULT_CUT)
+    cache_path = render_cache_path(L, cut, mode, settings)
+    cached = {} if getattr(args, "no_cache", False) else load_render_cache(cache_path)
+    full_fp = plan_fingerprint(plan, settings)
+    base_fp = plan_fingerprint({k: v for k, v in plan.items() if k != "captions"}, settings)
+    if cached.get("full") == full_fp:
+        prev = Path(cached.get("output", ""))
+        if prev.is_file() and prev.stat().st_size > 0:
+            print(f"  up to date: {prev.name} already renders this cut — copied to {out_path.name}")
+            shutil.copyfile(prev, out_path)
+            if not getattr(args, "no_cache", False):
+                save_render_cache(cache_path, {**cached, "output": str(out_path)})
+            return
     raw = L.tmp / f"{out_path.stem}.engine.mp4"
     cmd = [engine, "render", "--plan", str(plan_path), "--out", str(raw), "--codec", codec]
     if args.draft:
@@ -278,6 +410,9 @@ def render_with_engine(engine: str, edl: dict, L: Layout, cfg: dict, out_path: P
             print(f"  the film engine stopped responding — starting again ({attempt + 1}/{ENGINE_TRIES})", flush=True)
             continue
         sys.exit(f"film engine failed: {err}")
+    measurement: dict[str, str] | None = None
+    if cached.get("base") == base_fp and isinstance(cached.get("loudnorm"), dict):
+        measurement = cached["loudnorm"]
     if args.no_loudnorm:                    # the engine's sound is lossless PCM: encode it once, as AAC
         subprocess.run(["ffmpeg", "-y", "-hide_banner", "-nostats", "-v", "error", "-i", str(raw), "-c:v", "copy",
                         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(out_path)],
@@ -285,8 +420,11 @@ def render_with_engine(engine: str, edl: dict, L: Layout, cfg: dict, out_path: P
         raw.unlink(missing_ok=True)
     else:
         print("loudness normalization → social-ready (-14 LUFS / -1 dBTP / LRA 11)")
-        apply_loudnorm_two_pass(raw, out_path, preview=args.draft)
+        measurement = apply_loudnorm_two_pass(raw, out_path, preview=args.draft, measurement=measurement)
         raw.unlink(missing_ok=True)
+    if not getattr(args, "no_cache", False):
+        save_render_cache(cache_path, {"version": RENDER_CACHE_VERSION, "base": base_fp, "full": full_fp,
+                                       "loudnorm": measurement, "output": str(out_path)})
 
 
 def _finish(edl: dict, L: Layout, out_path: Path) -> None:

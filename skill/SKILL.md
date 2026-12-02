@@ -34,7 +34,7 @@ then `localcut status` for the details when you need them.
 | `localcut scenes <video\|dir>` | shots, 3 frames per shot (one every 8 s in long takes), contact sheets `work/scenes/*_sheet.jpg` |
 | `localcut beats <music>` | tempo, beats, bar starts, energy sections (→ `work/beats/`) |
 | `localcut plan [--cut C]` | `cuts/<C>.yaml` → frame-exact, beat-synced plan; flags repeated shots / order problems. `C` defaults to `main` |
-| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4`, numbered automatically, never overwritten (re-plans a changed cut list first). Output format from `project.toml`. Drawn by the film engine — the same frames the Mac app previews |
+| `localcut render --draft` / `--final` `[--cut C]` `[--no-cache]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4`, numbered automatically, never overwritten (re-plans a changed cut list first). Output format from `project.toml`. Drawn by the film engine — the same frames the Mac app previews. Re-rendering an unchanged cut is instant; a subtitle-only fix reuses the loudness measurement (cache in `work/tmp/render-cache/`, `--no-cache` forces a full render) |
 | `localcut verify [<render>]` | self-check report + `cuts.jpg` + `captions.jpg` (default: the newest render) |
 | `localcut deliver [--cut C]` | approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml`. The only way files get into `exports/` |
 | `localcut export fcpxml [--cut C]` | working Resolve/FCP timeline of the current plan (speed, freeze, volume included) |
