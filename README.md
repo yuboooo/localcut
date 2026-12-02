@@ -182,7 +182,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]` | Approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--force`: even if unverified / failing) |
 | `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |
 | `localcut export fcpxml [--cut C \| --render NAME]` | Working Resolve / Final Cut timeline (original media, speed, freeze, volume) |
-| `localcut cover <video> --at T --title …` | 3:4 cover image → `exports/<project>-cover.jpg` |
+| `localcut cover <video> --at T --title … [--size WxH] [-o FILE]` | A cover option from a frame, with title → `covers/<project>-cover.jpg` (3:4 by default); pick it in the app, `deliver` embeds it |
 | `localcut timeline <video> <t0> <t1>` | Filmstrip + waveform of a range |
 | `localcut grade <in> -o <out>` | Apply a grade to a clip |
 | `localcut clean [--renders] [--yes]` | Free disk: regenerable clips, proxies, temp; `--renders` also superseded drafts. Dry run without `--yes` |
