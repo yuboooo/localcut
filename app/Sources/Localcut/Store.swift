@@ -753,6 +753,9 @@ final class Store: ObservableObject {
     }
 
     // MARK: export
+    /// What the self-check failed on, in plain lines (shown in the Export sheet).
+    @Published var exportFailures: [String] = []
+
     func export() async {
         guard let editDir, !exporting else { return }
         exporting = true; exportDone = nil; exportLog = []
@@ -784,7 +787,28 @@ final class Store: ObservableObject {
             }
             if rc != 0 { ok = false; break }
         }
+        exportFailures = ok ? [] : exportLog.filter { $0.hasPrefix("- FAIL") }.map { String($0.dropFirst(7)) }
         exportDone = ok
+        exporting = false
+        await refreshRenders()
+    }
+
+    /// The self-check failed but the user wants the film anyway: deliver the newest final as it is.
+    func exportAnyway() async {
+        guard let editDir, !exporting else { return }
+        await refreshRenders()
+        guard let newest = renders.filter({ $0.cut == cut && $0.mode == "final" && !$0.nomusic }).max(by: { $0.mtime < $1.mtime }) else { return }
+        exporting = true; exportDone = nil
+        exportLog.append("▸ Putting it in your exports folder (checks overridden)")
+        var rc: Int32 = -1
+        for await ev in Backend.stream(["deliver", "--cut", cut, "--edit-dir", editDir, "--render", newest.name, "--force"], cwd: editDir) {
+            switch ev {
+            case .line(let line): exportLog.append(line)
+            case .exit(let code): rc = code
+            }
+        }
+        exportDone = rc == 0
+        if rc == 0 { exportFailures = [] }
         exporting = false
         await refreshRenders()
     }

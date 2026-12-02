@@ -31,7 +31,7 @@ at any time.
 **Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
 or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
 
-> Status: 0.2, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
+> Status: 0.3, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
 > and a synthetic quickstart. macOS on Apple Silicon only.
 
 ---
@@ -399,7 +399,8 @@ localcut open                     # open the current project in it (or drop a fo
 - **Styles** — *Style Library* (⇧⌘L): every style with a before/after on your own footage, its description and
   settings; create or change one with your agent.
 - **Undo / redo** (⌘Z / ⇧⌘Z) for every change, version history, **Export** (⌘E) renders the full-quality video,
-  checks it, and puts it in `exports/` with a DaVinci Resolve timeline.
+  checks it, and puts it in `exports/` with a DaVinci Resolve timeline. If the self-check fails, the sheet lists why
+  (with the setting to change when it's a rule you break on purpose) and offers *Export Anyway*.
 
 How the agent knows where things stand: before every message the app runs `localcut status --brief` and hands the
 result to the agent (footage ready or still preparing, pending review, next steps). For Claude Code this is a hook

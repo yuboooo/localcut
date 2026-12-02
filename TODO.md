@@ -39,6 +39,10 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
       preview, undo / history, export — `app/`.
 - [x] **P1 · Your own agent inside the app** (Claude Code or Codex) with per-change review (keep / undo each).
 - [ ] **P1 · Signed, notarized download** so the app installs without Xcode.
+- [ ] **P1 · Colour grade in the instant preview** (Core Image equivalents of the style's eq / colorbalance /
+      curves / noise) — today the preview matches the export in everything but colour.
+- [x] **P1 · Preview subtitles = export subtitles** (libass-rendered, cached per line).
+- [x] **P2 · Camera moves and window shots** (`zoom`, `window` in the cut list) for launch / screen-recording films.
 - [ ] **P2 · More agents** (any CLI agent that can run in a terminal and read the skill).
 - [ ] **P2 · Settings coverage**: everything in `config show --json` editable in Project Settings (today: name,
       shape, style, music).

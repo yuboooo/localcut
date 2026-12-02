@@ -460,6 +460,17 @@ struct ExportSheet: View {
             if store.exportDone == true {
                 Label("Your video is ready in the exports folder, with a DaVinci Resolve timeline.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
+            } else if store.exportDone == false && !store.exportFailures.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("The video is made, but its self-check found \(store.exportFailures.count == 1 ? "a problem" : "\(store.exportFailures.count) problems"):",
+                          systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    ForEach(store.exportFailures, id: \.self) { Text("• " + $0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                    if store.exportFailures.contains(where: { $0.hasPrefix("repeated shot") }) {
+                        Text("Reusing a shot on purpose? Set `no_repeat_shots = false` under [rules] in project.toml and this check stops.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("Ask your agent to fix it, or export it as it is.").font(.caption).foregroundStyle(.secondary)
+                }
             } else if store.exportDone == false {
                 Label("Export stopped. The last lines below say why — your agent can fix it.", systemImage: "xmark.octagon.fill")
                     .foregroundStyle(.red)
@@ -482,8 +493,11 @@ struct ExportSheet: View {
                 Spacer()
                 if store.exportDone == true { Button("Show in Finder") { store.revealExports() } }
                 Button(store.exporting ? "Hide" : "Close") { dismiss() }
+                if !store.exporting && store.exportDone == false && !store.exportFailures.isEmpty {
+                    Button("Export Anyway") { Task { await store.exportAnyway() } }
+                }
                 if !store.exporting && store.exportDone != true {
-                    Button("Export") { Task { await store.export() } }.buttonStyle(.borderedProminent)
+                    Button(store.exportDone == false ? "Try Again" : "Export") { Task { await store.export() } }.buttonStyle(.borderedProminent)
                 }
             }
         }

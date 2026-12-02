@@ -28,14 +28,19 @@ enum Demo {
         return NSRect(x: n("x"), y: screenH - n("y") - n("h"), width: n("w"), height: n("h"))
     }
 
-    /// Is anything from the agent's start-up banner within the last screenful of the terminal?
+    /// Words that must never be on screen in a recording (e.g. an agent's start-up notice): LOCALCUT_DEMO_FORBIDDEN,
+    /// comma-separated, case-insensitive. Empty = nothing to hide.
+    static let forbidden = (ProcessInfo.processInfo.environment["LOCALCUT_DEMO_FORBIDDEN"] ?? "")
+        .lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+
+    /// Is any forbidden word within the last screenful of the terminal?
     static func bannerVisible(_ store: Store) -> Bool {
         let v = store.agent.view
         v.selectAll()
         let text = v.getSelection() ?? ""
         v.selectNone()
         let tail = text.split(separator: "\n", omittingEmptySubsequences: false).suffix(70).joined(separator: "\n").lowercased()
-        return ["amazon", "bedrock", "itar", "for me guidance", "business data"].contains { tail.contains($0) }
+        return forbidden.contains { tail.contains($0) }
     }
 
     static func run(_ store: Store) async {
