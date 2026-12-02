@@ -63,12 +63,12 @@ class LayoutTests(unittest.TestCase):
         draft.write_bytes(b"")
         with self.assertRaises(SystemExit):
             manage.deliver(self.L, None, draft.name, False, lambda *a: None)
-        (self.L.clips("main", "draft")).mkdir(parents=True)
-        (self.L.clips("main", "draft") / "seg_00.mp4").write_bytes(b"x" * 10)
+        self.L.tmp.mkdir(parents=True)
+        (self.L.tmp / "x.engine.mp4").write_bytes(b"x" * 10)
         manage.clean(self.L, renders=False, yes=False)
-        self.assertTrue(self.L.clips("main", "draft").exists())              # dry run
+        self.assertTrue(self.L.tmp.exists())                                 # dry run
         manage.clean(self.L, renders=False, yes=True)
-        self.assertFalse((self.L.work / "clips").exists())
+        self.assertFalse(self.L.tmp.exists())
         self.assertTrue(final.exists())
 
 

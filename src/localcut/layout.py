@@ -10,7 +10,7 @@
     ├── exports/           ★ deliverables only — what you publish / hand to Resolve
     ├── renders/<cut>/     every render, numbered, never overwritten: <cut>-v003-draft.mp4
     │   └── .meta/<render>/   its EDL snapshot, verify report + images, cut sheet
-    └── work/              derived, regenerable: transcripts, shots, plans, clips, temp;
+    └── work/              derived, regenerable: transcripts, shots, plans, temp;
                            work/overlays/<name>/ graphics (PNG frames), work/animations/slot_<id>/ animation
                            projects, work/app/ the Mac app's state (context for the agent, last reviewed cut list)
                            (`localcut clean` removes the heavy, cheap-to-rebuild parts)
@@ -44,7 +44,7 @@ This is a localcut project. Your footage (the folder above) is never modified; e
 | **`exports/`** | **Finished deliverables only** — approved masters, Resolve timelines, covers | `localcut deliver` |
 | `renders/<cut>/` | Every render, numbered and never overwritten: `<cut>-v003-draft.mp4` | `localcut render` |
 | `renders/<cut>/.meta/` | Per render: the exact cut it was made from, the self-check report, the cut sheet | automatic |
-| `work/` | Transcripts, shot detection, plans, per-segment clips, temp files — all regenerable; `work/app/` is the Mac app's state | automatic |
+| `work/` | Transcripts, shot detection, plans, temp files — all regenerable; `work/app/` is the Mac app's state | automatic |
 
 - Looking for the finished video? → `exports/`.
 - Comparing versions? → `renders/<cut>/` (higher number = newer; `localcut status` shows which are outdated).
@@ -230,8 +230,6 @@ class Layout:
     def subs(self, cut: str = DEFAULT_CUT) -> Path:
         return self.plan_dir(cut) / "subs.ass"
 
-    def clips(self, cut: str, mode: str) -> Path:
-        return self.work / "clips" / f"{check_cut_name(cut)}-{mode}"
 
     @property
     def tmp(self) -> Path:
@@ -249,7 +247,7 @@ class Layout:
 
     # heavy and cheap to rebuild → removed by `localcut clean`
     def cleanable(self) -> list[Path]:
-        return [self.work / "clips", self.tmp, self.proxies]
+        return [self.work / "clips", self.tmp, self.proxies]   # work/clips/: segments from renders before 0.5
 
     def rel(self, p: Path) -> str:
         try:

@@ -6,7 +6,7 @@ file top to bottom. Humans can do the same steps by hand.
 ## Contract
 - Do the work yourself. **Ask the user only for**: permission to run `brew install` (it changes their system),
   permission to register the localcut skill for their agent(s) (it changes their agent setup), and whether they
-  want the Mac app (needs macOS 26 + Xcode). Ask once, together.
+  want the Mac app. Ask once, together.
 - Never touch the user's footage during install. Never upload anything. The only network access is
   Homebrew, PyPI (via uv) and the Hugging Face model download.
 - Do not declare success from file existence. Success = `localcut doctor` prints `all good` **and** the
@@ -15,12 +15,14 @@ file top to bottom. Humans can do the same steps by hand.
   that change what gets installed (e.g. do not switch to a smaller or quantized ASR model).
 
 ## Requirements (check first)
-- macOS on Apple Silicon (`uname -m` → `arm64`). Other platforms are not supported (MLX + VideoToolbox).
+- macOS 26 or later on Apple Silicon (`sw_vers -productVersion` → 26 or higher, `uname -m` → `arm64`). Nothing
+  older is supported: the film engine (preview and every render) is built on the macOS 26 SDK. If the Mac is
+  older, stop and tell the user — don't look for workarounds.
+- Xcode (`command -v swift` works) — it builds the film engine and the Mac app. If missing, ask the user to install
+  Xcode from the App Store (free, large) and open it once; then continue.
 - Homebrew (`command -v brew`). If missing, ask the user to install it from https://brew.sh — it needs their password.
 - ~10 GB free disk (models ~6 GB, environment ~2 GB).
 - An agent: Claude Code (`claude`) and/or Codex (`codex`) — the skill is registered for each one installed.
-- Mac app and film engine: macOS 26 (`sw_vers -productVersion`) and Xcode (`command -v swift`). Without them
-  everything still works; `localcut render` uses its ffmpeg fallback.
 - Check what is already there, so you only ask for what is missing:
   `brew list --versions ffmpeg-full; command -v uv claude codex swift; sw_vers -productVersion;
   ls -l ~/.claude/skills/localcut ~/.codex/skills/localcut 2>/dev/null`
@@ -34,8 +36,7 @@ file top to bottom. Humans can do the same steps by hand.
    ```
 2. Ask the user (one message, mention only what is missing): *"I'll install ffmpeg-full and uv with Homebrew,
    create a Python environment inside the repo, download the speech models (~6 GB, one time), register localcut
-   as a skill for <Claude Code / Codex / both>, and build the Mac app. OK?"* (Leave out the app if their macOS is
-   older than 26 or Xcode is missing — everything else works without it.) If a `localcut` skill already exists
+   as a skill for <Claude Code / Codex / both>, build the film engine and the Mac app. OK?"* If a `localcut` skill already exists
    and points elsewhere, ask whether to replace it (`--force-skill`) or skip (`--no-skill`).
 3. Run the installer (idempotent; re-running is safe):
    ```bash
@@ -45,8 +46,8 @@ file top to bottom. Humans can do the same steps by hand.
    It: checks the platform → `brew install ffmpeg-full uv` (only if missing) → creates `.venv` and installs
    the package → creates the user area `~/.config/localcut/` (never overwrites) → links
    `~/.local/bin/localcut` → downloads models → links `~/.claude/skills/localcut` and/or
-   `~/.codex/skills/localcut` → builds the film engine `localcut-engine` (macOS 26 + Xcode; it renders exactly what
-   the Mac app previews — without it renders fall back to ffmpeg) → (with `--app`) builds
+   `~/.codex/skills/localcut` → builds the film engine `localcut-engine` (required: it draws the preview and every
+   render) → (with `--app`) builds
    `~/Applications/localcut.app` → runs `localcut doctor`.
    **First run takes 5–20 minutes** (model download, progress is printed). Run it with a long timeout
    (≥ 30 min) or in the background and wait for it to finish.

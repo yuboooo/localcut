@@ -21,10 +21,10 @@ git clone https://github.com/yuboooo/localcut.git && cd localcut
 scripts/install.sh --no-skill          # or --no-models if you already have them cached
 .venv/bin/python -m pytest -q tests    # all tests must pass
 .venv/bin/python scripts/check_docs.py # commands, cut-list fields, project folders documented for people + agents
-app/build.sh --install                 # if you touch the Mac app or the film engine (macOS 26 + Xcode); must build without errors
+app/build.sh --install                 # if you touch the Mac app or the film engine ; must build without errors
 ```
-Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full`, Python 3.12 via `uv`; for the
-Mac app, macOS 26 and Xcode.
+Requirements: macOS 26+ on Apple Silicon, Xcode (Swift: the film engine and the Mac app), Homebrew `ffmpeg-full`,
+Python 3.12 via `uv`.
 
 Recording app walkthroughs (README demos): `LOCALCUT_DEMO=<script.json>` runs the app in demo mode — a fixed window
 frame, no "last project", the agent panel starts hidden, the agent's status line shows only the model name — and
@@ -32,6 +32,14 @@ executes the script's steps (`app/Sources/Localcut/Demo.swift` lists them), writ
 `$LOCALCUT_SNAPSHOT/trace.txt` for a recorder to sync on. `LOCALCUT_DEMO_FORBIDDEN=word,word` keeps the agent panel
 hidden while any of those words is on its screen. Use a throwaway `LOCALCUT_HOME` / `LOCALCUT_SCAN_ROOT` so no
 personal projects or styles appear, and `LOCALCUT_REPO=<symlink>` so the repository's path shows under a neutral name.
+
+Checking app changes without clicking by hand: `LOCALCUT_SELFTEST=1 LOCALCUT_SNAPSHOT=<dir>` opens the app on a
+project (use a **throwaway copy** — most modes edit it), drives the real Store actions and writes `trace.txt` plus
+window snapshots into `<dir>`. Add one mode: `LOCALCUT_SELFTEST_READONLY` (never edits), `_STYLES`, `_SETTINGS`,
+`_NEWPROJECT`, `_NOPREP`, `_THEATER` (full-screen preview), `_FOLLOW` (timeline follows the playhead), `_TIMELINE`
+(trim / split / reorder), `_AGENT` (asks the agent panel for a change and waits for the review), `_REVIEW`. With
+none, it loads the film, draws on a frame and stops. The modes live in `Debug.selftest` (`LocalcutApp.swift`);
+add one when you add an app feature an agent should be able to check.
 
 ## Ground rules (please keep these)
 1. **Local-first, privacy-first.** No code path may upload footage, audio, transcripts or frames. New network

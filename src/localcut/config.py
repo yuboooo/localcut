@@ -34,12 +34,9 @@ DEFAULTS: dict = {
     "tools": {
         # "auto" prefers Homebrew's keg-only ffmpeg-full (libass + zimg + VideoToolbox), then PATH
         "ffmpeg_dir": "auto",
-        # the film engine (Swift, AVFoundation + Core Image) that renders exactly what the Mac app previews.
+        # the film engine (Swift, AVFoundation + Core Image; macOS 26) that draws the Mac app's preview and renders.
         # "auto": the app bundle's copy, then the repo build (app/.build/release), then PATH
         "engine": "auto",
-        # who renders `localcut render`: "native" (the engine — preview = export) or "ffmpeg" (the older pipeline,
-        # for Macs where the engine can't be built). "auto" = native when the engine is available.
-        "renderer": "auto",
     },
     "asr": {
         "model": "Qwen/Qwen3-ASR-1.7B",

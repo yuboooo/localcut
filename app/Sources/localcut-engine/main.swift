@@ -54,7 +54,9 @@ Task {
             emit(["stage": "encode", "codec": codec.rawValue, "width": Int(plan.size.width), "height": Int(plan.size.height),
                   "mbps": Double(s.bitrate) / 1_000_000, "duration": built.duration])
             try await FilmExporter.export(built, size: plan.size, frameDuration: plan.frameDuration, settings: s,
-                                          to: URL(fileURLWithPath: out)) { p in emit(["progress": (p * 1000).rounded() / 1000]) }
+                                          to: URL(fileURLWithPath: out),
+                                          progress: { p in emit(["progress": (p * 1000).rounded() / 1000]) },
+                                          stage: { st in emit(["stage": st]) })
         }
         emit(["done": out])
         sem.signal()

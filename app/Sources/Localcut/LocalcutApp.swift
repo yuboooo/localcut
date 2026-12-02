@@ -351,9 +351,9 @@ enum Debug {
             return
         }
                 // end to end: ask the embedded Claude for a change → its edit shows up for review
-        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_CLAUDE"] != nil {
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_AGENT"] != nil {
             for _ in 0..<40 where !store.agent.running { try? await Task.sleep(for: .milliseconds(500)) }
-            try? await Task.sleep(for: .seconds(6))                       // let Claude Code finish starting
+            try? await Task.sleep(for: .seconds(6))                       // let the agent finish starting
             store.engine.seek(10.0)
             try? await Task.sleep(for: .milliseconds(500))
             store.tellClaude("Make this last shot about one second shorter.")

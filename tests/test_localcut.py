@@ -109,29 +109,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestZoom(unittest.TestCase):
-    def test_keys_are_clamped_and_sorted(self):
-        from localcut.render import zoom_keys
-        self.assertEqual(zoom_keys([[2, 1.4, -1, 0.5], [0, 0.5, 0.5, 2]]), [(0.0, 0.5, 0.5, 2.0), (2.0, 1.0, 0.0, 1.0)])
-
-    def test_expression_matches_smoothstep(self):
-        from localcut.render import zoom_keys, _zoom_expr
-        keys = zoom_keys([[0, 0.5, 0.5, 1], [2, 0.8, 0.2, 3]])
-        expr = _zoom_expr(keys, 3)
-        def at(t):  # evaluate the ffmpeg expression with Python semantics
-            e = expr.replace("if(", "_if(").replace("lt(", "_lt(")
-            return eval(e, {"_if": lambda c, a, b: a if c else b, "_lt": lambda a, b: a < b, "t": t})
-        self.assertAlmostEqual(at(-1), 1.0)
-        self.assertAlmostEqual(at(1.0), 2.0)           # halfway: smoothstep(0.5) = 0.5
-        self.assertAlmostEqual(at(0.5), 1 + 2 * 0.15625)
-        self.assertAlmostEqual(at(5), 3.0)
-
-    def test_filter_shape(self):
-        from localcut.render import zoom_filter
-        f = zoom_filter([[0, 0.5, 0.5, 1], [1, 0.5, 0.5, 2]], 1920, 1080)
-        self.assertTrue(f.startswith("scale=w='") and ":eval=frame" in f and "crop=1920:1080:" in f)
-
-
 class TestCaptionImages(unittest.TestCase):
     def test_static_event_is_one_image(self):
         from localcut.caption_images import _times

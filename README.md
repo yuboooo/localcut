@@ -13,7 +13,7 @@ Two ways to use it:
 | | **Mac app** (recommended) | **Agent in a terminal** |
 |---|---|---|
 | What | A native editor: instant preview, script, timeline — and your agent in a side panel. Every change it makes is shown shot by shot for you to keep or undo. | Talk to your agent anywhere; it drives the `localcut` commands and renders drafts. Watch them in any player and tell the agent what to change. |
-| Needs | macOS 26 + Xcode (to build the app) | macOS 14+ |
+| Needs | macOS 26 + Xcode | macOS 26 + Xcode |
 | Start | [Mac app](#mac-app) | [Start your own project](#start-your-own-project) |
 
 Both need the same install (below) and an agent: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or
@@ -83,8 +83,13 @@ and the app previews it instantly; renders happen only when you export.
 
 ## Install
 
-Requirements: Apple Silicon Mac (M1+), macOS 14+ (the Mac app: macOS 26 + Xcode), ~10 GB free disk
-(models ~6 GB), [Homebrew](https://brew.sh), [uv](https://docs.astral.sh/uv/), and Claude Code or Codex.
+Requirements:
+- Apple Silicon Mac (M1 or later) with **macOS 26** or later — the film engine is built on the macOS 26 SDK.
+- **Xcode** (from the App Store, free) to build the film engine and the Mac app: `swift` must work in Terminal.
+- ~10 GB free disk (speech models ~6 GB), [Homebrew](https://brew.sh), [uv](https://docs.astral.sh/uv/).
+- An agent: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://developers.openai.com/codex/cli).
+
+Older Macs / macOS versions are not supported (since 0.5 there is one renderer, the film engine).
 
 ```bash
 git clone https://github.com/yuboooo/localcut.git && cd localcut
@@ -98,19 +103,19 @@ Agents: follow [INSTALL.md](INSTALL.md) (what to ask the user, how to verify, ho
 Manual equivalent:
 
 ```bash
-brew install ffmpeg-full uv          # ffmpeg-full: libass (subtitles), zimg (HDR), VideoToolbox
+brew install ffmpeg-full uv          # ffmpeg-full: libass (subtitles), zimg (HDR), loudness
 uv venv --python 3.12 .venv && VIRTUAL_ENV=$PWD/.venv uv pip install -e ".[dev]"
 .venv/bin/localcut config init-user  # ~/.config/localcut starter files
 mkdir -p ~/.local/bin && ln -sfn "$PWD/.venv/bin/localcut" ~/.local/bin/localcut   # ~/.local/bin must be on PATH
 mkdir -p ~/.claude/skills && ln -sfn "$PWD/skill" ~/.claude/skills/localcut     # Claude Code
 mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills" && ln -sfn "$PWD/skill" "${CODEX_HOME:-$HOME/.codex}/skills/localcut"   # Codex
 localcut doctor                      # checks ffmpeg features, MLX GPU, models, fonts
-(cd app && swift build -c release --product localcut-engine)   # the film engine (macOS 26 + Xcode)
-app/build.sh --install               # optional: the Mac app → ~/Applications/localcut.app (includes the engine)
+(cd app && swift build -c release --product localcut-engine)   # the film engine (required)
+app/build.sh --install               # the Mac app → ~/Applications/localcut.app (includes the engine)
 ```
 
-The **film engine** (`localcut-engine`) renders exactly what the Mac app previews. Without it (older macOS, no
-Xcode) `localcut render` falls back to an ffmpeg pipeline that looks almost the same (`tools.renderer`).
+The **film engine** (`localcut-engine`, Swift: AVFoundation + Core Image + VideoToolbox) draws the Mac app's preview
+and renders every video, so what you see is what you export. `localcut render` needs it; `localcut doctor` checks it.
 
 `ffmpeg-full` is keg-only: it does not replace a regular `ffmpeg`. localcut finds it automatically
 (`tools.ffmpeg_dir = "auto"`). Models (~6 GB) download from Hugging Face on first use, or ahead of time:
@@ -187,7 +192,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut beats <music>` | Tempo, beats, downbeats, energy sections (+ PNG) |
 | `localcut plan [--cut C]` | `cuts/<C>.yaml` → EDL; flags repeated shots and out-of-order shots. `C` defaults to `main` |
 | `localcut subs [--cut C]` | EDL → subtitles (runs automatically before render) |
-| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml` (`--no-music`, `-o`, `--renderer auto\|native\|ffmpeg` …) |
+| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml`, drawn by the film engine (`--no-music`, `--no-subtitles`, `-o` …) |
 | `localcut verify [<render>]` | Self-check report + images (default: the newest render) |
 | `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]` | The newest verified final (or `--render NAME`) → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--force`: even if unverified / failing) |
 | `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |
@@ -255,9 +260,6 @@ fps         = "60000/1001"
 codec       = "hevc"        # h264 | hevc (Main10, 10-bit)
 bitrate_mbps = 100
 cover       = "covers/cover-1.png"   # embedded in the exported video; cover_intro = true also opens the film on it
-
-[tools]
-renderer    = "auto"        # auto | native (the film engine: export = preview) | ffmpeg (fallback pipeline)
 
 [rules]
 chronological   = true      # warn when segments are out of shooting order
@@ -366,7 +368,7 @@ Naming rules:
 once (`scripts/install.sh --app` does the same):
 
 ```bash
-app/build.sh --install            # → ~/Applications/localcut.app   (needs Xcode)
+app/build.sh --install            # → ~/Applications/localcut.app   (Xcode)
 localcut open                     # open the current project in it (or drop a folder on the window)
 ```
 
@@ -448,7 +450,7 @@ Step-by-step checklists per job type live in `skill/sops/`.
 | [PySceneDetect](https://github.com/Breakthrough/PySceneDetect) | BSD-3-Clause | Shot detection. |
 | [librosa](https://github.com/librosa/librosa) | ISC | Beat / downbeat / section analysis, spectrograms. |
 | [jieba](https://github.com/fxsjy/jieba) | MIT | Chinese word segmentation (character timestamps → words). |
-| [FFmpeg](https://ffmpeg.org) (Homebrew `ffmpeg-full`) | LGPL/GPL | All decoding, filtering, encoding (VideoToolbox), libass subtitles. Called as an external program. |
+| [FFmpeg](https://ffmpeg.org) (Homebrew `ffmpeg-full`) | LGPL/GPL | Analysis (audio, frames, contact sheets), libass subtitle images, colour-LUT baking, loudness normalization, covers. Called as an external program. Rendering itself is the film engine (Apple frameworks). |
 | NumPy, Pillow, OpenCV, Matplotlib, PyYAML, huggingface_hub | BSD / HPND / Apache-2.0 / PSF / MIT | Numerics, images, plotting, config, model download. |
 
 Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/nateherkai/herk-edit-kit)
@@ -461,7 +463,7 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 |---|---|---|
 | `transcribe.py` | `helpers/transcribe.py` | **Rewritten.** ElevenLabs upload replaced by on-device Qwen3-ASR-1.7B + forced aligner; same word-level JSON schema so downstream code is unchanged. Pause-based splitting (fixes dropped Chinese sentences in mixed zh/en audio — the model picks one language per call); edge-word repair (aligner pinned first/last words to silence); jieba word merging; punctuation re-attachment; silent / no-audio sources cached as empty; configurable. |
 | `transcribe_batch.py` | `helpers/transcribe_batch.py` | No API key; one shared GPU model. |
-| `render.py` | `helpers/render.py` | **Extended** (≈800 → ≈1100 lines). VideoToolbox H.264/HEVC Main10, 4K, bitrate-controlled deliverable; per-segment speed / gain / freeze / mute / grade; blurred-fill for mismatched orientation; ASS subtitles passed through with their own styles; CJK-aware caption joining and punctuation; music bed with transcript-driven ducking and "quiet" spans; limiter on boosted segments and after loudness normalization; exact frame counts per segment. Bugs fixed: sources without an audio track desynced every later segment; segment rounding drifted subtitles by ~0.7 s over 48 cuts. |
+| `render.py` | `helpers/render.py` | **Rewritten** (0.5): the per-segment ffmpeg pipeline was replaced by the film engine; what is left is the render command, `--fps` parsing and the two-pass loudness normalization. |
 | `pack.py` | `helpers/pack_transcripts.py` | Renamed; wording. |
 | `timeline_view.py` | `helpers/timeline_view.py` | CJK-capable font for word labels. |
 | `grade.py` | `helpers/grade.py` | VideoToolbox encoder. |
@@ -475,6 +477,7 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 | `cli.py` | Single `localcut` command: doctor, init, ingest, render/export wrappers that read config, config/style management |
 | `app_api.py`, `cutdiff.py` | The Mac app's backend (`localcut app serve`): state, instant-preview plans, saves with history, per-shot diff / resolve for review, project creation and background footage preparation, style library |
 | `app/` | The native Mac app (SwiftUI): editor, timeline, embedded agent terminal (SwiftTerm), review, full-screen preview |
+| `app/Sources/LocalcutEngine`, `film.py`, `caption_images.py` | The film engine (AVFoundation + Core Image + VideoToolbox) and the plan it draws: one renderer for the preview and every export |
 | `config.py` | Layered configuration with provenance; user area; ffmpeg discovery |
 | `planner.py` | cut list → frame-exact, music-synced EDL; repeat and shooting-order checks |
 | `layout.py`, `manage.py` | Project folder layout and naming; `status`, `deliver`, `clean` |

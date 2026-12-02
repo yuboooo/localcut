@@ -4,8 +4,8 @@ Two kinds of text:
 
 1. Dialogue subtitles — per EDL range, field "subs": a list of
        [src_start, src_end, "<Chinese>", "<English>"]          (either text may be "")
-   in SOURCE seconds. They are mapped to the output timeline with the same
-   rule render.py uses (Hard Rule 5), clipped to the range, and skipped for
+   in SOURCE seconds. They are mapped to the output timeline
+   (output = range start + (src - range in) / speed), clipped to the range, and skipped for
    ranges with speed != 1. Rendered as two lines: Chinese on top, English
    below (style "Sub" / "SubEN").
 
@@ -20,8 +20,8 @@ Styles: built-in defaults below (1920x1080 canvas), overridable per EDL via
 
 Usage:
     localcut subs [--cut NAME]   (→ work/plans/<cut>/subs.ass)
-The planner sets "subtitles" (path relative to the edit dir) in the EDL; render.py burns .ass files
-with their own styles.
+The planner sets "subtitles" (path relative to the edit dir) in the EDL; caption_images.py renders each event
+with libass for the film engine (preview and export), with these styles.
 """
 
 from __future__ import annotations

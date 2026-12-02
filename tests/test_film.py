@@ -29,6 +29,13 @@ class GradeSplitTests(unittest.TestCase):
                                ["vignette", 3.141592653589793 / 4]])
         self.assertEqual(unsupported, ["deband"])
 
+    def test_grade_presets_and_raw_chains(self):
+        from localcut.grade import PRESETS
+        self.assertEqual(film.resolve_grade("warm_cinematic", None, 0, 1), PRESETS["warm_cinematic"])
+        self.assertEqual(film.resolve_grade("eq=gamma=1.1", None, 0, 1), "eq=gamma=1.1")
+        self.assertEqual(film.resolve_grade("none", None, 0, 1), "")
+        self.assertEqual(film.resolve_grade("auto", None, 0, 1), "")              # no footage to measure
+
     def test_empty(self):
         self.assertEqual(film.split_grade(""), ("", 0.0, []))
 

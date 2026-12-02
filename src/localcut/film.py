@@ -137,6 +137,24 @@ def lut_for(L: Layout, chain: str) -> str | None:
     return str(out)
 
 
+def resolve_grade(grade: str | None, video: str | None, start: float, end: float) -> str:
+    """A cut-list / style grade → an ffmpeg filter chain: a raw chain as is, a preset name (`localcut grade
+    --list-presets`) as its chain, "auto" as a subtle per-shot correction measured on this range."""
+    g = (grade or "").strip()
+    if not g or g == "none":
+        return ""
+    if g == "auto":
+        if not video:
+            return ""
+        from .grade import auto_grade_for_clip
+        return auto_grade_for_clip(Path(video), start=start, duration=max(0.1, end - start))[0]
+    if re.fullmatch(r"[A-Za-z0-9_\-]+", g):
+        from .grade import PRESETS
+        if g in PRESETS:
+            return PRESETS[g]
+    return g
+
+
 def _window(edit: Path, folder) -> dict | None:
     import json
     if not folder:
@@ -149,27 +167,30 @@ def _window(edit: Path, folder) -> dict | None:
     return {"frame": str((d / "frame.png").resolve()), "rect": [float(v) for v in rect]}
 
 
-def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/1001", music: bool = True) -> dict:
+def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/1001", music: bool = True,
+              subtitles: bool = True) -> dict:
     from . import caption_images
     ranges, skipped, spans = [], set(), []
     for r in edl["ranges"]:
         sp = float(r.get("speed", 1.0))
-        grade = r.get("grade") if "grade" in r else edl.get("grade", "")
-        _, grain, _ = split_grade(grade or "")
-        spatial, unsupported = spatial_ops(grade or "")
+        src = edl["sources"].get(r["source"])
+        path = str(Path(src) if Path(src).is_absolute() else (L.edit / src).resolve()) if src else None
+        grade = resolve_grade(r.get("grade") if "grade" in r else edl.get("grade", ""), path,
+                              float(r["start"]), float(r["end"]))
+        _, grain, _ = split_grade(grade)
+        spatial, unsupported = spatial_ops(grade)
         skipped |= set(unsupported)
         out_t = float(r["_t"])
         for s in r.get("subs", []):                        # speech → duck the music under it
             spans.append([round(out_t + (float(s[0]) - r["start"]) / sp, 3),
                           round(out_t + (float(s[1]) - r["start"]) / sp, 3)])
-        src = edl["sources"].get(r["source"])
         ranges.append({
-            "path": str(Path(src) if Path(src).is_absolute() else (L.edit / src).resolve()) if src else None,
+            "path": path,
             "start": float(r["start"]), "end": float(r["end"]), "speed": sp,
             "hold": float(r.get("hold_end", 0.0)), "t": out_t,
             "fit": r.get("fit"), "zoom": r.get("zoom"), "window": _window(L.edit, r.get("window")),
             "mute": bool(r.get("mute")), "gain_db": float(r.get("gain_db", 0.0)),
-            "quiet": bool(r.get("_quiet")), "lut": lut_for(L, grade or ""), "grain": grain,
+            "quiet": bool(r.get("_quiet")), "lut": lut_for(L, grade), "grain": grain,
             "spatial": spatial,
         })
     overlays = []
@@ -190,7 +211,7 @@ def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/100
                "end_at": float(m["end_at"]) if m.get("end_at") else None,
                "quiet": [[float(v) for v in q[:3]] for q in (m.get("quiet") or []) if len(q) >= 2]}  # [t0, t1(, dB)]
     try:
-        captions = caption_images.render(L, edl, size=(int(size[0]), int(size[1])))
+        captions = caption_images.render(L, edl, size=(int(size[0]), int(size[1]))) if subtitles else []
     except Exception as e:                                     # noqa: BLE001 — e.g. ffmpeg without libass
         import sys
         print(f"captions: {e} — the film plays without subtitles (localcut doctor)", file=sys.stderr)

@@ -38,12 +38,42 @@ FRAME_WIDTH = 640
 LONG_SHOT_S = 30.0      # shots longer than this get a frame every SAMPLE_EVERY_S
 SAMPLE_EVERY_S = 8.0
 
-try:  # reuse render.py's HDR detection + tonemap so iPhone HLG frames look right
-    from .render import TONEMAP_CHAIN, is_hdr_source
-except Exception:  # pragma: no cover
-    TONEMAP_CHAIN = ""
+# -------- HDR → SDR tone mapping (HLG / PQ sources) --------------------------
+#
+# iPhone defaults to HLG HDR in Rec.2020 (and many mirrorless cameras ship PQ).
+# If the source is HDR and we only downconvert bit depth (yuv420p10le → yuv420p)
+# without tone-mapping, the output is 8-bit but still carries HLG/PQ transfer
+# metadata. Players that honor the metadata (screen recorders, most social
+# upload re-encodes) interpret 8-bit values in an HDR container and the result
+# looks oversaturated / blown out. QuickTime on macOS can hide this locally —
+# screen recording and uploaded renders cannot.
+#
+# Contact-sheet frames: detect HDR via color_transfer and prepend a zscale+tonemap chain so they look right.
+# (Renders don't need this: the film engine converts HDR sources to Rec.709 itself.)
 
-    def is_hdr_source(_p):  # type: ignore
+HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}  # PQ (HDR10) and HLG
+
+TONEMAP_CHAIN = (
+    "zscale=t=linear:npl=100,"
+    "format=gbrpf32le,"
+    "zscale=p=bt709,"
+    "tonemap=tonemap=hable:desat=0,"
+    "zscale=t=bt709:m=bt709:r=tv,"
+    "format=yuv420p"
+)
+
+
+def is_hdr_source(video: Path) -> bool:
+    """Return True if the source uses a PQ or HLG transfer function."""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=color_transfer",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(video)],
+            capture_output=True, text=True, check=True,
+        )
+        return out.stdout.strip() in HDR_TRANSFERS
+    except subprocess.CalledProcessError:
         return False
 
 

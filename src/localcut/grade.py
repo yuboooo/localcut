@@ -22,7 +22,7 @@ Usage:
     localcut grade --print-preset warm_cinematic         # print filter only
     localcut grade --analyze <input>                     # print auto-grade analysis
 
-Can also be imported by render.py: `get_preset(name)` and `auto_grade_for_clip(path, edl_range)`.
+Used by film.py for preset names and `grade: auto`: `PRESETS` and `auto_grade_for_clip(path, start, duration)`.
 """
 
 from __future__ import annotations

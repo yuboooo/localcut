@@ -105,8 +105,9 @@ def music_grid(cfg: dict, edit_dir: Path) -> tuple[float, list[float], list[floa
     m0 = b["downbeats"][0] if m.get("start", "first_downbeat") == "first_downbeat" else float(m["start"])
     beats = [t - m0 for t in b["beats"] if t >= m0]
     down = [t - m0 for t in b["downbeats"] if t >= m0]
-    # the renderer loops the song (cross-fade back to its start) when the film is longer: extend the grid
-    L = float(b["duration"]) - m0 - float(m.get("loop_crossfade", 3.0))
+    # the film engine loops the song from `start` when the film is longer (FilmComposer): extend the grid by
+    # the same period so cuts after the loop still land on its beats
+    L = float(b["duration"]) - m0
     for _ in range(2):
         beats += [x + L for x in beats if x + L > beats[-1]]
         down += [x + L for x in down if x + L > down[-1]]
