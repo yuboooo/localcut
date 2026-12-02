@@ -21,6 +21,24 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) ground rules. The ones agents most oft
   examples or commit messages.
 - **Never touch source footage**; every path inside `edit/` comes from `layout.py`.
 
+## Docs checklist — run it before every commit (local ones too)
+Each change touches people-facing docs (README, INSTALL, CONTRIBUTING, in-app text) **and** agent-facing docs
+(`skill/SKILL.md`, `skill/sops/`, this file, CLI help, module docstrings). Tick every row that applies:
+
+| You changed … | Update |
+|---|---|
+| a cut-list field | README "Cut lists" · SKILL cut-list example comment · planner/render docstrings |
+| a CLI command / flag | README "Commands" · SKILL tool table · `cli.py` docstring · the command's `--help` |
+| a `project.toml` key / config default | `config.py` DEFAULTS comment · README `project.toml` example · SKILL (how the agent sets it) |
+| a folder or file inside `edit/` | `layout.py` (docstring, README template, `ensure`) · README "Project layout" · SKILL layout · `manage.py` KEEP_TOP |
+| an app feature | README "Mac app" · SKILL "Inside the Mac app" (what the agent should do / not do) · TODO |
+| an app ↔ backend method | `app_api.py` docstring |
+| install / requirements | INSTALL.md · `scripts/install.sh` · README "Install" |
+| anything user-visible | TODO (done / new) · version in `pyproject.toml` + `app/build.sh` when releasing |
+
+Then search for the old behaviour and names (`grep -rn "<old>" README.md INSTALL.md AGENTS.md CONTRIBUTING.md skill src app`)
+and ask: *could a new user — and their agent — do this from the docs alone?*
+
 ## Before you finish
 ```bash
 .venv/bin/python -m pytest -q tests

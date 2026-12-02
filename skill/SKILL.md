@@ -99,6 +99,10 @@ then `localcut status` for the details when you need them.
     by chat.
   - `localcut deliver` does the rest: embeds the chosen cover in the exported video (Finder / Quick Look / AirDrop
     show it) and saves it next to it as `exports/<name>-cover.<ext>` for platform uploads.
+- **When export stops on the self-check** (`deliver`: "failed verification"): read the FAIL lines (`localcut verify
+  <render>`), fix the cut and re-render — or, when a rule is broken on purpose, say so and use the project setting:
+  reusing a shot deliberately (recaps, launch films) → `[rules] no_repeat_shots = false` in `edit/project.toml`.
+  `localcut deliver --force` (the app's *Export Anyway*) delivers as it is; only when the user agrees.
 - The user may edit in the Mac app (`localcut open`) or the web review app: reorder / remove / trim / split shots,
   edit subtitles, keep or undo your changes, export.
 - The user can reorder / remove shots and start draft, final, check and export runs from the review app. Always

@@ -42,6 +42,9 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 - [ ] **P1 · Colour grade in the instant preview** (Core Image equivalents of the style's eq / colorbalance /
       curves / noise) — today the preview matches the export in everything but colour.
 - [x] **P1 · Preview subtitles = export subtitles** (libass-rendered, cached per line).
+- [x] **P1 · Covers**: pick an image (agent-made options in `covers/`, the current frame, or none) — embedded in the
+      export, copied next to it, optional opening on it for chat apps.
+- [ ] **P2 · Zoom in the UI**: set `zoom` keyframes by drawing a box on the frame; keyframe marks on the timeline.
 - [x] **P2 · Camera moves and window shots** (`zoom`, `window` in the cut list) for launch / screen-recording films.
 - [ ] **P2 · More agents** (any CLI agent that can run in a terminal and read the skill).
 - [ ] **P2 · Settings coverage**: everything in `config show --json` editable in Project Settings (today: name,
