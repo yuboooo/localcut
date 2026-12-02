@@ -59,6 +59,9 @@ DEFAULTS: dict = {
         "fps": "30000/1001",
         "codec": "h264",             # h264 | hevc (HEVC Main10, 10-bit)
         "bitrate_mbps": 0,           # 0 = auto (≈30 Mbps at 1080p, 100 Mbps at 4K for hevc)
+        "cover": "",                 # cover image (e.g. "covers/cover-1.png"): embedded in the exported video
+        "cover_intro": False,        # also open the film on it (0.5 s, then a 0.3 s dissolve) — for apps that
+                                     # thumbnail the first frame instead of reading the embedded cover (chat apps)
     },
     "rules": {
         "chronological": False,      # warn if segments are not in shooting order

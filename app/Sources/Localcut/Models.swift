@@ -313,6 +313,20 @@ struct StyleItem: Decodable, Identifiable, Hashable {
     var id: String { name }
 }
 
+struct CoverItem: Decodable, Hashable, Identifiable {
+    var path: String
+    var name: String
+    var mtime: Double
+    var id: String { path }
+}
+
+struct CoversReply: Decodable, Equatable {
+    var covers: [CoverItem]
+    var chosen: String
+    var intro: Bool
+    var dir: String
+}
+
 struct StylesReply: Decodable { var styles: [StyleItem]; var user_dir: String; var builtin_dir: String?; var created: String? }
 
 struct StylePreviewReply: Decodable { var before: String?; var after: String?; var grade: String; var source: String; var source_time: Double }

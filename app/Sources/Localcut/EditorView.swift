@@ -480,6 +480,7 @@ struct ExportSheet: View {
                 Text("Makes the full-quality video of “\(store.cut)”, checks it, and puts it in the exports folder together with a timeline for DaVinci Resolve.")
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !store.exporting && store.exportDone != true { CoverPicker().environmentObject(store) }
             if !store.exportLog.isEmpty {
                 ScrollView {
                     Text(store.exportLog.suffix(14).joined(separator: "\n"))

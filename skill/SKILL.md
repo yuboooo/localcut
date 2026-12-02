@@ -59,6 +59,7 @@ then `localcut status` for the details when you need them.
 ├── README.md  project.toml  project.md      settings and notes for this film
 ├── cuts/<cut>.yaml                          cut lists you write: main.yaml, short.yaml, long.yaml …
 ├── music/                                   tracks + LICENSE.md
+├── covers/                                  cover images you make for the user to choose from
 ├── exports/                                 deliverables only (localcut deliver / cover)
 ├── renders/<cut>/<cut>-v003-draft.mp4       every render, numbered; .meta/<render>/ = EDL snapshot, verify, cut sheet
 ├── review/                                  the user's comments and approvals (web review app)
@@ -85,6 +86,10 @@ then `localcut status` for the details when you need them.
   do not render — the app shows the user each change, one at a time, to keep or undo (the last reviewed version is
   `work/app/accepted-<cut>.json`). Graphics go in as `overlays` (transparent PNG frames under
   `work/overlays/<name>/`). Answer in one or two short sentences.
+- **Covers**: when asked for a cover (or as a final touch), make 2–3 options as PNGs at the canvas size in
+  `edit/covers/` (e.g. `cover-1.png`): the title big enough to read as a thumbnail, built from the film's best frames.
+  Don't set `[output] cover` yourself unless asked — the user picks one in the app (Export / Project Settings), and on
+  export it is embedded in the video and copied next to it.
 - The user may edit in the Mac app (`localcut open`) or the web review app: reorder / remove / trim / split shots,
   edit subtitles, keep or undo your changes, export.
 - The user can reorder / remove shots and start draft, final, check and export runs from the review app. Always

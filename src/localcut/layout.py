@@ -6,6 +6,7 @@
     ├── project.md         notes and decisions for this film               ✎
     ├── cuts/<cut>.yaml    cut lists, one per version of the film (main, short, …)   ✎
     ├── music/             tracks + LICENSE.md                             ✎
+    ├── covers/            cover images to choose from (the agent makes them; you pick one)   ✎
     ├── exports/           ★ deliverables only — what you publish / hand to Resolve
     ├── renders/<cut>/     every render, numbered, never overwritten: <cut>-v003-draft.mp4
     │   └── .meta/<render>/   its EDL snapshot, verify report + images, cut sheet
@@ -40,6 +41,7 @@ This is a localcut project. Your footage (the folder above) is never modified; e
 | `project.md` | Notes and decisions for this film | you / the agent |
 | `cuts/<cut>.yaml` | Cut lists — one per version of the film (`main`, `short`, …) | the agent (you may edit) |
 | `music/` | Music tracks and `LICENSE.md` | you / the agent |
+| `covers/` | Cover images to choose from; the chosen one is set in `project.toml` (`[output] cover`) | the agent / you |
 | **`exports/`** | **Finished deliverables only** — approved masters, Resolve timelines, covers | `localcut deliver` |
 | `renders/<cut>/` | Every render, numbered and never overwritten: `<cut>-v003-draft.mp4` | `localcut render` |
 | `renders/<cut>/.meta/` | Per render: the exact cut it was made from, the self-check report, the cut sheet | automatic |
@@ -140,6 +142,11 @@ class Layout:
         return self.edit / "music"
 
     # ---- outputs
+    @property
+    def covers(self) -> Path:
+        """Cover images to choose from (made by the agent or by you): PNG / JPG, any size."""
+        return self.edit / "covers"
+
     @property
     def exports(self) -> Path:
         return self.edit / "exports"
@@ -274,7 +281,7 @@ class Layout:
             return str(p)
 
     def ensure(self) -> None:
-        for d in (self.cuts, self.music, self.exports, self.renders, self.review, self.work):
+        for d in (self.cuts, self.music, self.covers, self.exports, self.renders, self.review, self.work):
             d.mkdir(parents=True, exist_ok=True)
         if not self.readme.exists():
             self.readme.write_text(README, encoding="utf-8")
