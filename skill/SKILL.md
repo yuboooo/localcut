@@ -38,7 +38,7 @@ then `localcut status` for the details when you need them.
 | `localcut verify [<render>]` | self-check report + `cuts.jpg` + `captions.jpg` (default: the newest render) |
 | `localcut deliver [--cut C]` | approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml`. The only way files get into `exports/` |
 | `localcut export fcpxml [--cut C]` | working Resolve/FCP timeline of the current plan (speed, freeze, volume included) |
-| `localcut cover <video> --at T --title …` | 3:4 cover → `exports/<project>-cover.jpg` |
+| `localcut cover <video> --at T --title … [--size 1920x1080] [-o covers/NAME.jpg]` | a cover option from a frame, with title → `covers/` (default 3:4 1080×1440) |
 | `localcut sheet [--cut C]` | cut sheet of the current plan (every render also has one in `.meta/`) |
 | `localcut timeline <video> <t0> <t1>` | filmstrip + waveform for a range (decision-point drill-down) |
 | `localcut grade <in> -o <out>` / `--list-presets` | try a grade on a clip |
@@ -60,7 +60,7 @@ then `localcut status` for the details when you need them.
 ├── cuts/<cut>.yaml                          cut lists you write: main.yaml, short.yaml, long.yaml …
 ├── music/                                   tracks + LICENSE.md
 ├── covers/                                  cover images you make for the user to choose from
-├── exports/                                 deliverables only (localcut deliver / cover)
+├── exports/                                 deliverables only (localcut deliver)
 ├── renders/<cut>/<cut>-v003-draft.mp4       every render, numbered; .meta/<render>/ = EDL snapshot, verify, cut sheet
 ├── review/                                  the user's comments and approvals (web review app)
 └── work/                                    derived: transcripts/, scenes/, takes_packed.md, plans/, clips/, tmp/,
@@ -86,10 +86,19 @@ then `localcut status` for the details when you need them.
   do not render — the app shows the user each change, one at a time, to keep or undo (the last reviewed version is
   `work/app/accepted-<cut>.json`). Graphics go in as `overlays` (transparent PNG frames under
   `work/overlays/<name>/`). Answer in one or two short sentences.
-- **Covers**: when asked for a cover (or as a final touch), make 2–3 options as PNGs at the canvas size in
-  `edit/covers/` (e.g. `cover-1.png`): the title big enough to read as a thumbnail, built from the film's best frames.
-  Don't set `[output] cover` yourself unless asked — the user picks one in the app (Export / Project Settings), and on
-  export it is embedded in the video and copied next to it.
+- **Covers** (what people see before pressing play):
+  - Make 2–3 options in `edit/covers/` when asked (or as a final touch): `localcut cover <render or source> --at T
+    --title "…" --size 1920x1080 -o covers/cover-1.jpg` for a titled frame, or design one with PIL
+    (`<repo>/.venv/bin/python`) at the canvas size — title readable at thumbnail size, from the film's best frames.
+    Add a 3:4 version (`--size 1080x1440`) if the film goes to Xiaohongshu.
+  - The user picks one in the app (Export / Project Settings → Cover); new files in `covers/` show up there by
+    themselves. Don't choose for them — unless they ask ("use cover 2"): then set it in `edit/project.toml`:
+    `[output] cover = "covers/cover-2.jpg"` (`""` = no cover).
+  - `[output] cover_intro = true` also opens the film on the cover (0.5 s, then a 0.3 s dissolve) — for chat apps
+    (WeChat …) that thumbnail the first frame instead of reading the embedded cover. Mention it when the user shares
+    by chat.
+  - `localcut deliver` does the rest: embeds the chosen cover in the exported video (Finder / Quick Look / AirDrop
+    show it) and saves it next to it as `exports/<name>-cover.<ext>` for platform uploads.
 - The user may edit in the Mac app (`localcut open`) or the web review app: reorder / remove / trim / split shots,
   edit subtitles, keep or undo your changes, export.
 - The user can reorder / remove shots and start draft, final, check and export runs from the review app. Always

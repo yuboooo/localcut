@@ -19,7 +19,7 @@
     localcut deliver [--cut C]           approved final → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
     localcut clean [--renders] [--yes]   free disk (regenerable clips, proxies, temp; superseded drafts)
     localcut migrate [--yes]             move a 0.1 project (flat edit/) into the current layout
-    localcut cover <video> --at T ...    3:4 cover image → exports/<project>-cover.jpg
+    localcut cover <video> --at T ...    a cover option → covers/ (pick it in the app; deliver embeds it)
     localcut timeline <video> <t0> <t1>  filmstrip + waveform for a range
     localcut config show [--explain]     merged settings (and which layer set each one)
     localcut config paths                where defaults / user area / styles / project live

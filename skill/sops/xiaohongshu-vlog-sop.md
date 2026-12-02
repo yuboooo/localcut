@@ -43,7 +43,8 @@ Talk to the user in their language; explain each editing term once in one senten
 ## 6. Final
 - [ ] `localcut render --final` (settings from project.toml, e.g. 2160p HEVC 10-bit); `localcut verify`.
 - [ ] After the user approves the final: `localcut deliver` (→ `exports/<project>-<cut>-v<NNN>.mp4` + `.fcpxml`);
-      `localcut cover …` (3:4, → `exports/`). Only deliverables go in `exports/`.
+      cover options with `localcut cover … -o covers/…` (3:4 1080×1440 for the feed, plus 16:9) → the user
+      picks one in the app; `localcut deliver` embeds it and copies it to `exports/`. Only deliverables go in `exports/`.
 - [ ] Optional no-music version: `localcut render --final --no-music` (→ `<cut>-v<NNN>-final-nomusic.mp4`).
 - [ ] Publishing checklist: title idea, music credit line, note that platform rules are unverified.
 
