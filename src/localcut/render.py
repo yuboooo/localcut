@@ -1258,7 +1258,7 @@ def render_native(engine: str, edl: dict, L: Layout, cfg: dict, out_path: Path, 
 
 
 def _finish(edl: dict, L: Layout, out_path: Path) -> None:
-    # snapshot of the cut this render was made from (the review app shows the matching cut sheet)
+    # snapshot of the cut this render was made from (status / deliver / FCPXML use it)
     snap = L.snapshot(out_path)
     snap.parent.mkdir(parents=True, exist_ok=True)
     snap.write_text(json.dumps(edl, ensure_ascii=False, indent=1))

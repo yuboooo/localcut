@@ -47,7 +47,7 @@ layout = (ROOT / "src/localcut/layout.py").read_text(encoding="utf-8")
 ensure = re.search(r"def ensure\(self\).*?for d in \((.*?)\):", layout, re.S)
 for name in re.findall(r"self\.([a-z_]+)", ensure.group(1) if ensure else ""):
     folder = {"cuts": "cuts/", "music": "music/", "covers": "covers/", "exports": "exports/", "renders": "renders/",
-              "review": "review/", "work": "work/"}.get(name, name + "/")
+              "work": "work/"}.get(name, name + "/")
     if folder not in README:
         problems.append(f"README: project folder `{folder}` is not in “Project layout”")
     if folder not in SKILL:

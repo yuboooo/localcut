@@ -88,7 +88,7 @@ class LayoutTests(unittest.TestCase):
         v2 = L.render_dir("main") / "main-v002-draft.mp4"
         self.assertTrue(L.snapshot(v2).exists())
         self.assertTrue((L.verify_dir(v2) / "report.md").exists())
-        self.assertEqual(json.loads(L.feedback.read_text())[0]["render"], "main-v002-draft.mp4")
+        self.assertTrue((e / "_legacy" / "feedback.json").exists())   # old comments are archived, not lost
         self.assertTrue((L.transcripts / "A.json").exists())
         self.assertTrue((L.beats / "song_beats.json").exists())
         self.assertTrue((L.music / "song.mp3").exists())

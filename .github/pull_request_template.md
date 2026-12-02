@@ -6,7 +6,6 @@
 - [ ] `.venv/bin/python scripts/check_docs.py` passes
 - [ ] (app changes) `app/build.sh --install` builds and I tried the feature in the app
 - [ ] (render changes) quickstart renders and `localcut verify` shows 0 FAIL
-- [ ] (review app) `node --check src/localcut/review/static/app.js`; new routes have tests incl. same-origin
 
 ## Docs updated (AGENTS.md → "Docs checklist")
 <!-- list the files. Both people-facing and agent-facing docs. -->

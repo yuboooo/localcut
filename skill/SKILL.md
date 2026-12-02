@@ -47,10 +47,8 @@ then `localcut status` for the details when you need them.
 | `localcut migrate [--yes]` | move an old flat project (`cut.yaml`, `draft_v2.mp4` … in `edit/`) into this layout |
 | `localcut style list` / `style new <name> [--from <videos>]` | list styles / learn a user style from reference videos |
 | `localcut config show --explain` / `config paths` | merged settings and where each comes from |
-| `localcut review` | the user's web review app (loopback only): versions, player, drag-and-drop story strip, notes, one-button draft → final → export |
 | `localcut open [<edit dir>]` | open the project in the Mac app (if installed) |
 | `localcut transcribe <video>` / `localcut subs [--cut C]` | one file's transcript / the subtitles for a cut (render runs `subs` itself) |
-| `localcut feedback [--done ID …]` | read the user's comments / approval gates; mark comments done after addressing them |
 
 ## Project layout (fixed — do not invent your own)
 
@@ -62,7 +60,6 @@ then `localcut status` for the details when you need them.
 ├── covers/                                  cover images you make for the user to choose from
 ├── exports/                                 deliverables only (localcut deliver)
 ├── renders/<cut>/<cut>-v003-draft.mp4       every render, numbered; .meta/<render>/ = EDL snapshot, verify, cut sheet
-├── review/                                  the user's comments and approvals (web review app)
 └── work/                                    derived: transcripts/, scenes/, takes_packed.md, plans/, clips/, tmp/,
                                              overlays/<name>/ (graphics: PNG frames), animations/slot_<id>/,
                                              app/ (Mac app state: context.json, accepted-<cut>.json, prep.json)
@@ -104,10 +101,8 @@ then `localcut status` for the details when you need them.
   <render>`), fix the cut and re-render — or, when a rule is broken on purpose, say so and use the project setting:
   reusing a shot deliberately (recaps, launch films) → `[rules] no_repeat_shots = false` in `edit/project.toml`.
   `localcut deliver --force` (the app's *Export Anyway*) delivers as it is; only when the user agrees.
-- The user may edit in the Mac app (`localcut open`) or the web review app: reorder / remove / trim / split shots,
-  edit subtitles, keep or undo your changes, export.
-- The user can reorder / remove shots and start draft, final, check and export runs from the review app. Always
-  re-read `cuts/<cut>.yaml` and `localcut status` before changing anything — never overwrite their edits with an
+- The user may edit in the Mac app (`localcut open`): reorder / remove / trim / split shots, edit subtitles, keep or
+  undo your changes, export. Always re-read `cuts/<cut>.yaml` and `localcut status` before changing anything — never overwrite their edits with an
   older copy you remember.
 
 Configuration is centralised. Layers, later wins: built-in defaults → style(s) named in the project
@@ -173,13 +168,12 @@ engines (`npx` HyperFrames / Remotion), fonts. Never upload footage or transcrip
    a request about the current film ("make this shorter") *is* the approval for that change: edit, and the app's
    per-change review lets the user keep or undo it. New films and big restructurings still get a plan first.
 4. Draft first (`--draft`, 720p). **Run `localcut verify` and look at its images before showing anything.**
-   Then suggest the user review it in `localcut review` (they can comment at exact moments and approve gates).
-   When the user says they are done reviewing (or asks to "apply my review comments in <dir>"), and at the
-   start of every later turn, run `localcut feedback`: address each open comment (they carry the
-   segment and the source time), then `localcut feedback --done <ids>`; respect gate states (don't start the
-   final before `draft` is approved).
-5. After approval: `--final`, verify again, then — once the user approves the final in the review app (or says so) —
-   `localcut deliver` and the cover. Tell the user the files in `exports/`; that folder is what they publish.
+   Then give the user the path to watch — in the Mac app (`localcut open`) if it is installed, otherwise any player
+   (`open <render>`) — and ask for changes in plain words; times they mention are output times of that render
+   (the cut sheet in `renders/<cut>/.meta/<render>/cut_sheet.md` maps them to shots). Don't set up anything else
+   for reviewing (there is no web app). Don't start the final before the user says the draft is good.
+5. After approval: `--final`, verify again, then — once the user approves the final — `localcut deliver` (the newest
+   verified final; `--render NAME` for another) and the cover. Tell the user the files in `exports/`; that folder is what they publish.
 6. Record every preference the user states, immediately, in the right layer: this film → `edit/project.md`;
    the user's general taste → `~/.config/localcut/preferences.md`; a user style → that style's files.
    Never write personal preferences into built-in styles. Ask if the scope is unclear.

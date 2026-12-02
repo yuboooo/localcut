@@ -36,8 +36,8 @@ Talk to the user in their language; explain each editing term once in one senten
 - [ ] `localcut render --draft` (720p).
 - [ ] `localcut verify` (checks the newest render); open `cuts.jpg` and `captions.jpg`. Fix every FAIL;
       explain every WARN (e.g. a "pop" that is really a crackle in the source). Max 3 fix passes.
-- [ ] The cut sheet is in `renders/<cut>/.meta/<render>/cut_sheet.md`; suggest `localcut review` (player + cut sheet + comments + approvals).
-- [ ] Next turn: `localcut feedback`, fix each open comment, `localcut feedback --done <ids>`.
+- [ ] The cut sheet is in `renders/<cut>/.meta/<render>/cut_sheet.md`. Ask the user to watch the draft (Mac app, or
+      `open <render>`) and say what to change; apply every point they make next turn.
 - [ ] Tell the user: path, length, loudness, what was checked/fixed, what needs their ears.
 
 ## 6. Final

@@ -4,7 +4,8 @@
 
 ## What is here
 - `src/localcut/` — the Python package and the `localcut` CLI (`cli.py` routes subcommands to modules).
-  `app_api.py` + `cutdiff.py` are the Mac app's backend (`localcut app serve`); `review/` is the web review app.
+  `app_api.py` + `cutdiff.py` are the Mac app's backend (`localcut app serve`). The Mac app is the only UI
+  (the web review app was removed in 0.5 — don't bring it back or point users to it).
 - `app/` — the native Mac app (SwiftUI, macOS 26) and the **film engine** `LocalcutEngine` (Swift library +
   `localcut-engine` CLI: AVFoundation + Core Image + VideoToolbox). One engine draws the app's preview and every
   `localcut render` (native renderer), from the plan `src/localcut/film.py` builds — change how a frame or the
@@ -49,5 +50,4 @@ and ask: *could a new user — and their agent — do this from the docs alone?*
 .venv/bin/python -m pytest -q tests
 .venv/bin/python scripts/check_docs.py
 app/build.sh --install                     # if app/ changed
-node --check src/localcut/review/static/app.js   # if the web review app changed
 ```

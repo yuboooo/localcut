@@ -1,9 +1,9 @@
 """Project housekeeping: status, deliver, clean, migrate.
 
     localcut status                       what is in this project: cuts, renders (current / outdated / exported),
-                                          deliverables, open comments, disk use
+                                          deliverables, disk use
     localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]
-                                          copy an approved final into exports/ with a clean name, plus its
+                                          copy the final the user approved (the newest, or --render) into exports/ with a clean name, plus its
                                           Resolve timeline (FCPXML) — exports/ holds deliverables only
     localcut clean [--renders] [--yes]    free disk: per-segment clips, proxies, temp files (all regenerable);
                                           --renders also removes superseded drafts. Dry run without --yes.
@@ -23,8 +23,9 @@ from pathlib import Path
 
 from .layout import DEFAULT_CUT, Layout, Render, check_cut_name, parse_render, slug
 
-KEEP_TOP = {"project.toml", "project.md", "README.md", "cuts", "music", "covers", "exports", "renders", "review", "work",
-            "_legacy", ".DS_Store"}
+KEEP_TOP = {"project.toml", "project.md", "README.md", "cuts", "music", "covers", "exports", "renders", "work",
+            "_legacy", ".DS_Store",
+            "review"}                    # comments from the old web review app (removed in 0.5) — left as they are
 
 
 # ---------------------------------------------------------------- helpers
@@ -80,8 +81,6 @@ def _clone(src: Path, dst: Path) -> None:
 
 
 def status(L: Layout) -> None:
-    gates = _read(L.gates, {})
-    fb = _read(L.feedback, [])
     renders = L.all_renders()
     exported = {p.stem for p in L.exports.iterdir()} if L.exports.is_dir() else set()
     print(f"project  {L.project_name}   ({L.edit})")
@@ -106,23 +105,16 @@ def status(L: Layout) -> None:
             tags = []
             od = is_outdated(L, r)
             tags.append({True: "outdated", False: "current", None: "?"}[od])
-            for g in ("draft", "final"):
-                v = gates.get(g) or {}
-                if v.get("render") == r.name:
-                    tags.append(f"{g} {v['status'].replace('_', ' ')}")
             if export_stem(L, r) in exported and r.mode == "final":
                 tags.append("★ in exports/")
             vc = verify_counts(L, r)
             tags.append(f"verify {vc[0]} FAIL / {vc[1]} WARN" if vc else "not verified")
             print(f"  {r.name:30s} {_gb(r.path.stat().st_size):>8s}   {' · '.join(tags)}")
-    print("\nexports/" + ("   (empty — after the final is approved: localcut deliver)" if not exported else ""))
+    print("\nexports/" + ("   (empty — when the user approves the final: localcut deliver)" if not exported else ""))
     if L.exports.is_dir():
         for p in sorted(L.exports.iterdir()):
             if not p.name.startswith("."):
                 print(f"  {p.name}")
-    open_c = sum(1 for x in fb if x.get("status") == "open")
-    gs = ", ".join(f"{g} {gates[g]['status'].replace('_', ' ')}" for g in ("plan", "draft", "final") if g in gates)
-    print(f"\nreview   {open_c} open comment(s){'; ' + gs if gs else ''}")
     clean = sum(_size(p) for p in L.cleanable())
     print(f"work/    {_gb(_size(L.work))}" + (f" — {_gb(clean)} can be freed: localcut clean --yes" if clean > 1e8 else ""))
     legacy = _legacy_files(L)
@@ -247,22 +239,16 @@ def verify_counts(L: Layout, r: Render) -> tuple[int, int] | None:
 def deliver(L: Layout, cut: str | None, render: str | None, allow_draft: bool, fcpxml_args,
             force: bool = False) -> Path:
     renders = L.all_renders()
-    gates = _read(L.gates, {})
     if render:
         pick = next((r for r in renders if r.name == render), None)
         if pick is None:
             raise SystemExit(f"unknown render {render!r} (see: localcut status)")
     else:
         cut = cut or DEFAULT_CUT
-        approved = (gates.get("final") or {})
-        pick = next((r for r in renders if r.name == approved.get("render") and r.cut == cut
-                     and approved.get("status") == "approved"), None)
-        if pick is None:
-            finals = [r for r in renders if r.cut == cut and r.mode == "final" and not r.nomusic]
-            if not finals:
-                raise SystemExit(f"no final render of cut {cut!r} yet — run: localcut render --final --cut {cut}")
-            pick = finals[-1]
-            print(f"note: no approved final in the review app; delivering the newest final ({pick.name})")
+        finals = [r for r in renders if r.cut == cut and r.mode == "final" and not r.nomusic]
+        if not finals:
+            raise SystemExit(f"no final render of cut {cut!r} yet — run: localcut render --final --cut {cut}")
+        pick = finals[-1]                                 # the newest final; --render picks another
     if pick.mode != "final" and not allow_draft:
         raise SystemExit(f"{pick.name} is a draft — deliver a final (or pass --allow-draft)")
     vc = verify_counts(L, pick)
@@ -293,13 +279,10 @@ def deliver(L: Layout, cut: str | None, render: str | None, allow_draft: bool, f
 def clean(L: Layout, renders: bool, yes: bool) -> None:
     targets = [p for p in L.cleanable() if p.exists()]
     if renders:
-        gates = _read(L.gates, {})
-        keep = {(gates.get(g) or {}).get("render") for g in ("draft", "final")}
         for c in {r.cut for r in L.all_renders()}:
             drafts = [r for r in L.all_renders() if r.cut == c and r.mode == "draft"]
             for r in drafts[:-1]:                       # keep the newest draft of each cut
-                if r.name not in keep:
-                    targets += [r.path, L.meta_dir(r.path)]
+                targets += [r.path, L.meta_dir(r.path)]
     total = sum(_size(p) for p in targets)
     if not targets:
         print("nothing to clean")
@@ -381,8 +364,6 @@ def plan_migration(L: Layout) -> list[tuple[Path, Path]]:
     if L.music.is_dir():
         for p in sorted(L.music.glob("*_beats.*")):
             mv(p, L.beats / p.name)
-    mv(e / "feedback.json", L.feedback)
-    mv(e / "review.json", L.gates)
     mv(e / ".ingest.log", L.ingest_log)
     for p in sorted(e.glob("_*")):
         if p.is_file() and p.name != "_legacy":
@@ -427,15 +408,6 @@ def migrate(L: Layout, yes: bool) -> None:
         if parse_render(dst):
             renamed[src.name] = dst.name
     L.ensure()
-    for f in (L.feedback, L.gates):                       # comments / approvals point at the new render names
-        data = _read(f, None)
-        if data is None:
-            continue
-        items = data if isinstance(data, list) else list(data.values())
-        for it in items:
-            if isinstance(it, dict) and it.get("render") in renamed:
-                it["render"] = renamed[it["render"]]
-        f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     log = L.work / "migration-log.md"
     log.write_text("# Layout migration " + time.strftime("%Y-%m-%d %H:%M") + "\n\n| From | To |\n|---|---|\n"
                    + "".join(f"| `{a}` | `{b}` |\n" for a, b in rows), encoding="utf-8")
@@ -451,7 +423,7 @@ def main(cmd: str, argv: list[str], edit: Path, fcpxml_args=None) -> None:
     ap.add_argument("--edit-dir", type=Path, default=None)
     if cmd == "deliver":
         ap.add_argument("--cut", default=None)
-        ap.add_argument("--render", default=None, help="render file name (default: the approved / newest final)")
+        ap.add_argument("--render", default=None, help="render file name (default: the newest final)")
         ap.add_argument("--allow-draft", action="store_true")
         ap.add_argument("--force", action="store_true", help="deliver even if the render is unverified / failing")
     if cmd == "clean":

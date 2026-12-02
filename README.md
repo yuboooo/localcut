@@ -12,7 +12,7 @@ Two ways to use it:
 
 | | **Mac app** (recommended) | **Agent in a terminal** |
 |---|---|---|
-| What | A native editor: instant preview, script, timeline — and your agent in a side panel. Every change it makes is shown shot by shot for you to keep or undo. | Talk to your agent anywhere; it drives the `localcut` commands and renders drafts. Watch and comment in a local web review app (`localcut review`). |
+| What | A native editor: instant preview, script, timeline — and your agent in a side panel. Every change it makes is shown shot by shot for you to keep or undo. | Talk to your agent anywhere; it drives the `localcut` commands and renders drafts. Watch them in any player and tell the agent what to change. |
 | Needs | macOS 26 + Xcode (to build the app) | macOS 14+ |
 | Start | [Mac app](#mac-app) | [Start your own project](#start-your-own-project) |
 
@@ -50,7 +50,7 @@ or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in
 5. [Configuration](#configuration)
 6. [Cut lists](#cut-lists)
 7. [Project layout](#project-layout) — where everything goes, how files are named
-8. [Mac app](#mac-app) · [Review app (web)](#review-app-web)
+8. [Mac app](#mac-app)
 9. [Using it with an agent](#using-it-with-an-agent) — Claude Code or Codex
 10. [Credits: what we used, what we changed, what we wrote](#credits-what-we-used-what-we-changed-what-we-wrote)
 11. [Limitations](#limitations)
@@ -146,10 +146,10 @@ terminal workflow.
    - explains its plan in plain language (clips, order, length) and **waits for your OK**;
    - renders a 720p draft (`edit/renders/main/main-v001-draft.mp4`), checks it itself (`localcut verify`), then
      asks you to watch it.
-4. Review: `cd ~/Movies/tokyo-trip/edit && localcut review` opens the review app. Press **C** to comment at
-   any moment, click **Approve** or **Request changes**, then tell the agent "done reviewing" — it reads your
-   comments (`localcut feedback`) and makes the next version.
-5. After you approve the draft: the final render (e.g. 4K). After you approve the final, `localcut deliver` puts the
+4. Watch the draft in any player (QuickTime: `open edit/renders/main/main-v001-draft.mp4`) and tell the agent
+   what to change, with times if you like — *"at 0:42 cut the second laugh, the title shot 2 s longer"*. The cut
+   sheet next to each render (`renders/main/.meta/<render>/cut_sheet.md`) lists every shot with its subtitles.
+5. When you say the draft is good: the final render (e.g. 4K). When you approve the final, `localcut deliver` puts the
    finished video, its DaVinci Resolve timeline and the cover in `edit/exports/` — the only folder you need to open.
 
 Useful things to say: *"keep shooting order, never repeat a shot"* (remembered for future projects),
@@ -163,7 +163,7 @@ cd ~/Movies/tokyo-trip/edit
 localcut ingest                      # transcripts, shots, contact sheets
 # write cuts/main.yaml (see below), optionally add music: localcut beats music/track.mp3 + [music] in project.toml
 localcut plan && localcut render --draft && localcut verify
-localcut review                      # watch, comment, approve
+open renders/main/main-v001-draft.mp4   # watch; change cuts/main.yaml, then plan + render again
 localcut render --final && localcut verify && localcut deliver
 ```
 
@@ -189,7 +189,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut subs [--cut C]` | EDL → subtitles (runs automatically before render) |
 | `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4` with settings from `project.toml` (`--no-music`, `-o`, `--renderer auto\|native\|ffmpeg` …) |
 | `localcut verify [<render>]` | Self-check report + images (default: the newest render) |
-| `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]` | Approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--force`: even if unverified / failing) |
+| `localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]` | The newest verified final (or `--render NAME`) → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml` (`--force`: even if unverified / failing) |
 | `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |
 | `localcut export fcpxml [--cut C \| --render NAME]` | Working Resolve / Final Cut timeline (original media, speed, freeze, volume) |
 | `localcut cover <video> --at T --title … [--size WxH] [-o FILE]` | A cover option from a frame, with title → `covers/<project>-cover.jpg` (3:4 by default); pick it in the app, `deliver` embeds it |
@@ -200,8 +200,6 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut status --brief [--quiet-outside]` | A few lines for an agent: is the footage ready, what is pending, what to do next (the Mac app sends it with every message; `--quiet-outside` prints nothing outside a project, for global hooks) |
 | `localcut open [<folder>]` | Open a project (or a footage folder) in the Mac app |
 | `localcut app serve` | The Mac app's backend (JSON lines on stdin/stdout; see `src/localcut/app_api.py`) |
-| `localcut review [--port 8765]` | Local web review app (loopback only) — see below |
-| `localcut feedback [--done ID…] [--all] [--json]` | Comments and approvals left in the web review app (the agent's inbox) |
 | `localcut config show [--explain] [--json]` | Merged settings, and which layer set each one |
 | `localcut config paths` | Where defaults, user area, styles and project files live |
 | `localcut config init-user` | Create the user area `~/.config/localcut/` with starter files (never overwrites) |
@@ -345,7 +343,6 @@ How planning works:
     │   └── main/
     │       ├── main-v001-draft.mp4  main-v002-draft.mp4  main-v004-final.mp4  …
     │       └── .meta/<render>/   edl.json (the exact cut), verify/ (report, images), cut_sheet.md
-    ├── review/                  feedback.json, review.json (web review app)
     └── work/                    derived, regenerable — you never need to open it
         ├── transcripts/  scenes/  takes_packed.md  scenes_packed.md  beats/
         ├── plans/<cut>/          edl.json, subs.ass
@@ -431,40 +428,6 @@ outside localcut projects.
 
 The app holds no editing logic: it talks to a resident `localcut app serve` process — see `src/localcut/app_api.py`.
 
-## Review app (web)
-
-For the terminal workflow (no Mac app needed): `localcut review` opens a local web app — one screen, one thing
-to do at a time:
-
-```
- [ Short | Long ]   ★ Final 3   Draft 2   Draft 1          ← versions of the film
- ┌──────────────────────────────────────────────┐
- │                  video player                │
- └──────────────────────────────────────────────┘
- [shot][shot][shot][shot][shot] …        🗑      ← the story: drag to reorder, drag to the bin to remove
- ┌──────────────────────────────────────────────┐
- │ Draft 2 · 2:43 · ✓ checked                    │  ← the next step, as one button
- │ [👍 Looks good — make the final] [✎ Add note] │
- └──────────────────────────────────────────────┘
-```
-
-- **Watch** the newest version; click a shot in the strip to jump to it.
-- **Rearrange** by dragging shots, or drag one to the bin → *Save & make a new draft*. The app rewrites
-  `cuts/<cut>.yaml` (previous version kept in `work/tmp/cut-history/`), renders and checks the draft itself.
-- **Notes** for anything creative ("this joke needs the reaction"): pause, press **C**, type. The app then gives
-  you one sentence to paste to your agent, which reads the notes (`localcut feedback`) and makes the next draft.
-- **Make the final** / **Approve & export** run `localcut render --final` + `verify` and `localcut deliver` in the
-  background; the result lands in `exports/`, with *Show in Finder*.
-- **Footage** and **Settings** open as panels; ＋ **New project** picks a folder and scans it.
-
-Feedback is stored in `edit/review/feedback.json` and approvals in `edit/review/review.json`.
-
-Security model: listens on loopback only (`127.0.0.1` / `::1`; other addresses are refused — use
-`ssh -L 8765:127.0.0.1:8765 <mac>` to view from another machine); Host-header allowlist (DNS-rebinding
-protection); same-origin checks on every write; files are served only from fixed locations inside `edit/`;
-strict Content-Security-Policy with no inline script; all project data rendered as text. No accounts — the
-loopback bind is the boundary for this single-user tool. No build step and no JavaScript dependencies.
-
 ## Using it with an agent
 
 localcut works with **Claude Code** and **Codex**. `scripts/install.sh` registers the skill for each one that is
@@ -515,7 +478,6 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 |---|---|
 | `cli.py` | Single `localcut` command: doctor, init, ingest, render/export wrappers that read config, config/style management |
 | `app_api.py`, `cutdiff.py` | The Mac app's backend (`localcut app serve`): state, instant-preview plans, saves with history, per-shot diff / resolve for review, project creation and background footage preparation, style library |
-| `review/` | The local web review app (`localcut review`) |
 | `app/` | The native Mac app (SwiftUI): editor, timeline, embedded agent terminal (SwiftTerm), review, full-screen preview |
 | `config.py` | Layered configuration with provenance; user area; ffmpeg discovery |
 | `planner.py` | cut list → frame-exact, music-synced EDL; repeat and shooting-order checks |
@@ -544,8 +506,8 @@ speed-ups, more platform styles, CI and packaging (a signed Mac app). Contributi
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) — dev setup, ground rules (local-first, never touch footage, loopback-only
-review app, docs updated in the same change), and how to propose a platform style. Good starting points:
+See [CONTRIBUTING.md](CONTRIBUTING.md) — dev setup, ground rules (local-first, never touch footage, docs updated
+in the same change), and how to propose a platform style. Good starting points:
 [TODO.md](TODO.md). Agents working on this repo: read [AGENTS.md](AGENTS.md).
 
 ## License
