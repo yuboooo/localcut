@@ -20,6 +20,7 @@ docs, bug reports and test footage (license-clean) are all welcome.
 git clone https://github.com/yuboooo/localcut.git && cd localcut
 scripts/install.sh --no-skill          # or --no-models if you already have them cached
 .venv/bin/python -m pytest -q tests    # all tests must pass
+.venv/bin/python scripts/check_docs.py # commands, cut-list fields, project folders documented for people + agents
 node --check src/localcut/review/static/app.js   # if you touch the web review app
 app/build.sh --install                 # if you touch the Mac app (macOS 26 + Xcode); must build without errors
 ```
@@ -56,7 +57,8 @@ personal projects or styles appear, and `LOCALCUT_REPO=<symlink>` so the reposit
 10. **Docs ship with the change.** A change is done only when everything that describes it is updated in the same
     PR: README, INSTALL.md, `scripts/install.sh`, `skill/SKILL.md` (+ `skill/sops/`), AGENTS.md, TODO.md, CLI help
     and module docstrings, in-app text, version numbers (`pyproject.toml`, `app/build.sh`). Before opening a PR,
-    search for the old behaviour / names and fix every mention — no stale docs.
+    search for the old behaviour / names and fix every mention — no stale docs. The table in AGENTS.md lists what to
+    update for each kind of change; `scripts/check_docs.py` (CI) catches undocumented commands, fields and folders.
 11. **Agent-neutral.** Features work with every supported agent (Claude Code and Codex); don't hard-code one
     (no `claude -p` in app features). Name the agent in UI text via the app's current agent.
 
