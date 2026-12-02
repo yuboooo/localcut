@@ -9,7 +9,7 @@
     localcut beats <music>               tempo / beats / bars / sections
     localcut plan [--cut C]              cuts/<C>.yaml → work/plans/<C>/edl.json   (C defaults to "main")
     localcut subs [--cut C]              plan → subtitles (.ass)
-    localcut render --draft|--final [--cut C] [--renderer auto|native|ffmpeg]
+    localcut render --draft|--final [--cut C]
                                          → renders/<C>/<C>-v<NNN>-<draft|final>.mp4 (numbered, never overwritten);
                                            drawn by the film engine — the same frames the Mac app previews
     localcut verify [<render>]           self-check report + images (default: the newest render)
@@ -82,21 +82,22 @@ def doctor(_argv: list[str]) -> None:
         print(f"  [{'ok' if good else '!!'}] {msg}")
 
     print("localcut doctor")
+    import platform
+    mac = platform.mac_ver()[0]
+    line(platform.machine() == "arm64", f"Apple Silicon ({platform.machine()})")
+    line(bool(mac) and int(mac.split(".")[0]) >= 26, f"macOS 26 or later (this Mac: {mac or 'not macOS'})")
     fdir = C.ffmpeg_dir(cfg)
     line(bool(fdir), f"ffmpeg: {fdir or 'not found (brew install ffmpeg-full)'}")
     if fdir:
         filters = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
         encs = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
-        line(" subtitles " in filters and " ass " in filters, "libass (burned subtitles)")
-        line(" zscale " in filters, "zimg/zscale (HDR → SDR tone mapping)")
-        line("h264_videotoolbox" in encs, "VideoToolbox H.264 encoder")
-        line("hevc_videotoolbox" in encs, "VideoToolbox HEVC encoder (4K / 10-bit masters)")
+        line(" subtitles " in filters and " ass " in filters, "libass (subtitles and titles)")
+        line(" zscale " in filters, "zimg/zscale (HDR footage in contact sheets)")
+        line("h264_videotoolbox" in encs and "hevc_videotoolbox" in encs, "VideoToolbox encoders (cover openings)")
     eng = C.engine_path(cfg)
-    if eng:
-        line(True, f"film engine (renders = the app's preview): {eng}")
-    else:                                   # optional: renders fall back to ffmpeg
-        print("  [--] film engine not built — renders use the ffmpeg fallback "
-              "(macOS 26 + Xcode: cd app && swift build -c release --product localcut-engine)")
+    line(bool(eng), f"film engine: {eng}" if eng else
+         "film engine not built — needs Xcode; run: app/build.sh --install "
+         "(or: cd app && swift build -c release --product localcut-engine)")
     try:
         import mlx.core as mx
         line(True, f"MLX device: {mx.default_device()}")

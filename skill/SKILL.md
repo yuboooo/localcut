@@ -34,7 +34,7 @@ then `localcut status` for the details when you need them.
 | `localcut scenes <video\|dir>` | shots, 3 frames per shot (one every 8 s in long takes), contact sheets `work/scenes/*_sheet.jpg` |
 | `localcut beats <music>` | tempo, beats, bar starts, energy sections (→ `work/beats/`) |
 | `localcut plan [--cut C]` | `cuts/<C>.yaml` → frame-exact, beat-synced plan; flags repeated shots / order problems. `C` defaults to `main` |
-| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4`, numbered automatically, never overwritten (re-plans a changed cut list first). Output format from `project.toml`. Drawn by the film engine — the same frames the Mac app previews (`--renderer ffmpeg` = fallback) |
+| `localcut render --draft` / `--final` `[--cut C]` | → `renders/<C>/<C>-v<NNN>-<draft\|final>.mp4`, numbered automatically, never overwritten (re-plans a changed cut list first). Output format from `project.toml`. Drawn by the film engine — the same frames the Mac app previews |
 | `localcut verify [<render>]` | self-check report + `cuts.jpg` + `captions.jpg` (default: the newest render) |
 | `localcut deliver [--cut C]` | approved, verified final → `exports/<project>-<C>-v<NNN>.mp4` + `.fcpxml`. The only way files get into `exports/` |
 | `localcut export fcpxml [--cut C]` | working Resolve/FCP timeline of the current plan (speed, freeze, volume included) |
@@ -192,21 +192,21 @@ engines (`npx` HyperFrames / Remotion), fonts. Never upload footage or transcrip
 
 These are the things where deviation produces silent failures or broken output. They are not taste, they are correctness. Memorize them.
 
-1. **Subtitles are applied LAST in the filter chain**, after every overlay. Otherwise overlays hide captions. Silent failure.
-2. **Per-segment extract → lossless `-c copy` concat**, not single-pass filtergraph. Otherwise you double-encode every segment when overlays are added.
-3. **30ms audio fades at every segment boundary** (`afade=t=in:st=0:d=0.03,afade=t=out:st={dur-0.03}:d=0.03`). Otherwise audible pops at every cut.
-4. **Overlays use `setpts=PTS-STARTPTS+T/TB`** to shift the overlay's frame 0 to its window start. Otherwise you see the middle of the animation during the overlay window.
-5. **Subtitle files (ASS) use output-timeline offsets**: `output_time = word.start - segment_start + segment_offset`. Otherwise captions misalign after segment concat.
-6. **Never cut inside a word.** Snap every cut edge to a word boundary from the transcript.
-7. **Pad every cut edge.** Working window: 30–200ms. Forced-aligner timestamps drift ~50–100ms — padding absorbs the drift. Tighter for fast-paced, looser for cinematic.
-8. **Word-level ASR only.** Never SRT/phrase mode (loses sub-second gap data).
-9. **Cache transcripts per source.** Never re-transcribe unless the source file itself changed.
-10. **Parallel sub-agents for multiple animations** when your agent can spawn them (Claude Code: the `Agent` tool;
+1. **Only `localcut render` makes videos.** The film engine draws the cut list exactly as the Mac app previews it
+   (subtitles on top of graphics, 30 ms fades at every cut, frame-exact overlays). Never build your own ffmpeg
+   filtergraph to render, re-encode or "fix" a render — change the cut list / project.toml and render again.
+2. **Subtitle times are SOURCE seconds** in `subs` (the planner maps them to the output timeline); caption /
+   overlay times are OUTPUT seconds relative to their segment (`at`) or the film (`captions`).
+3. **Never cut inside a word.** Snap every cut edge to a word boundary from the transcript.
+4. **Pad every cut edge.** Working window: 30–200ms. Forced-aligner timestamps drift ~50–100ms — padding absorbs the drift. Tighter for fast-paced, looser for cinematic.
+5. **Word-level ASR only.** Never SRT/phrase mode (loses sub-second gap data).
+6. **Cache transcripts per source.** Never re-transcribe unless the source file itself changed.
+7. **Parallel sub-agents for multiple animations** when your agent can spawn them (Claude Code: the `Agent` tool;
     other agents: their own mechanism) — total wall time ≈ slowest one. Without sub-agents, build them one after
     another with the same self-contained briefs.
-11. **Strategy confirmation before execution.** Never touch the cut until the user has approved the plain-English
+8. **Strategy confirmation before execution.** Never touch the cut until the user has approved the plain-English
     plan (inside the Mac app, see workflow step 3).
-12. **All session outputs in `<videos_dir>/edit/`, in the layout above.** Never write inside the localcut repository.
+9. **All session outputs in `<videos_dir>/edit/`, in the layout above.** Never write inside the localcut repository.
 
 Everything else in this document is a worked example. Deviate whenever the material calls for it.
 
@@ -217,7 +217,7 @@ Everything else in this document is a worked example. Deviate whenever the mater
 - **Speaker handoffs** benefit from air between utterances. Common values: 400–600ms. Less for fast-paced, more for cinematic. Taste call.
 - **Audio events as signals.** `(laughs)`, `(sighs)`, `(applause)` mark beats. Extend past them.
 - **Silence gaps are cut candidates.** Silences ≥400ms are usually the cleanest. 150–400ms phrase boundaries are usable with a visual check. <150ms is unsafe (mid-phrase).
-- **Example cut padding** (from one finished film): 50ms before the first kept word, 80ms after the last. Tighter for montage energy, looser for documentary. Stay in the 30–200ms working window (Hard Rule 7).
+- **Example cut padding** (from one finished film): 50ms before the first kept word, 80ms after the last. Tighter for montage energy, looser for documentary. Stay in the 30–200ms working window (Hard Rule 4).
 - **Never reason audio and video independently.** Every cut must work on both tracks.
 
 ## The packed transcript (primary reading view)
@@ -386,12 +386,11 @@ Things that consistently fail regardless of style:
 - **Hand-tuned moment-scoring functions.** The LLM picks better than any heuristic you'll write.
 - **Phrase-level / SRT transcripts.** Loses sub-second gap data. Always word-level.
 - **Uploading footage to cloud ASR.** localcut is local-only.
-- **Burning subtitles into base before compositing overlays.** Overlays hide them. (Hard Rule 1.)
-- **Single-pass filtergraph when you have overlays.** Double re-encodes. Use per-segment extract → concat.
+- **Rendering or re-encoding with your own ffmpeg commands.** The result no longer matches the app's preview, and the
+  next `localcut render` throws it away. (Hard Rule 1.)
 - **Linear animation easing.** Looks robotic. Always cubic.
 - **Unverified web fonts.** A failed load silently falls back to a system face. Assert the font loaded before rendering.
 - **Stock SFX on every transition.** Tie each effect to a visible event; cap the count.
-- **Hard audio cuts at segment boundaries.** Audible pops. (Hard Rule 3.)
 - **Typing text centered on the partial string.** Text slides left as it grows.
 - **Sequential sub-agents for multiple animations** when parallel ones are available.
 - **Editing before confirming the strategy.** Never.

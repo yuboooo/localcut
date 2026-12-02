@@ -8,9 +8,9 @@
   (the web review app was removed in 0.5 — don't bring it back or point users to it).
 - `app/` — the native Mac app (SwiftUI, macOS 26) and the **film engine** `LocalcutEngine` (Swift library +
   `localcut-engine` CLI: AVFoundation + Core Image + VideoToolbox). One engine draws the app's preview and every
-  `localcut render` (native renderer), from the plan `src/localcut/film.py` builds — change how a frame or the
-  sound looks there, never in only one of preview / export. `render.py` keeps an ffmpeg fallback for Macs without
-  the engine. Build: `app/build.sh --install` (engine only: `cd app && swift build -c release --product localcut-engine`).
+  `localcut render`, from the plan `src/localcut/film.py` builds — change how a frame or the
+  sound looks there, never in only one of preview / export. There is no other renderer (since 0.5): don't add an
+  ffmpeg render path back. Requirements: macOS 26+, Apple Silicon, Xcode. Build: `app/build.sh --install` (engine only: `cd app && swift build -c release --product localcut-engine`).
 - `skill/` — the agent skill (`SKILL.md`, `sops/`), linked into `~/.claude/skills` and `~/.codex/skills`.
 - `styles/` — built-in platform styles (generic, sourced). `tests/` — `pytest`.
 
@@ -51,3 +51,5 @@ and ask: *could a new user — and their agent — do this from the docs alone?*
 .venv/bin/python scripts/check_docs.py
 app/build.sh --install                     # if app/ changed
 ```
+For app changes, also try them in the real app without clicking: `LOCALCUT_SELFTEST=1 LOCALCUT_SNAPSHOT=<dir>`
+on a throwaway project copy (modes in CONTRIBUTING.md → "Checking app changes").

@@ -5,7 +5,7 @@
     localcut deliver [--cut C] [--render NAME] [--allow-draft] [--force]
                                           copy the final the user approved (the newest, or --render) into exports/ with a clean name, plus its
                                           Resolve timeline (FCPXML) — exports/ holds deliverables only
-    localcut clean [--renders] [--yes]    free disk: per-segment clips, proxies, temp files (all regenerable);
+    localcut clean [--renders] [--yes]    free disk: proxies, temp files and old render segments (all regenerable);
                                           --renders also removes superseded drafts. Dry run without --yes.
 """
 

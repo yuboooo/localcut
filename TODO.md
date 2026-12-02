@@ -59,8 +59,8 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 
 ## Editing pipeline
 
-- [ ] **P1 · Fast re-render for subtitle-only changes.** Reuse extracted segments when only the subtitles
-      changed (today a one-word subtitle fix re-extracts every segment).
+- [x] **One renderer** (0.5): the film engine renders every video (no per-segment extraction any more — a 3-minute
+      draft takes well under a minute, so a subtitle fix needs no special fast path).
 - [ ] **P1 · Cut-sheet round trip** without the agent: `localcut sheet --apply` reads edits back into `cuts/<cut>.yaml`.
 - [ ] **P2 · Read Resolve edits back**: import an FCPXML exported from Resolve into a cut list.
 - [ ] **P2 · Draft loudness**: use two-pass normalization for drafts too (one-pass reads ~2 LU low).
@@ -91,3 +91,6 @@ unless it shows up in those proxies. Goal: *machines screen, human ears confirm.
 - Synthetic voices in the quickstart are mis-transcribed (one or two words); expected.
 - `verify` "possible pops" can be real source transients (crackles, clicks); confirm by ear or with `localcut timeline`.
 - Night / very dark footage gets grainy when lifted; there is no AI denoise yet.
+- AVFoundation's audio-mix reader sometimes stalls on long films. The film engine then takes the sound from an
+  export session instead (AAC 128 kbps instead of lossless PCM; the loudness step re-encodes it at 192 kbps), and
+  `localcut render` restarts the engine if it goes quiet for a minute (up to 3 tries).

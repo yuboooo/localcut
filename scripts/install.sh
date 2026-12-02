@@ -5,7 +5,7 @@
 #     --agent A    register the localcut skill for Claude Code, Codex or both
 #                  (default: every one of them that is installed; Claude Code if neither is)
 #     --no-skill   don't register the skill for any agent
-#     --app        also build and install the Mac app (macOS 26 + Xcode) → ~/Applications/localcut.app
+#     --app        also build and install the Mac app → ~/Applications/localcut.app
 #     --no-models  don't pre-download the ASR models (~6 GB; they download on first use instead)
 #     --no-link    don't symlink `localcut` into ~/.local/bin
 #     --force-skill replace an existing skill link that points somewhere else
@@ -21,6 +21,8 @@ say() { printf '\n==> %s\n' "$*"; }
 
 say "1/7 platform"
 [[ "$(uname -s)" == "Darwin" && "$(uname -m)" == "arm64" ]] || { echo "localcut needs macOS on Apple Silicon (MLX + VideoToolbox)."; exit 1; }
+[[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]] || { echo "localcut needs macOS 26 or later (its film engine uses the macOS 26 SDK); this Mac: $(sw_vers -productVersion)."; exit 1; }
+command -v swift >/dev/null || { echo "localcut needs Swift to build its film engine: install Xcode (App Store) or run: xcode-select --install"; exit 1; }
 command -v brew >/dev/null || { echo "Homebrew is required: https://brew.sh — install it, then re-run."; exit 1; }
 
 say "2/7 system packages (ffmpeg-full, uv)"
@@ -77,18 +79,13 @@ if ((SKILL)); then
   done
 else say "7/7 skipped skill registration"; fi
 
-say "film engine (renders exactly what the Mac app previews)"
-if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]] && command -v swift >/dev/null; then
-  (cd "$REPO/app" && swift build -c release --product localcut-engine 2>&1 | tail -1)
-else
-  echo "needs macOS 26 + Swift (Xcode or Command Line Tools) — skipped; renders fall back to the ffmpeg pipeline"
-fi
+say "film engine (draws the Mac app's preview and every render)"
+(cd "$REPO/app" && swift build -c release --product localcut-engine 2>&1 | tail -1) \
+  || { echo "the film engine didn't build — see the error above (cd app && swift build -c release --product localcut-engine)"; exit 1; }
 
 if ((APP)); then
   say "Mac app"
-  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -lt 26 ]]; then echo "the Mac app needs macOS 26 — skipped (everything else works)"
-  elif ! command -v swift >/dev/null; then echo "the Mac app needs Xcode (swift) — skipped; install Xcode and run app/build.sh --install"
-  else "$REPO/app/build.sh" --install; fi
+  "$REPO/app/build.sh" --install
 fi
 
 say "verify"

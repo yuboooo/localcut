@@ -9,7 +9,7 @@ What is exported
   - EDL overlays (animations) as connected clips on track V2
   - the clip name carries the beat ("HOOK", "SHOT 3"...), the note carries
     the EDL "reason"
-What is NOT exported (do it in Resolve, or burn in via render.py)
+What is NOT exported (do it in Resolve, or use the film from `localcut render`)
   - color grade, 30 ms audio fades, loudness normalization, burned subtitles.
     master.srt (if present) can be imported separately in Resolve
     (File → Import → Subtitle) and dropped on the timeline.

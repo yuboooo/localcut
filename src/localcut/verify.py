@@ -7,8 +7,7 @@ Writes renders/<cut>/.meta/<render>/verify/report.md plus images:
   report.md      findings with timecodes; FAIL lines must be fixed before sharing
 
 Checks
-  - every extracted segment has video AND audio of matching length
-    (a missing audio stream desyncs everything after it)
+  - the render has video and audio of matching length
   - rendered duration == EDL timeline (frame drift breaks subtitles and music sync)
   - audio pops at cut points (peak in ±12 ms vs local RMS)
   - integrated loudness / true peak vs the configured target
@@ -138,21 +137,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     cuts = [(r.get("_t", 0.0), ranges[i - 1].get("beat", ""), r.get("beat", "")) for i, r in enumerate(ranges) if i]
     total = float(edl["total_duration_s"])
 
-    # 1. segments
-    seg_dir = L.clips(edl.get("cut", DEFAULT_CUT), "draft" if draft else "final")
-    bad = []
-    for i, r in enumerate(ranges):
-        seg = seg_dir / f"seg_{i:02d}_{r['source']}.mp4"
-        if not seg.exists():
-            continue
-        st = probe(seg)["streams"]
-        v = [s for s in st if s["codec_type"] == "video"]
-        a = [s for s in st if s["codec_type"] == "audio"]
-        if not v or not a or abs(float(a[0]["duration"]) - float(v[0]["duration"])) > 0.05:
-            bad.append(seg.name)
-    (fail if bad else ok)(f"segments with missing/mismatched audio: {bad or 'none'}")
-
-    # 2. duration / format
+    # 1. duration / format
     info = probe(render)
     v = next(s for s in info["streams"] if s["codec_type"] == "video")
     a = next((s for s in info["streams"] if s["codec_type"] == "audio"), None)
@@ -166,7 +151,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     lines.append(f"- INFO {v['width']}x{v['height']} {v.get('codec_name')} {v.get('pix_fmt')} "
                  f"{v.get('r_frame_rate')} fps, {int(info['format'].get('bit_rate', 0)) / 1e6:.0f} Mbps")
 
-    # 3. pops at cuts
+    # 2. pops at cuts
     y = audio(render)
     sr = 48000
     pops = []
@@ -180,7 +165,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     (warn if pops else ok)(f"possible pops at cuts: {pops or 'none'} — inspect with `localcut timeline` "
                            "(transients that also occur away from the cut are source sounds, not pops)")
 
-    # 4. loudness
+    # 3. loudness
     target = cfg["loudness"]
     I, P = ebur128(render)
     if I is not None:
@@ -189,7 +174,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     if P is not None:
         (ok if P <= target["true_peak_db"] + 0.5 else fail)(f"true peak {P:.1f} dBFS (limit {target['true_peak_db']})")
 
-    # 5. dialogue vs music-only levels
+    # 4. dialogue vs music-only levels
     def rms(a0, b0):
         s = y[int(a0 * sr):int(b0 * sr)]
         return 20 * np.log10(np.sqrt((s ** 2).mean()) + 1e-9) if len(s) else None
@@ -205,7 +190,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
         gap = float(np.median(mus) - np.median(dlg))
         (ok if gap <= 6 else warn)(f"music-only sections are {gap:+.1f} dB vs dialogue (median RMS)")
 
-    # 6. bars
+    # 5. bars
     if edl.get("music"):
         mf = Path(edl["music"]["file"])
         bj = L.beats_json(mf)
@@ -219,7 +204,7 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
                    and min(abs(r["_t"] - d) for d in down) > 0.035]
             (warn if off else ok)(f"titled sections off the bar grid: {off or 'none'}")
 
-    # 7. speech running past a dialogue edge (in the SOURCE): catches words the ASR mis-heard and mis-timed,
+    # 6. speech running past a dialogue edge (in the SOURCE): catches words the ASR mis-heard and mis-timed,
     #    which the render alone cannot reveal (the clipped part is simply missing there)
     clipped = []
     tdir = L.transcripts
@@ -268,11 +253,11 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     (warn if clipped else ok)(f"speech may continue past a dialogue cut: {clipped or 'none'}"
                               " — listen; mis-heard words get wrong timestamps")
 
-    # 8. rules
+    # 7. rules
     for p in rules_check(edl, cfg):
         (fail if p.startswith("repeated") else warn)(p)
 
-    # 9. images
+    # 8. images
     pairs = []
     for i, (t, a_lab, b_lab) in enumerate(cuts):
         fa, fb = vdir / f"cut{i:02d}a.jpg", vdir / f"cut{i:02d}b.jpg"
