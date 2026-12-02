@@ -155,7 +155,7 @@ public final class FilmComposer: @unchecked Sendable {
         let fade = CMTime(seconds: 0.03, preferredTimescale: 60000)
         p.setVolume(0, at: .zero)
         for (range, g) in gains {
-            let g = min(g, 4)
+            let g = min(g, 16)                       // +24 dB at most (what a cut list may ask for)
             if range.duration > fade + fade {
                 p.setVolumeRamp(fromStartVolume: 0, toEndVolume: g, timeRange: CMTimeRange(start: range.start, duration: fade))
                 p.setVolume(g, at: range.start + fade)
@@ -206,15 +206,19 @@ public final class FilmComposer: @unchecked Sendable {
         let endAt = min(m.end_at ?? total, total)
         let fadeOut = max(0.05, m.fade_out), fadeStart = max(0, endAt - fadeOut)
         var cursorT = 0.0
+        var cursorCM = CMTime.zero              // where the last ramp ended, in whole ticks
         var level: Float = m.fade_in > 0.01 ? 0 : bed
         p.setVolume(level, at: .zero)
         func ramp(to v: Float, at t: Double, over d: Double) {
             guard d > 0.001, t >= cursorT - 0.0001 else { return }
-            p.setVolumeRamp(fromStartVolume: level, toEndVolume: v,
-                            timeRange: CMTimeRange(start: CMTime(seconds: t, preferredTimescale: ts),
-                                                   duration: CMTime(seconds: d, preferredTimescale: ts)))
+            // in ticks, never before the previous ramp's end: AVPlayer drops the whole track's mix when two ramps
+            // overlap even by one tick (rounding seconds separately did that), and the music then plays flat out
+            let start = max(CMTime(seconds: t, preferredTimescale: ts), cursorCM)
+            let end = max(CMTime(seconds: t + d, preferredTimescale: ts), start + CMTime(value: 1, timescale: ts))
+            p.setVolumeRamp(fromStartVolume: level, toEndVolume: v, timeRange: CMTimeRange(start: start, end: end))
             level = v
             cursorT = t + d
+            cursorCM = end
         }
         if m.fade_in > 0.01 { ramp(to: bed, at: 0, over: min(m.fade_in, max(0.05, fadeStart))) }
         for (a, b, v) in windows where a + 0.2 < fadeStart {

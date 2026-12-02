@@ -141,8 +141,9 @@ segments:
   label: "intro — greeting"       # shows in cut sheet, FCPXML, verify
   subs: [[214.0, 214.8, "大家好！", "Hi everyone!"]]   # [src_t0, src_t1, Chinese, English]; "" allowed
   captions: [{style: Title, text: "Line 1\\N{\\fs32}Line 2", at: 0.3, dur: 3.6, fade: [500, 400]}]
-  # optional: max_out, anchor (start on a bar), bars (exactly N bars), speed, gain_db, mute, hold (freeze s),
-  #           fit: blur|black|crop (orientation mismatch; prefer a matching-orientation shot when one exists), grade (preset or raw filter), quiet_music (duck music to quiet_db),
+  # optional: max_out, anchor (start on a bar), bars (exactly N bars), speed, gain_db (−∞…+24, applied as
+  #           is with no limiter: measure the range's peak first and keep peak + gain under 0 dBFS), mute, hold (freeze s),
+  #           fit: blur|black|crop (orientation mismatch; prefer a matching-orientation shot when one exists), grade (preset or raw filter), quiet_music (duck music to quiet_db — one level for the whole project, [music] quiet_db),
   #           zoom: [[t, cx, cy, scale], …] camera moves inside the shot (t s into the shot, cx/cy 0–1 point to
   #           centre, scale ≥ 1; eased between keyframes) — punch in on the part of a screen recording that matters
   #           window: work/windows/<name> — the shot in a rounded window on a backdrop (frame.png with a transparent
