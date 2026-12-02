@@ -4,6 +4,10 @@
 Describe the video you want; your own AI agent (Claude Code or Codex) reads your footage, cuts it, checks its own
 work, and delivers a master plus a DaVinci Resolve timeline. Nothing leaves your Mac.
 
+https://github.com/user-attachments/assets/19c863af-8da2-44d7-8091-8462407033ce
+
+*This video was edited with localcut, in the Mac app with its agent panel (music: Mixkit, free license).*
+
 Two ways to use it:
 
 | | **Mac app** (recommended) | **Agent in a terminal** |
