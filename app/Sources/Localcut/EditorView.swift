@@ -483,23 +483,34 @@ struct ExportSheet: View {
                     Text("Ask your agent to fix it, or export it as it is.").font(.caption).foregroundStyle(.secondary)
                 }
             } else if store.exportDone == false {
-                Label("Export stopped. The last lines below say why — your agent can fix it.", systemImage: "xmark.octagon.fill")
-                    .foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Export stopped.", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                    Text(store.exportReason).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text("Ask your agent to fix it, or try again.").font(.caption).foregroundStyle(.secondary)
+                }
             } else if store.exporting {
                 HStack { ProgressView().controlSize(.small); Text("Making the full-quality video. This can take 10–30 minutes — you can keep editing other things.") }
             } else {
                 Text("Makes the full-quality video of “\(store.cut)”, checks it, and puts it in the exports folder together with a timeline for DaVinci Resolve.")
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !store.exporting && store.exportDone == nil && !repeats.isEmpty { beforeExport }
             if !store.exporting && store.exportDone != true { CoverPicker().environmentObject(store) }
+            if store.exporting {
+                Text(store.exportLog.last(where: { $0.hasPrefix("▸") })?.dropFirst(2).description ?? "")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             if !store.exportLog.isEmpty {
-                ScrollView {
-                    Text(store.exportLog.suffix(14).joined(separator: "\n"))
-                        .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                DisclosureGroup("Details") {
+                    ScrollView {
+                        Text(store.exportLog.suffix(40).joined(separator: "\n"))
+                            .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                    }
+                    .frame(height: 160)
+                    .padding(8).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
                 }
-                .frame(height: 160)
-                .padding(8).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+                .font(.callout)
             }
             HStack {
                 Spacer()
@@ -509,12 +520,44 @@ struct ExportSheet: View {
                     Button("Export Anyway") { Task { await store.exportAnyway() } }
                 }
                 if !store.exporting && store.exportDone != true {
-                    Button(store.exportDone == false ? "Try Again" : "Export") { Task { await store.export() } }.buttonStyle(.borderedProminent)
+                    Button(store.exportDone == false ? "Try Again" : (repeats.isEmpty ? "Export" : "Export with the Repeats")) {
+                        Task { await store.export(force: !repeats.isEmpty) }
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
             }
         }
         .padding(24)
         .frame(width: 560)
+    }
+
+    /// The cut's rule problems, known before anything is rendered (the planner checks them).
+    var repeats: [String] { (store.state?.problems ?? []).filter { $0.hasPrefix("repeated shot") } }
+
+    /// Decide before the long render, not after it.
+    var beforeExport: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(repeats.count == 1 ? "A shot is used twice:" : "\(repeats.count) shots are used twice:",
+                  systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            ForEach(repeats.prefix(4), id: \.self) { p in
+                Text("• " + p.replacingOccurrences(of: "repeated shot: ", with: "")).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if repeats.count > 4 { Text("… and \(repeats.count - 4) more").font(.callout).foregroundStyle(.secondary) }
+            HStack {
+                Button("That's on purpose — allow it in this project") {
+                    Task { await store.updateSettings(["no_repeat_shots": .bool(false)]) }
+                }
+                Button("Ask \(store.agentName) to Fix It") {
+                    store.askClaudeAboutStyle("Before I export: these shots are used twice in cuts/\(store.cut).yaml — "
+                        + repeats.joined(separator: "; ") + ". Replace the repeats with other shots, keeping the length.")
+                    dismiss()
+                }
+            }
+            .font(.callout)
+        }
+        .padding(12)
+        .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 

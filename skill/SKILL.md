@@ -101,7 +101,8 @@ then `localcut status` for the details when you need them.
 - **When export stops on the self-check** (`deliver`: "failed verification"): read the FAIL lines (`localcut verify
   <render>`), fix the cut and re-render — or, when a rule is broken on purpose, say so and use the project setting:
   reusing a shot deliberately (recaps, launch films) → `[rules] no_repeat_shots = false` in `edit/project.toml`.
-  `localcut deliver --force` (the app's *Export Anyway*) delivers as it is; only when the user agrees.
+  `localcut deliver --accept-rules` delivers although a rule is broken (the app asks before exporting);
+  `--force` delivers despite any failure — only when the user agrees.
 - The user may edit in the Mac app (`localcut open`): reorder / remove / trim / split shots, edit subtitles, keep or
   undo your changes, export. Always re-read `cuts/<cut>.yaml` and `localcut status` before changing anything — never overwrite their edits with an
   older copy you remember.

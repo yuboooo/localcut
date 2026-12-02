@@ -217,14 +217,24 @@ def status_brief(L: Layout) -> str:
 # ---------------------------------------------------------------- deliver
 
 
-def verify_counts(L: Layout, r: Render) -> tuple[int, int] | None:
+RULE_FAILS = ("repeated shot",)            # rules of the cut list (the user may break them on purpose)
+
+
+def verify_counts(L: Layout, r: Render, accept_rules: bool = False) -> tuple[int, int] | None:
+    """(FAIL, WARN) of the render's self-check; accept_rules: don't count FAILs that are cut-list rules."""
     rep = L.verify_dir(r.path) / "report.md"
-    m = re.search(r"\*\*(\d+) FAIL, (\d+) WARN\*\*", rep.read_text(encoding="utf-8")) if rep.exists() else None
-    return (int(m[1]), int(m[2])) if m else None
+    text = rep.read_text(encoding="utf-8") if rep.exists() else ""
+    m = re.search(r"\*\*(\d+) FAIL, (\d+) WARN\*\*", text)
+    if not m:
+        return None
+    fails = int(m[1])
+    if accept_rules:
+        fails -= sum(1 for ln in text.splitlines() if ln.startswith("- FAIL ") and ln[7:].startswith(RULE_FAILS))
+    return (fails, int(m[2]))
 
 
 def deliver(L: Layout, cut: str | None, render: str | None, allow_draft: bool, fcpxml_args,
-            force: bool = False) -> Path:
+            force: bool = False, accept_rules: bool = False) -> Path:
     renders = L.all_renders()
     if render:
         pick = next((r for r in renders if r.name == render), None)
@@ -238,7 +248,7 @@ def deliver(L: Layout, cut: str | None, render: str | None, allow_draft: bool, f
         pick = finals[-1]                                 # the newest final; --render picks another
     if pick.mode != "final" and not allow_draft:
         raise SystemExit(f"{pick.name} is a draft — deliver a final (or pass --allow-draft)")
-    vc = verify_counts(L, pick)
+    vc = verify_counts(L, pick, accept_rules=accept_rules)
     if not force and (vc is None or vc[0] > 0):
         why = "has not been verified" if vc is None else f"failed verification ({vc[0]} FAIL)"
         raise SystemExit(f"{pick.name} {why} — run: localcut verify {L.rel(pick.path)}  (or pass --force)")
@@ -295,6 +305,8 @@ def main(cmd: str, argv: list[str], edit: Path, fcpxml_args=None) -> None:
         ap.add_argument("--render", default=None, help="render file name (default: the newest final)")
         ap.add_argument("--allow-draft", action="store_true")
         ap.add_argument("--force", action="store_true", help="deliver even if the render is unverified / failing")
+        ap.add_argument("--accept-rules", action="store_true",
+                        help="deliver although cut-list rules are broken (e.g. a reused shot); other checks still apply")
     if cmd == "clean":
         ap.add_argument("--renders", action="store_true", help="also remove superseded drafts")
     if cmd == "clean":
@@ -317,6 +329,6 @@ def main(cmd: str, argv: list[str], edit: Path, fcpxml_args=None) -> None:
             status(L)
     elif cmd == "deliver":
         deliver(L, check_cut_name(args.cut) if args.cut else None, args.render, args.allow_draft, fcpxml_args,
-                args.force)
+                args.force, args.accept_rules)
     elif cmd == "clean":
         clean(L, args.renders, args.yes)

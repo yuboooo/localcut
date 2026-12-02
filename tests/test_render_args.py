@@ -3,6 +3,7 @@
 import argparse
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from localcut import render  # noqa: E402  (adapted from video-use tests, MIT)
@@ -51,6 +52,24 @@ class EngineWatchdogTests(unittest.TestCase):
     def test_a_finished_engine_succeeds(self):
         cmd = [sys.executable, "-c", "print('{\"done\": \"x\"}')"]
         self.assertEqual(render._run_engine(cmd)[0], True)
+
+
+
+class TruePeakGuardTests(unittest.TestCase):
+    def test_runs_again_quieter_until_under_the_limit(self):
+        calls = []
+        peaks = iter([0.1, -1.3])
+        with mock.patch.object(render, "_loudnorm", side_effect=lambda *a, **k: calls.append(k.get("trim_db", 0.0)) or True), \
+             mock.patch.object(render, "true_peak", side_effect=lambda p: next(peaks)):
+            render.apply_loudnorm_two_pass(Path("in.mov"), Path("out.mp4"))
+        self.assertEqual(len(calls), 2)
+        self.assertAlmostEqual(calls[1], render.LOUDNORM_TP - 0.3 - 0.1)   # -1.4 dB quieter
+
+    def test_leaves_a_film_under_the_limit_alone(self):
+        with mock.patch.object(render, "_loudnorm", return_value=True) as ln, \
+             mock.patch.object(render, "true_peak", return_value=-1.6):
+            render.apply_loudnorm_two_pass(Path("in.mov"), Path("out.mp4"))
+        self.assertEqual(ln.call_count, 1)
 
 
 if __name__ == "__main__":

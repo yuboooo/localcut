@@ -36,35 +36,50 @@ def chosen(L: Layout, cfg: dict) -> Path | None:
     return p if p.exists() else None
 
 
-def _probe(video: Path) -> tuple[int, int, str, bool]:
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height,r_frame_rate", "-of", "csv=p=0", str(video)],
-                         capture_output=True, text=True, check=True).stdout.strip().split(",")
-    has_audio = bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
-                                     "stream=index", "-of", "csv=p=0", str(video)],
-                                    capture_output=True, text=True).stdout.strip())
-    return int(out[0]), int(out[1]), out[2], has_audio
+def _probe(video: Path) -> dict:
+    """Picture size, rate, codec, pixel format and bit rate of the film's first video stream; whether it has sound."""
+    import json
+    info = json.loads(subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries",
+         "stream=index,codec_type,codec_name,width,height,r_frame_rate,pix_fmt,bit_rate:format=bit_rate",
+         "-of", "json", str(video)], capture_output=True, text=True, check=True).stdout)
+    v = next(s for s in info["streams"] if s["codec_type"] == "video")
+    bps = int(v.get("bit_rate") or info.get("format", {}).get("bit_rate") or 20_000_000)
+    return {"w": int(v["width"]), "h": int(v["height"]), "rate": v["r_frame_rate"], "codec": v["codec_name"],
+            "ten_bit": "10" in (v.get("pix_fmt") or ""), "bps": bps,
+            "audio": any(s["codec_type"] == "audio" for s in info["streams"])}
+
+
+# Every picture is put into the film's own colour before mixing: limited-range BT.709 YUV. (A JPEG cover is
+# full-range; mixed with the film, VideoToolbox's HEVC encoder refuses to start.)
+_VIDEO_COLOUR = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
 def _with_intro(video: Path, cover: Path, out: Path) -> None:
-    """The cover, fitted to the frame (black bars if it has another shape), dissolving into the film."""
-    w, h, rate, has_audio = _probe(video)
+    """The cover, fitted to the frame (black bars if it has another shape), dissolving into the film. The film is
+    re-encoded once, in its own codec, bit depth and bit rate."""
+    p = _probe(video)
+    w, h, rate = p["w"], p["h"], p["rate"]
+    pix = "p010le" if p["ten_bit"] else "yuv420p"
     # (an earlier delivery may already carry an attached cover picture: always take the film's first video stream)
-    fc = (f"[1:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,"
-          f"setsar=1,fps={rate},format=yuv420p,trim=duration={INTRO_HOLD + INTRO_FADE}[c];"
-          f"[0:v:0]fps={rate},format=yuv420p,setsar=1[f];"
+    fc = (f"[1:v]scale={w}:{h}:force_original_aspect_ratio=decrease:out_range=tv:out_color_matrix=bt709,"
+          f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={rate},format={pix},{_VIDEO_COLOUR},"
+          f"trim=duration={INTRO_HOLD + INTRO_FADE}[c];"
+          f"[0:v:0]fps={rate},format={pix},setsar=1,{_VIDEO_COLOUR}[f];"
           f"[c][f]xfade=transition=fade:duration={INTRO_FADE}:offset={INTRO_HOLD}[v]")
     args = ["ffmpeg", "-v", "error", "-y", "-i", str(video), "-loop", "1", "-i", str(cover), "-filter_complex"]
-    if has_audio:
+    if p["audio"]:
         fc += f";[0:a:0]adelay={int(INTRO_HOLD * 1000)}:all=1[a]"
         args += [fc, "-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "256k"]
     else:
         args += [fc, "-map", "[v]"]
-    codec = "hevc_videotoolbox" if "hevc" in subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0",
-         str(video)], capture_output=True, text=True).stdout else "h264_videotoolbox"
-    subprocess.run(args + ["-c:v", codec, "-q:v", "72", "-tag:v", "hvc1" if codec.startswith("hevc") else "avc1",
-                           "-movflags", "+faststart", str(out)], check=True)
+    hevc = p["codec"] == "hevc"
+    enc = (["-c:v", "hevc_videotoolbox", "-profile:v", "main10" if p["ten_bit"] else "main", "-tag:v", "hvc1"] if hevc
+           else ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-tag:v", "avc1"])
+    mbps = max(4, round(p["bps"] / 1_000_000))
+    subprocess.run(args + enc + ["-b:v", f"{mbps}M", "-maxrate", f"{int(mbps * 1.4)}M", "-bufsize", f"{mbps * 2}M",
+                                 "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                                 "-movflags", "+faststart", str(out)], check=True, capture_output=True)
 
 
 def _embed(video: Path, cover: Path, out: Path) -> None:
@@ -85,14 +100,17 @@ def apply(L: Layout, cfg: dict, exported: Path) -> Path | None:
     if cover is None:
         return None
     tmp = exported.with_name(exported.stem + ".tmp" + exported.suffix)
-    src = exported
-    if (cfg.get("output") or {}).get("cover_intro"):
-        _with_intro(exported, cover, tmp)
-        src = tmp
     final_tmp = exported.with_name(exported.stem + ".cover" + exported.suffix)
-    _embed(src, cover, final_tmp)
-    final_tmp.replace(exported)
-    tmp.unlink(missing_ok=True)
+    try:
+        src = exported
+        if (cfg.get("output") or {}).get("cover_intro"):
+            _with_intro(exported, cover, tmp)
+            src = tmp
+        _embed(src, cover, final_tmp)
+        final_tmp.replace(exported)
+    finally:                                              # never leave half-made files in exports/
+        tmp.unlink(missing_ok=True)
+        final_tmp.unlink(missing_ok=True)
     copy = exported.with_name(f"{exported.stem}-cover{cover.suffix.lower()}")
     shutil.copy2(cover, copy)
     return copy

@@ -96,10 +96,11 @@ def measure_loudness(video_path: Path) -> dict[str, str] | None:
     return data
 
 
-def apply_loudnorm_two_pass(
+def _loudnorm(
     input_path: Path,
     output_path: Path,
     preview: bool = False,
+    trim_db: float = 0.0,
 ) -> bool:
     """Run two-pass loudnorm on input_path, write normalized copy to output_path.
 
@@ -112,7 +113,7 @@ def apply_loudnorm_two_pass(
     if preview:
         # One-pass approximation — faster, slightly less accurate.
         filter_str = (f"loudnorm=I={LOUDNORM_I}:TP={LOUDNORM_TP}:LRA={LOUDNORM_LRA},"
-                      "alimiter=limit=0.85:attack=1:release=50:level=disabled")
+                      "alimiter=limit=0.85:attack=1:release=50:level=disabled" + _trim(trim_db))
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-nostats",
             "-i", str(input_path),
@@ -131,7 +132,7 @@ def apply_loudnorm_two_pass(
     measurement = measure_loudness(input_path)
     if measurement is None:
         print("  loudnorm measurement failed — falling back to 1-pass")
-        return apply_loudnorm_two_pass(input_path, output_path, preview=True)
+        return _loudnorm(input_path, output_path, preview=True, trim_db=trim_db)
 
     print(f"    measured: I={measurement['input_i']} LUFS  "
           f"TP={measurement['input_tp']}  LRA={measurement['input_lra']}")
@@ -145,6 +146,7 @@ def apply_loudnorm_two_pass(
         f":offset={measurement['target_offset']}"
         f":linear=true,"
         "alimiter=limit=0.85:attack=1:release=50:level=disabled"   # -1.4 dBFS sample peak: room for inter-sample peaks under -1 dBTP
+        + _trim(trim_db)
     )
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-nostats",
@@ -158,6 +160,32 @@ def apply_loudnorm_two_pass(
     print(f"  loudnorm pass 2: normalizing → {output_path.name}")
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     return True
+
+def _trim(db: float) -> str:
+    return f",volume={db:.2f}dB" if db < -0.005 else ""
+
+
+def true_peak(path: Path) -> float | None:
+    """The file's true peak in dBTP (ffmpeg ebur128, 4× oversampled)."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "ebur128=peak=true",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    m = re.findall(r"Peak:\s*(-?[0-9.]+|-inf)\s*dBFS", r.stderr)
+    return float(m[-1]) if m and m[-1] != "-inf" else None
+
+
+def apply_loudnorm_two_pass(input_path: Path, output_path: Path, preview: bool = False) -> bool:
+    """Loudness-normalize, then make sure the true peak is under the limit: when the limiter (which works on samples)
+    lets an inter-sample peak through, run again from the same input a little quieter. The film never ships over."""
+    ok = _loudnorm(input_path, output_path, preview=preview)
+    trim = 0.0
+    for _ in range(2):
+        tp = true_peak(output_path)
+        if tp is None or tp <= LOUDNORM_TP - 0.05:
+            break
+        trim += LOUDNORM_TP - 0.3 - tp
+        print(f"  true peak {tp:+.1f} dBTP is over {LOUDNORM_TP:.1f}: lowering by {-trim:.1f} dB")
+        ok = _loudnorm(input_path, output_path, preview=preview, trim_db=trim)
+    return ok
 
 
 

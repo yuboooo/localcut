@@ -732,7 +732,16 @@ final class Store: ObservableObject {
     /// What the self-check failed on, in plain lines (shown in the Export sheet).
     @Published var exportFailures: [String] = []
 
-    func export() async {
+    /// Why the last export stopped, in one sentence (the details are in exportLog).
+    var exportReason: String {
+        let lines = exportLog.filter { !$0.hasPrefix("▸") && !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if let e = lines.last(where: { $0.contains("Error:") || $0.hasPrefix("error") || $0.contains("failed") }) {
+            return e.components(separatedBy: "Error: ").last ?? e
+        }
+        return lines.last ?? "The last step didn't finish."
+    }
+
+    func export(force: Bool = false) async {
         guard let editDir, !exporting else { return }
         exporting = true; exportDone = nil; exportLog = []
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Exporting video")
@@ -741,7 +750,8 @@ final class Store: ObservableObject {
         let steps: [(String, [String])] = [
             ("Making the full-quality video", ["render", "--final", "--cut", cut, "--edit-dir", editDir]),
             ("Checking it", ["verify", "--cut", cut, "--edit-dir", editDir]),
-            ("Putting it in your exports folder", ["deliver", "--cut", cut, "--edit-dir", editDir, "--render", "__NEWEST__"]),
+            ("Putting it in your exports folder", ["deliver", "--cut", cut, "--edit-dir", editDir, "--render", "__NEWEST__"]
+                + (force ? ["--accept-rules"] : [])),
         ]
         var ok = true
         for (label, var args) in steps {
