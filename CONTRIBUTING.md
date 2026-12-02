@@ -26,6 +26,13 @@ app/build.sh --install                 # if you touch the Mac app (macOS 26 + Xc
 Requirements: macOS on Apple Silicon (MLX + VideoToolbox), Homebrew `ffmpeg-full`, Python 3.12 via `uv`; for the
 Mac app, macOS 26 and Xcode.
 
+Recording app walkthroughs (README demos): `LOCALCUT_DEMO=<script.json>` runs the app in demo mode — a fixed window
+frame, no "last project", the agent panel starts hidden, the agent's status line shows only the model name — and
+executes the script's steps (`app/Sources/Localcut/Demo.swift` lists them), writing `MARK <name>` lines to
+`$LOCALCUT_SNAPSHOT/trace.txt` for a recorder to sync on. `LOCALCUT_DEMO_FORBIDDEN=word,word` keeps the agent panel
+hidden while any of those words is on its screen. Use a throwaway `LOCALCUT_HOME` / `LOCALCUT_SCAN_ROOT` so no
+personal projects or styles appear, and `LOCALCUT_REPO=<symlink>` so the repository's path shows under a neutral name.
+
 ## Ground rules (please keep these)
 1. **Local-first, privacy-first.** No code path may upload footage, audio, transcripts or frames. New network
    access (model downloads, music) must be explicit, documented, and asked of the user by the agent.
