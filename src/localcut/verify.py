@@ -136,13 +136,17 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     ranges = edl["ranges"]
     cuts = [(r.get("_t", 0.0), ranges[i - 1].get("beat", ""), r.get("beat", "")) for i, r in enumerate(ranges) if i]
     total = float(edl["total_duration_s"])
+    # a cover opening comes before the film's 0:00 (render.py records it): every check is on the film's own time
+    lead = float((edl.get("_intro") or {}).get("lead", 0.0))
 
     # 1. duration / format
     info = probe(render)
     v = next(s for s in info["streams"] if s["codec_type"] == "video")
     a = next((s for s in info["streams"] if s["codec_type"] == "audio"), None)
     vd = float(v["duration"])
-    (ok if abs(vd - total) <= 0.05 else fail)(f"video {vd:.3f}s vs EDL {total:.3f}s (Δ {vd - total:+.3f}s)")
+    fd = vd - lead
+    (ok if abs(fd - total) <= 0.05 else fail)(f"video {fd:.3f}s vs EDL {total:.3f}s (Δ {fd - total:+.3f}s)"
+                                              + (f", after a {lead:.1f}s cover opening" if lead else ""))
     if a is not None:
         ad = float(a["duration"])
         (ok if abs(ad - vd) <= 0.12 else fail)(f"audio {ad:.3f}s vs video {vd:.3f}s")
@@ -152,8 +156,8 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
                  f"{v.get('r_frame_rate')} fps, {int(info['format'].get('bit_rate', 0)) / 1e6:.0f} Mbps")
 
     # 2. pops at cuts
-    y = audio(render)
     sr = 48000
+    y = audio(render)[int(round(lead * sr)):]
     pops = []
     for t, _, _ in cuts:
         w = y[int((t - 0.012) * sr):int((t + 0.012) * sr)]
@@ -261,14 +265,14 @@ def run(render: Path, edit: Path, draft: bool, edl_path: Path | None = None) -> 
     pairs = []
     for i, (t, a_lab, b_lab) in enumerate(cuts):
         fa, fb = vdir / f"cut{i:02d}a.jpg", vdir / f"cut{i:02d}b.jpg"
-        frame(render, t - 0.08, fa, 240)
-        frame(render, t + 0.05, fb, 240)
+        frame(render, lead + t - 0.08, fa, 240)
+        frame(render, lead + t + 0.05, fb, 240)
         pairs.append((f"#{i + 1} {t:.1f}s {a_lab[:16]} → {b_lab[:16]}", fa, fb))
     sheet(pairs, vdir / "cuts.jpg")
     caps = []
     for j, c in enumerate(edl.get("captions", [])):
         fc = vdir / f"cap{j:02d}.jpg"
-        frame(render, (c["start"] + c["end"]) / 2, fc, 480)
+        frame(render, lead + (c["start"] + c["end"]) / 2, fc, 480)
         caps.append((f"{c['style']} {c['start']:.1f}s", fc))
     grid(caps, vdir / "captions.jpg")
 

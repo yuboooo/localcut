@@ -282,6 +282,8 @@ def _inputs(L: Layout, cut: str, cfg: dict, plan: dict | None) -> list[str]:
         paths += [Path(m["path"]), L.beats_json(cfg["music"].get("file") or m["path"])]
     for o in film.get("overlays", []):
         paths += [Path(f) for f in o.get("frames", [])]
+    if film.get("intro"):
+        paths.append(Path(film["intro"]["cover"]))
     for r in film.get("ranges", []):
         if r.get("window"):
             paths.append(Path(r["window"]["frame"]))
@@ -352,7 +354,8 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
         cv = _canvas(cfg)
         try:
             plan["film"] = film.film_plan(L, edl, (int(cv["width"]), int(cv["height"])),
-                                          fps=str(cfg["output"].get("fps", "30000/1001")))
+                                          fps=str(cfg["output"].get("fps", "30000/1001")),
+                                          intro=film.intro_for(L, cfg))
         except Exception as e:                                  # noqa: BLE001 — never block editing on the preview
             plan["film"] = None
             print(f"film plan: {e}", file=sys.stderr)

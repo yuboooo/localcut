@@ -226,8 +226,9 @@ def main(argv: list[str] | None = None) -> None:
     if not engine:
         sys.exit("the film engine isn't built — needs macOS 26 + Xcode; run: app/build.sh --install "
                  "(or: cd app && swift build -c release --product localcut-engine)")
-    render_with_engine(engine, edl, L, cfg, out_path, args)
-    _finish(edl, L, out_path)
+    intro = render_with_engine(engine, edl, L, cfg, out_path, args)
+    # the snapshot records the cover opening, so verify and deliver know the film starts `lead` seconds in
+    _finish({**edl, "_intro": intro} if intro else edl, L, out_path)
 
 
 ENGINE_TRIES = 3
@@ -275,16 +276,16 @@ def _run_engine(cmd: list[str]) -> tuple[bool, str]:
     return code == 0, (err or f"exit {code}")
 
 
-def render_with_engine(engine: str, edl: dict, L: Layout, cfg: dict, out_path: Path, args) -> None:
+def render_with_engine(engine: str, edl: dict, L: Layout, cfg: dict, out_path: Path, args) -> dict | None:
     """Render with the film engine: the same composition the Mac app previews (picture, colour, graphics,
     subtitles, sound), hardware-encoded; then the usual two-pass loudness normalization."""
-    from .film import film_plan
+    from .film import film_plan, intro_for
     portrait = cfg["output"].get("orientation") == "portrait"
     long_, short = (1280, 720) if args.draft else (OUTPUT["long"], OUTPUT["short"])
     size = (short, long_) if portrait else (long_, short)
     fps = args.fps or str(cfg["output"].get("fps", "30000/1001"))
     plan = film_plan(L, edl, size, fps=fps, music=not args.no_music, subtitles=not args.no_subtitles,
-                     strict=True)
+                     strict=True, intro=intro_for(L, cfg))
     if plan.get("skipped_filters"):
         print(f"  note: the film engine has no equivalent of {', '.join(plan['skipped_filters'])} — skipped")
     plan_path = L.plan_dir(edl.get("cut", DEFAULT_CUT)) / "film.json"
@@ -315,6 +316,8 @@ def render_with_engine(engine: str, edl: dict, L: Layout, cfg: dict, out_path: P
         print("loudness normalization → social-ready (-14 LUFS / -1 dBTP / LRA 11)")
         apply_loudnorm_two_pass(raw, out_path, preview=args.draft)
         raw.unlink(missing_ok=True)
+    return plan.get("intro")
+
 
 
 def _finish(edl: dict, L: Layout, out_path: Path) -> None:

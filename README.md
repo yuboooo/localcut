@@ -421,7 +421,8 @@ localcut open                     # open the current project in it (or drop a fo
   `covers/` (ask your agent for options — new ones show up by themselves; hover one to look at it full size or show it
   in Finder, *Open Folder* opens `covers/`), the current frame, or none; it is embedded in
   the video (Finder, Quick Look, AirDrop show it before playing) and saved next to it for uploads; optionally the film
-  also opens on it for 0.5 s, for chat apps that show the first frame. Rule problems (a shot used twice) are shown **before** anything
+  also opens on it for 0.5 s, for chat apps that show the first frame — drawn by the film engine, so you see it in the
+  preview and the export doesn't need a second encode. Rule problems (a shot used twice) are shown **before** anything
   is rendered, with *allow it in this project* or *ask the agent to fix it*; technical quality (true peak, sync) is the
   renderer's job, not a question for you. If an export still stops, the sheet says why in one sentence (*Details* has the log).
 
