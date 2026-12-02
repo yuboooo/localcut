@@ -75,9 +75,12 @@ add one when you add an app feature an agent should be able to check.
 
 ## Pull requests
 - One focused change per PR; link the issue / TODO item.
-- Include tests (unit tests for logic, a `TestClient` test for review-app routes).
+- Include tests (unit tests for logic; for app changes, say how you tried it — see "Checking app changes").
 - Describe how you verified it — e.g. quickstart rendered + `localcut verify` 0 FAIL, and which render settings.
 - Update the docs in the same PR (rule 10) and list in the description which ones you checked.
 
 ## License
-By contributing you agree that your contributions are licensed under the MIT License (see `LICENSE`).
+localcut is licensed under the GNU GPL v3.0 only (`LICENSE`); the author also offers commercial licences. So
+before a first pull request can be merged, please agree to the [Contributor License Agreement](CLA.md) — you keep
+the copyright to your work; it lets the project stay both open source and sustainable. Code copied from elsewhere
+must be GPLv3-compatible, and its notice goes into `THIRD_PARTY_NOTICES.md`.

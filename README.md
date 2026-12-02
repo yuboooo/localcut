@@ -476,7 +476,7 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 | `timeline_view.py` | `helpers/timeline_view.py` | CJK-capable font for word labels. |
 | `grade.py` | `helpers/grade.py` | VideoToolbox encoder. |
 | `skill/SKILL.md` | `SKILL.md` | Principles, hard rules, cut craft, grading, animation and anti-pattern sections adapted; tooling, configuration, workflow and memory rules rewritten for localcut. |
-| `tests/test_render_*.py` | `tests/` | Pointed at the package; unchanged otherwise (26 tests). |
+| `tests/test_render_args.py` | `tests/test_render_fps.py` | The `--fps` parsing tests (the rest of that file went with the ffmpeg pipeline in 0.5). |
 
 ### Written for localcut
 
@@ -489,7 +489,7 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 | `config.py` | Layered configuration with provenance; user area; ffmpeg discovery |
 | `planner.py` | cut list → frame-exact, music-synced EDL; repeat and shooting-order checks |
 | `layout.py`, `manage.py` | Project folder layout and naming; `status`, `deliver`, `clean` |
-| `verify.py` | Render self-check: segments, duration drift, A/V, pops, loudness, levels, bar alignment, contact sheets |
+| `verify.py` | Render self-check: duration drift, A/V, pops, loudness, levels, bar alignment, rules, contact sheets |
 | `scenes.py` | Proxy-accelerated shot detection, dense frames for long takes, contact sheets |
 | `beats.py` | Tempo, beats, downbeats, energy sections |
 | `subtitles.py` | Styled ASS: bilingual subtitles, titles, section / credit cards, readable halo |
@@ -519,5 +519,12 @@ in the same change), and how to propose a platform style. Good starting points:
 
 ## License
 
-MIT (see `LICENSE`). Portions derived from video-use © 2026 Browser Use, MIT — see `docs/LICENSE.video-use.txt`.
-Models and dependencies keep their own licenses (table above).
+Copyright (C) 2026 yuboooo. localcut is licensed under the **GNU General Public License v3.0 only** (`LICENSE`):
+use, change and share it freely; if you distribute a modified version, it must be GPLv3 too, with its source.
+Commercial licences (e.g. to ship localcut inside a closed product) are available — open an issue to ask.
+
+Versions up to and including 0.5.0 were published under MIT and stay available under MIT.
+
+Parts derived from video-use (© 2026 Browser Use, MIT) and SwiftTerm (MIT, in the Mac app) keep their notices —
+full texts in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models and dependencies keep their own licenses
+(table above).

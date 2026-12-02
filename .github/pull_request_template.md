@@ -15,6 +15,7 @@
 - [ ] Searched for the old behaviour and names — no stale description left
 
 ## Checklist
+- [ ] I have read and agree to the [localcut CLA](https://github.com/yuboooo/localcut/blob/main/CLA.md) (first contribution)
 - [ ] No footage / audio / transcripts leave the machine; source footage is never modified
 - [ ] Generic only: nothing from anyone's own footage, projects, names or paths
 - [ ] Agent-neutral (Claude Code and Codex); English everywhere

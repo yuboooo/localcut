@@ -12,6 +12,18 @@ rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Localcut "$APP/Contents/MacOS/localcut"
 cp .build/release/localcut-engine "$APP/Contents/MacOS/localcut-engine"   # the film engine `localcut render` uses
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# licenses travel with the app: localcut's own (GPLv3) and those of the code it includes (SwiftTerm, video-use);
+# Credits.html is what the standard "About localcut" window shows
+cp ../LICENSE "$APP/Contents/Resources/LICENSE.txt"
+cp ../THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
+{
+  echo '<html><body style="font: 11px -apple-system; white-space: pre-wrap">'
+  echo 'localcut — GNU General Public License v3.0 only. Commercial licences are available from the author.'
+  echo 'The full licence and the third-party notices are inside the app (Contents/Resources) and in the repository.'
+  echo ''
+  sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' ../THIRD_PARTY_NOTICES.md
+  echo '</body></html>'
+} > "$APP/Contents/Resources/Credits.html"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

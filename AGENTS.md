@@ -25,6 +25,9 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) ground rules. The ones agents most oft
 - **Generic only.** Nothing from anyone's own footage, projects, names or paths — not in code, tests, docs,
   examples or commit messages.
 - **Never touch source footage**; every path inside `edit/` comes from `layout.py`.
+- **License: GPL-3.0-only** (commercial licences too, so contributions need the CLA). Never copy code that isn't
+  GPLv3-compatible; when you copy compatible code (or bundle a library into the app), add its notice to
+  `THIRD_PARTY_NOTICES.md` and the README credits.
 
 ## Docs checklist — run it before every commit (local ones too)
 Each change touches people-facing docs (README, INSTALL, CONTRIBUTING, in-app text) **and** agent-facing docs
