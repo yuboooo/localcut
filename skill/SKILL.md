@@ -11,7 +11,8 @@ description: Local-first, conversation-driven video editing on Apple Silicon. Tr
 
 ## Software updates
 
-Inside the Mac app, leave launch checks and installation to the app. Use **Check for Updates…** to
+Inside the Mac app, leave launch checks and installation to the app. It checks in the background on every
+launch unless set to manual. Let active edits finish before restarting. Use **Check for Updates…** to
 schedule an approved release for next launch. The Software Update menu shows the installed version,
 last successful check and What’s New. Use `localcut update --status --json` for offline diagnostics.
 Let the updater prune old managed builds. Never delete its checkouts to free space. In a terminal, use `localcut update --check --json`.

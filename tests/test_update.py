@@ -40,12 +40,19 @@ def feed(path):
     return {"sha": SHA}
 
 
-def test_check_cache_force_and_approval(install, monkeypatch, capsys):
+def test_fresh_launch_and_approval(install, monkeypatch, capsys):
     monkeypatch.setattr(u, "request", feed)
     u.main(["--check", "--json"])
     assert json.loads(capsys.readouterr().out)["sha"] == SHA
-    monkeypatch.setattr(u, "request", lambda path: pytest.fail("unexpected request"))
-    assert u.latest(True)["latest"] == "1.10.0"
+    calls = []
+    def newer(path):
+        calls.append(path)
+        return {**feed(path), "tag_name": "v1.11.0"} if path == "/releases/latest" else {"sha": "b" * 40}
+    monkeypatch.setattr(u, "request", newer)
+    for flag in ("--startup", "--cached"):
+        u.main(["--check", flag, "--json"])
+        assert json.loads(capsys.readouterr().out)["latest"] == "1.11.0"
+    assert calls == ["/releases/latest", "/commits/v1.11.0"] * 2
     monkeypatch.setattr(u, "request", feed)
     with pytest.raises(SystemExit, match="2"):
         u.main(["--install", "b" * 40])
@@ -98,7 +105,7 @@ def test_install_and_rollback(install, monkeypatch, capsys):
     u.apply()
     assert u.CLI.resolve() == root / u.COMMAND and skill.resolve() == root / "skill"
     monkeypatch.setattr(u, "ROOT", root)
-    u.main(["--check", "--cached", "--json"])
+    u.main(["--check", "--startup", "--json"])
     assert not json.loads(capsys.readouterr().out)["available"]
     u.main(["--check", "--json"])
     assert json.loads(capsys.readouterr().out)["available"]
@@ -181,12 +188,32 @@ def test_status_is_offline_and_preserves_cached_time(install, monkeypatch, capsy
     monkeypatch.setattr(u, "request", feed)
     u.main(["--check", "--json"])
     first = json.loads(capsys.readouterr().out)["checkedAt"]
-    monkeypatch.setattr(u, "request", lambda path: pytest.fail("unexpected request"))
-    u.main(["--check", "--cached", "--json"])
-    assert json.loads(capsys.readouterr().out)["checkedAt"] == first
+    monkeypatch.setattr(u, "request", lambda path: (_ for _ in ()).throw(TimeoutError("offline")))
+    with pytest.raises(SystemExit, match="offline"):
+        u.main(["--check", "--startup", "--json"])
+    assert not capsys.readouterr().out
     u.main(["--status", "--json"])
     info = json.loads(capsys.readouterr().out)
     assert info == {"current": "1.9.0", "checkedAt": first}
+
+
+def test_deadline_covers_both_requests(install, monkeypatch):
+    alarms = []
+    monkeypatch.setattr(u.signal, "alarm", alarms.append)
+    original = u.signal.getsignal(u.signal.SIGALRM)
+
+    def slow_commit(path):
+        assert alarms == [3]
+        if path.startswith("/commits/"):
+            u.signal.raise_signal(u.signal.SIGALRM)
+        return feed(path)
+
+    monkeypatch.setattr(u, "request", slow_commit)
+    with pytest.raises(SystemExit, match="three seconds"):
+        u.main(["--check", "--startup", "--json"])
+    assert alarms == [3, 0]
+    assert u.signal.getsignal(u.signal.SIGALRM) == original
+    assert "checkedAt" not in u.status()
 
 
 def test_legacy_app_receipt_requires_completed_switch(install):

@@ -161,10 +161,12 @@ actor BackendServer {
     private struct Request: Encodable { let id: Int; let method: String; let args: [String: JSON] }
     private var proc: Process?
     private var input: FileHandle?
+    private var updating = false
     private var nextID = 1
     private var waiting: [Int: CheckedContinuation<Data, Error>] = [:]
 
     private func ensureRunning() throws {
+        guard !updating else { throw Backend.Failure(message: "Installing a software update.") }
         if let p = proc, p.isRunning { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Backend.executable)
@@ -188,7 +190,7 @@ actor BackendServer {
                 Task { await BackendServer.shared.received(line: line) }
             }
         }
-        p.terminationHandler = { _ in Task { await BackendServer.shared.died() } }
+        p.terminationHandler = { process in Task { await BackendServer.shared.died(process) } }
         try p.run()
         proc = p
         input = inPipe.fileHandleForWriting
@@ -209,7 +211,8 @@ actor BackendServer {
         }
     }
 
-    private func died() {
+    private func died(_ process: Process) {
+        guard proc === process else { return }
         proc = nil
         input = nil
         for (_, c) in waiting { c.resume(throwing: Backend.Failure(message: "the localcut back end stopped — retrying")) }
@@ -243,6 +246,20 @@ actor BackendServer {
         throw lastError ?? Backend.Failure(message: "localcut back end failed")
     }
 
+    /// Release the shared CLI activity lock without interrupting pending requests.
+    func pauseForUpdate() async -> Bool {
+        for _ in 0..<40 where !waiting.isEmpty { try? await Task.sleep(for: .milliseconds(25)) }
+        guard waiting.isEmpty, !Task.isCancelled else { return false }
+        updating = true
+        try? input?.close()
+        if let p = proc {
+            for _ in 0..<40 where p.isRunning { try? await Task.sleep(for: .milliseconds(25)) }
+            if p.isRunning { updating = false; return false }
+        }
+        return true
+    }
+
+    func resumeAfterUpdate() { updating = false }
     func stop() { proc?.terminate() }
 }
 

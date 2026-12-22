@@ -308,6 +308,23 @@ final class Store: ObservableObject {
         }
     }
 
+    var canInstallUpdate: Bool {
+        opening == nil && !saving && !exporting && !prepRunning && !engine.isPlaying &&
+        newProject == nil && !theater && NSApp.modalWindow == nil && AppDelegate.shared?.window?.attachedSheet == nil
+    }
+
+    func pauseForUpdate() {
+        maintenance.stop()
+        watchTimer?.invalidate()
+        agent.stop()
+    }
+
+    func resumeAfterUpdate() {
+        guard editDir != nil else { return }
+        startWatching()
+        maintenance.begin(self, new: false)
+    }
+
     /// Back to the project gallery.
     func closeProject() {
         maintenance.stop()

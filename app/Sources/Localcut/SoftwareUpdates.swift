@@ -20,7 +20,7 @@ struct UpdateStatus: Decodable {
 @MainActor
 protocol UpdateProvider {
     func status() async throws -> UpdateStatus
-    func check(cached: Bool) async throws -> ReleaseCheck
+    func check(startup: Bool) async throws -> ReleaseCheck
     func installAndRestart(_ release: ReleaseCheck,
                            progress: @escaping @MainActor @Sendable (String) -> Void) async throws
 }
@@ -34,8 +34,8 @@ struct SourceUpdates: UpdateProvider {
         try await Backend.json(UpdateStatus.self, ["update", "--status", "--json"])
     }
 
-    func check(cached: Bool) async throws -> ReleaseCheck {
-        let args = ["update", "--check", "--json"] + (cached ? ["--cached"] : [])
+    func check(startup: Bool) async throws -> ReleaseCheck {
+        let args = ["update", "--check", "--json"] + (startup ? ["--startup"] : [])
         return try JSONDecoder().decode(ReleaseCheck.self, from: await Backend.run(args))
     }
 
@@ -112,7 +112,14 @@ final class SoftwareUpdates: ObservableObject {
         }
     }
 
-    func launch() async {
+    private var interacted = false
+
+    func launch(store: Store) async {
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel]) { [weak self] event in
+            self?.interacted = true
+            return event
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         if let info = try? await provider.status(), info.current == version {
             lastCheck = info.checkedAt.map(Date.init(timeIntervalSince1970:))
             let defaults = UserDefaults.standard
@@ -121,16 +128,16 @@ final class SoftwareUpdates: ObservableObject {
                 defaults.set(commit, forKey: "seenReleaseCommit")
             }
         }
-        await check(startup: true)
+        await check(startup: true, store: store)
     }
 
-    func check(startup: Bool) async {
+    func check(startup: Bool, store: Store? = nil) async {
         guard !busy, !startup || mode != "manual" || UserDefaults.standard.string(forKey: "approvedUpdate") != nil else { return }
         busy = true
         defer { busy = false; installing = false }
         let defaults = UserDefaults.standard
         do {
-            let release = try await provider.check(cached: startup && defaults.string(forKey: "approvedUpdate") == nil)
+            let release = try await provider.check(startup: startup && defaults.string(forKey: "approvedUpdate") == nil)
             if let checked = release.checkedAt { lastCheck = Date(timeIntervalSince1970: checked) }
             guard release.available, let latest = release.latest, let sha = release.sha else {
                 if !startup { notice("No newer stable release found", "Installed version \(release.current)") }
@@ -140,6 +147,13 @@ final class SoftwareUpdates: ObservableObject {
             if startup && mode == "manual" && !approved {
                 defaults.removeObject(forKey: "approvedUpdate")
                 return
+            }
+            if let store {
+                // The project opens independently. Never restart over new user input or active work.
+                while store.opening != nil && !interacted && !Task.isCancelled {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard !interacted, !Task.isCancelled, store.canInstallUpdate else { return }
             }
             if !startup || (!approved && mode != "automatic") {
                 let alert = NSAlert()
@@ -161,16 +175,26 @@ final class SoftwareUpdates: ObservableObject {
                     return
                 }
             }
-            defaults.removeObject(forKey: "approvedUpdate")
+            guard let store, store.canInstallUpdate else { return }
             target = latest
             stage = "Confirming release"
             installing = true
+            store.pauseForUpdate()
+            guard await BackendServer.shared.pauseForUpdate() else {
+                store.resumeAfterUpdate()
+                return
+            }
+            defaults.removeObject(forKey: "approvedUpdate")
             try await provider.installAndRestart(release) { [weak self] message in
                 self?.stage = message
             }
             installing = false
             NSApp.terminate(nil)
         } catch {
+            if installing {
+                await BackendServer.shared.resumeAfterUpdate()
+                store?.resumeAfterUpdate()
+            }
             if !startup || installing { notice("Software Update", error.localizedDescription) }
         }
     }
@@ -180,5 +204,18 @@ final class SoftwareUpdates: ObservableObject {
         alert.messageText = title
         alert.informativeText = message
         alert.runModal()
+    }
+}
+
+struct UpdateProgress: View {
+    @ObservedObject var updates: SoftwareUpdates
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Updating localcut to " + updates.target).font(.title2.bold())
+            ProgressView().progressViewStyle(.linear).frame(width: 320)
+            Text(updates.stage + "…").font(.headline)
+            Text("This may take a few minutes. Your project will open after restart.")
+                .foregroundStyle(.secondary)
+        }
     }
 }

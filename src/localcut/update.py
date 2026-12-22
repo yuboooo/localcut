@@ -1,4 +1,4 @@
-"""Stable GitHub releases for source installs. Never run a pull or install into the active checkout."""
+"""Fresh GitHub checks at launch and offline status for source installs. Never run a pull or install into the active checkout."""
 from __future__ import annotations
 
 import argparse
@@ -53,16 +53,9 @@ def save(path, data):
     os.replace(f.name, path)
 
 
-def latest(cached=False):
+def latest():
+    # Keep successful results for offline status only. A launch always contacts GitHub.
     cache = STATE / f"latest-{version(ROOT)}.json"
-    if cached:
-        try:
-            if 0 <= time.time() - cache.stat().st_mtime < 86400:
-                data = json.loads(cache.read_text())
-                if isinstance(data, dict):
-                    return data
-        except (OSError, ValueError):
-            pass
     try:
         release = request("/releases/latest")
     except HTTPError as e:
@@ -343,12 +336,13 @@ def main(argv):
     mode.add_argument("--check", action="store_true", help="refresh stable release information")
     mode.add_argument("--rollback", action="store_true", help="restore the previous installation")
     mode.add_argument("--install", metavar="SHA", help="install only this approved latest release commit")
-    p.add_argument("--cached", action="store_true", help="allow a 24-hour cache for startup checks")
+    p.add_argument("--startup", action="store_true", help="check on launch, skipping a rolled-back build")
+    p.add_argument("--cached", dest="startup", action="store_true", help=argparse.SUPPRESS)  # older apps
     p.add_argument("--json", action="store_true", help="machine-readable check result")
     p.add_argument("--app", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
-    if args.cached and not args.check:
-        p.error("--cached requires --check")
+    if args.startup and not args.check:
+        p.error("--startup requires --check")
     if args.status:
         info = status()
         if args.json:
@@ -365,16 +359,20 @@ def main(argv):
             print("Restored the previous installation. Restart your agent.")
             return
         current = version(ROOT)
-        # Bound DNS and slow responses as well as individual socket reads at launch.
-        if args.cached:
-            signal.alarm(8)
+        # One deadline covers DNS, the release request and the optional commit lookup.
+        if args.check:
+            def expired(signum, frame):
+                raise TimeoutError("GitHub did not respond within three seconds.")
+            previous = signal.signal(signal.SIGALRM, expired)
+            signal.alarm(3)
         try:
-            release = latest(args.cached)
+            release = latest()
         finally:
-            if args.cached:
+            if args.check:
                 signal.alarm(0)
+                signal.signal(signal.SIGALRM, previous)
         available = number(release.get("latest", current)) > number(current)
-        if args.cached and available and (STATE / "rolled-back.json").exists():
+        if args.startup and available and (STATE / "rolled-back.json").exists():
             available = release.get("sha") != json.loads((STATE / "rolled-back.json").read_text())
         if args.json:
             checked = (STATE / f"latest-{current}.json").stat().st_mtime

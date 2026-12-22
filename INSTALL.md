@@ -96,8 +96,12 @@ Preserve the original agent choices and omit `--app` for CLI-only installs. Keep
 
 The installed app asks before building a stable release. Automatic installation is opt-in under
 **localcut → Software Update**. Launch checks query GitHub for release metadata, without project data,
-and cache successful checks for 24 hours. **Check for Updates…** bypasses the cache. Approval during
+on every launch while the editor opens. Checks have a three-second network deadline. Saved metadata
+is for offline status only. **Check for Updates…** runs a fresh check on demand. Approval during
 editing applies to that commit on next launch. Choose **Check Manually** to disable routine checks.
+Earlier builds through 0.6.1 may still reuse a result for 24 hours. Run `localcut update --check` before
+reopening one of those builds to refresh it immediately. Automatic installation is deferred if you
+interact with the editor during startup or a project task is active.
 
 Run `localcut update --status` to inspect the version and last successful check offline. Add `--json` for
 automation. The optional `checkedAt` field is Unix time. Progress goes to stderr during installation.

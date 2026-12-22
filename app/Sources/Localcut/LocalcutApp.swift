@@ -163,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func openPanel(newProject: Bool = false) {
-        guard !SoftwareUpdates.shared.busy else { return }
+        guard !SoftwareUpdates.shared.installing else { return }
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false
         p.prompt = newProject ? "Choose" : "Open"
@@ -174,23 +174,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct RootView: View {
     @ObservedObject private var updates = SoftwareUpdates.shared
-    @State private var ready = false
+    @State private var started = false
     @EnvironmentObject var store: Store
     var body: some View {
         ZStack {
             Group {
-                if !ready {
-                    if updates.installing {
-                        VStack(spacing: 14) {
-                            Text("Updating localcut to " + updates.target).font(.title2.bold())
-                            ProgressView().progressViewStyle(.linear).frame(width: 320)
-                            Text(updates.stage + "…").font(.headline)
-                            Text("This may take a few minutes. Your project will open after restart.")
-                                .foregroundStyle(.secondary)
-                        }
-                    } else {
-                        ProgressView("Checking for updates…")
-                    }
+                if updates.installing {
+                    UpdateProgress(updates: updates)
                 } else if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
             }
             .opacity(store.theater ? 0 : 1)
@@ -208,13 +198,13 @@ struct RootView: View {
         .sheet(item: $store.newProject) { info in NewProjectSheet(info: info).environmentObject(store) }
         .sheet(isPresented: $store.showShortcuts) { ShortcutsPanel() }
         .task {
-            guard !ready else { return }
+            guard !started else { return }
+            started = true
             let env = ProcessInfo.processInfo.environment
             if !Demo.active, env["LOCALCUT_SELFTEST"] == nil, env["LOCALCUT_SNAPSHOT"] == nil,
                env["LOCALCUT_BIN"] == nil, SourceUpdates.installed {
-                await updates.launch()
+                Task { await updates.launch(store: store) }
             }
-            ready = true
             let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
             if let dir = args.first { await store.open(dir) }
             else if Demo.active { await Demo.run(store) }

@@ -37,7 +37,7 @@ at any time.
 **Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
 or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
 
-> Status: 0.6.1, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
+> Status: 0.6.2, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
 > and a synthetic quickstart. macOS on Apple Silicon only.
 
 ---
@@ -381,14 +381,15 @@ Naming rules:
 
 ## Mac app
 
-On launch, the standard installation checks before loading a project. Successful GitHub checks are cached
-for 24 hours. A failed check lets you keep working offline. **Update & Restart** builds the release locally,
+Each launch checks GitHub in the background while the project opens, unless you select **Check Manually**.
+The release and commit requests share a three-second deadline. If the check fails, the editor stays usable
+offline. If you start working or the editor is busy, startup installation waits until a later launch. **Update & Restart** builds the release locally,
 checks the app and dependencies, then reopens localcut. **Later** keeps the current version.
 **Check for Updates…** refreshes immediately and lets you approve an install for the next launch without
 interrupting your edit. Restart existing terminal agent sessions to load the new skill.
 
-**localcut → Software Update** shows the installed version and last successful check. Reusing cached
-results keeps the original time. Open **What’s New…** for offline highlights and a link to the full release.
+**localcut → Software Update** shows the installed version and last successful check. Offline status keeps
+the original check time. Saved results never suppress the next launch check. Open **What’s New…** for offline highlights and a link to the full release.
 After a managed upgrade those highlights appear once on launch. The version starting the update displays
 progress, so upgrades from 0.6.0 retain the original progress screen until restart. Starting with 0.6.1
 you can follow the download, dependency setup, compilation, verification, installation and cleanup.

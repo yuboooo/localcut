@@ -1,5 +1,3 @@
-Follow each step of your next update, from downloading the release to verifying the app and restarting.
+LocalCut now checks GitHub on every launch while your project opens. A three-second timeout keeps offline checks short. You can still choose Check Manually in Software Update.
 
-Open localcut → Software Update to see your installed version, last successful check and these notes, even offline.
-
-After a successful update, localcut keeps the current build and its rollback copy. Older managed builds are cleaned up when safe. Your original checkout stays in place.
+Automatic installs keep your existing preference. If you start editing or the project is busy, LocalCut leaves your session running and checks again next time.
