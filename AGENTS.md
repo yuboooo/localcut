@@ -33,7 +33,7 @@
 
 ## Source releases
 Keep update policy in SoftwareUpdates and distribution behind UpdateProvider. The source provider calls
-`localcut update` outside any project. Keep `--status` offline. Refresh app/Resources/WhatsNew.txt
+`localcut update` outside any project. Keep `--status` offline and launch checks fresh with a single three-second network deadline. Refresh app/Resources/WhatsNew.txt
 when releasing. Verify progress, rollback and pruning in disposable installations. Never update a user's
 development checkout in place. See CONTRIBUTING.md for the stable version contract.
 

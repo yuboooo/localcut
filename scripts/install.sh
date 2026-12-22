@@ -89,7 +89,7 @@ if ((APP)); then
   echo "Existing projects check local analysis on open. Optional idle agent review is off by default."
 fi
 
-echo "Use localcut update --status offline or localcut update --check for stable releases. The installed app asks before updating."
+echo "Use localcut update --status offline or localcut update --check for stable releases. The app checks in the background at launch and asks before installing by default."
 say "verify"
 "$REPO/.venv/bin/localcut" doctor
 echo
