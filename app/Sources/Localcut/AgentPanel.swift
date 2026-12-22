@@ -163,6 +163,10 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
         text.components(separatedBy: CharacterSet.controlCharacters.union(.newlines)).joined(separator: " ")
     }
 
+    func isRunning(_ kind: AgentKind, in directory: String) -> Bool {
+        running && self.kind == kind && startedFor == directory
+    }
+
     /// Serialize submissions so a slow status lookup cannot reorder requests or reach a new session.
     func say(_ text: String) {
         guard running, let dir = startedFor else { return }

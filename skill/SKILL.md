@@ -210,9 +210,11 @@ engines (`npx` HyperFrames / Remotion), fonts. Never upload footage or transcrip
 ## Editing Notebook
 
 In the app (⇧⌘J), users can browse saved observations, play their sources, compare outlines and review
-preferences. Empty tabs and the AI actions menu prepare the same editable requests.
-Notebook requests authorize only the requested notebook work. A draft in the input field has
-not been sent. All commands below accept `--edit-dir DIR`. Use the user's language for creative content.
+preferences. Empty tabs and the AI actions menu send requests directly to chat, independently of editor drafts.
+Notebook requests authorize only the requested notebook work. Leave cuts unchanged. For footage analysis,
+inspect relevant frames and sound, separate evidence from interpretation and save linked observations.
+For outlines, check or gather supporting observations and save a new alternative with purpose and uncertainty.
+For editing style, weigh reversals and counterexamples and propose supported preferences without approving them. All commands below accept `--edit-dir DIR`. Use the user's language for creative content.
 
 Use confirmed preferences from the brief and relevant handwritten project or user notes. Consult
 `localcut taste active` for missing, truncated or changed context. This compact view excludes pending items and feedback. Use `localcut taste list` for review. Apply only confirmed preferences relevant to this scene. Current instructions win, then project-specific preferences,

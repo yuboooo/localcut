@@ -147,14 +147,14 @@ private enum Page: String, CaseIterable {
         }
     }
 
-    var prompt: String {
+    func request(cut: String) -> String {
         switch self {
         case .observations:
-            return "Use localcut insights list and inspect to explore this project's footage. Check relevant source frames and sound where supported. Save grounded observations with localcut insights put, separating evidence from interpretation. Summarize coverage and uncertainty. Leave the cut unchanged."
+            return "Analyze this project's footage and save observations linked to the source clips in Editing Notebook. Leave the timeline unchanged."
         case .stories:
-            return "Use localcut insights search and inspect the supporting footage as needed. Propose an event sequence grounded in current observations, saving it as a new localcut story outline with purpose and uncertainty. Explain the choices. Leave the cut unchanged."
+            return "Create a new story outline for cut \(cut) in Editing Notebook. Ground it in the footage and link it with --cut \(cut). Leave the timeline unchanged."
         case .preferences:
-            return "Review localcut feedback for the current cut and localcut taste list. Consider reversals, passive retention and counterexamples. If a pattern is supported, use localcut taste propose with real batch IDs, context and reasons. Leave approvals, preferences and the cut unchanged."
+            return "Review my editing style using feedback for cut \(cut). Suggest supported preferences in Editing Notebook for me to review. Leave approvals and the timeline unchanged."
         }
     }
 }
@@ -197,27 +197,32 @@ struct EditingNotebook: View {
         }
     }
 
-    private var draftBlocker: String? {
-        if store.drawingActive { return "Finish drawing first." }
-        if !store.askDraft.isEmpty { return "Finish your current draft first." }
-        return nil
-    }
+    @State private var sending = false
+    @State private var chatUnavailable = false
 
-    private func draft(_ action: Page) {
-        guard draftBlocker == nil, !busy else { return }
-        store.askDraft = action.prompt
-        if action == .stories {
-            store.askDraft += " For this version use localcut story put NAME --cut \(store.cut). Give the outline a concise title describing the story. Leave out the project name, film title and version label."
-        }
+    private func openChat() {
         store.command = .showClaude
         dismiss()
     }
 
+    private func send(_ action: Page) {
+        guard !sending, !busy else { return }
+        guard let dir = store.editDir, let kind = store.agents.agent(for: dir),
+              store.agent.isRunning(kind, in: dir) else {
+            chatUnavailable = true
+            return
+        }
+        sending = true
+        store.writeContext(force: true)
+        store.agent.say(action.request(cut: store.cut))
+        openChat()
+    }
+
     private var actions: some View {
         Menu {
-            Section(draftBlocker ?? "Draft for \(store.agentName)") {
+            Section("Send to \(store.agentName)") {
                 ForEach(Page.allCases, id: \.self) { action in
-                    Button(action.actionTitle) { draft(action) }.disabled(draftBlocker != nil)
+                    Button(action.actionTitle) { send(action) }
                 }
             }
         } label: {
@@ -225,21 +230,21 @@ struct EditingNotebook: View {
         }
         .menuIndicator(.hidden)
         .frame(width: 36)
-        .help(draftBlocker ?? "AI actions · Prepare an editable draft for \(store.agentName)")
+        .help("AI actions · Send directly to \(store.agentName)")
     }
 
     private func emptyState(_ action: Page, title: String, icon: String, detail: String) -> some View {
         ContentUnavailableView {
             Label(title, systemImage: icon)
         } description: {
-            Text(draftBlocker ?? detail)
+            Text(detail)
         } actions: {
-            Button { draft(action) } label: {
+            Button { send(action) } label: {
                 Label(action.actionTitle, systemImage: "sparkles")
             }
             .buttonStyle(.bordered)
-            .disabled(busy || draftBlocker != nil)
-            .help(draftBlocker ?? "Prepare an editable draft for \(store.agentName)")
+            .disabled(busy || sending)
+            .help("Send directly to \(store.agentName)")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -280,6 +285,12 @@ struct EditingNotebook: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 768, idealWidth: 830, maxWidth: 1080, minHeight: 450, idealHeight: 556, maxHeight: 820)
+        .alert("Chat unavailable", isPresented: $chatUnavailable) {
+            Button("Open Chat") { openChat() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Nothing was sent. Connect your agent in the chat panel, then try again.")
+        }
         .onChange(of: store.editDir) { _, _ in dismiss() }
         .task(id: page) { store.engine.pause(); await load() }
         .sheet(item: $playing) { ClipPlayer(note: $0) }

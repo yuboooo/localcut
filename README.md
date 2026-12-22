@@ -427,8 +427,9 @@ or evidence. Turning recording off hides the review. Pending preferences are rev
 
 Open the book in the toolbar or choose **localcut → Editing Notebook**. An empty tab offers **Analyze Footage**,
 **Create Story Outline** or **Review My Editing Style**. With results on screen, use the sparkles menu
-in the header to choose any of these actions. Each prepares an editable draft in the editor and leaves
-sending to you. After the agent finishes, reopen the notebook or click Refresh. The agent supplies
+in the header to choose any of these actions. Choosing an action sends it directly to the current project’s agent
+and opens the right-hand chat panel. Your draft below the film stays intact. If chat is disconnected,
+connect the agent and choose the action again. After the agent finishes, reopen the notebook or click Refresh. The agent supplies
 observations, interpretations, narrative choices and suggestions during relevant work. Localcut validates references,
 plays source intervals and stores decisions. Opening a tab does not call a model.
 
