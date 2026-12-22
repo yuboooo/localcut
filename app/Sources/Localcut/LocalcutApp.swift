@@ -227,6 +227,21 @@ enum Debug {
             store.command = .showClaude
             try? await Task.sleep(for: .milliseconds(650))
             snapshot(to: dir + "/both")
+            // Check title alignment after moving the actual script divider.
+            func editorSplit(_ view: NSView) -> NSSplitView? {
+                if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count == 3 { return split }
+                for child in view.subviews {
+                    if let match = editorSplit(child) { return match }
+                }
+                return nil
+            }
+            if let root = window.contentView, let split = editorSplit(root) {
+                let original = split.arrangedSubviews[0].frame.width
+                split.setPosition(350, ofDividerAt: 0)
+                try? await Task.sleep(for: .milliseconds(500))
+                snapshot(to: dir + "/resized")
+                split.setPosition(original, ofDividerAt: 0)
+            }
             store.command = .hideClaude
             try? await Task.sleep(for: .milliseconds(350))
             window.setFrame(NSRect(x: window.frame.minX, y: window.frame.minY, width: 960, height: 640), display: true)

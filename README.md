@@ -494,7 +494,7 @@ app/build.sh --install            # → ~/Applications/localcut.app   (Xcode)
 localcut open                     # open the current project in it (or drop a folder on the window)
 ```
 
-Click the project title at the top left to switch versions or open another project.
+Click the project title above the preview to switch versions or open another project.
 Hover for the full folder name. Click the alert count beside Script to read project warnings. Toggle Script with ⌃⌘S and the agent with ⌥⌘I.
 In a narrow window the two panels share space, so you can keep watching the film.
 Start typing below the film to reveal the conversation. Open the book for Editing Notebook,

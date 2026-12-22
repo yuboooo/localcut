@@ -13,15 +13,20 @@ struct EditorView: View {
     @State private var showClaude = UserDefaults.standard.bool(forKey: "showClaude")
     @State private var narrow = false
     @State private var showScript = true
+    private let previewInset: CGFloat = 16
+    @State private var scriptWidth: CGFloat = 288
+    @State private var titleOrigin: CGFloat = 0
+    private var scriptVisible: Bool { showScript && !(narrow && showClaude) }
     @State private var pps: Double = 14                  // timeline zoom (pixels per second)
     @FocusState private var playerFocused: Bool
 
     var body: some View {
         // Native splitters keep both panels resizable without adding their widths to the window.
         HSplitView {
-            if showScript && !(narrow && showClaude) {
+            if scriptVisible {
                 ScriptView(engine: engine)
                     .frame(minWidth: 270, idealWidth: 288, maxWidth: narrow ? 316 : 360, maxHeight: .infinity)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scriptWidth = $0 }
             }
             detail
                 .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
@@ -155,7 +160,7 @@ struct EditorView: View {
                         .onTapGesture { store.error = nil }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
+            .padding(.horizontal, previewInset).padding(.vertical, 10)
 
             Divider()
             VStack(spacing: 6) {
@@ -189,9 +194,13 @@ struct EditorView: View {
         ToolbarItem(placement: .navigation) {
             Button { toggleScript() } label: { Label("Script", systemImage: "sidebar.leading") }
                 .help("Show or hide script (⌃⌘S)")
-        }
+        }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .navigation) {
-            ProjectMenu(compact: narrow)
+            HStack(spacing: 0) {
+                ProjectMenu(compact: narrow)
+                    .padding(.leading, scriptVisible ? max(0, scriptWidth + 1 + previewInset - titleOrigin) : 6)
+            }
+            .background(TitleOrigin(x: $titleOrigin))
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .status) { PrepStatus() }
         ToolbarSpacer(.flexible, placement: .primaryAction)
@@ -244,6 +253,27 @@ struct EditorView: View {
     }
 }
 
+/// Toolbar items live outside the split view's coordinate space. Measure the system
+/// inset in window points so the title follows the divider even in full screen.
+private struct TitleOrigin: NSViewRepresentable {
+    @Binding var x: CGFloat
+
+    final class Probe: NSView {
+        var report: ((CGFloat) -> Void)?
+        override func layout() {
+            super.layout()
+            guard window != nil else { return }
+            let left = convert(bounds, to: nil).minX
+            DispatchQueue.main.async { [weak self] in self?.report?(left) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {
+        view.report = { if x != $0 { x = $0 } }
+    }
+}
+
 /// Window-title project switcher: recent projects (with their length) and Open….
 struct ProjectMenu: View {
     @EnvironmentObject var store: Store
@@ -261,44 +291,67 @@ struct ProjectMenu: View {
         return words.isEmpty ? raw : words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
-    var body: some View {
-        let project = store.state?.project
-        let cuts = project?.cuts ?? []
-        let fullTitle = project?.title ?? displayTitle
-        Menu {
-            if cuts.count > 1 {
-                Section("Versions") {
-                    ForEach(cuts, id: \.self) { cut in
-                        Button {
-                            if cut != store.cut { Task { await store.switchCut(cut) } }
-                        } label: {
-                            if cut == store.cut { Label(cut, systemImage: "checkmark") }
-                            else { Text(verbatim: cut) }
-                        }
-                    }
-                }
+    @ViewBuilder private var titleLabel: some View {
+        let cuts = store.state?.project.cuts ?? []
+        HStack(spacing: 7) {
+            Text(verbatim: displayTitle).font(.headline).truncationMode(.middle)
+            if cuts.count > 1 || store.cut != "main" {
+                Text(verbatim: store.cut).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                    .frame(maxWidth: compact ? 60 : 100, alignment: .leading).fixedSize()
+                    .layoutPriority(1)
             }
-            Section("Projects") {
-                ForEach(store.recent.prefix(12)) { p in
-                    Button {
-                        Task { await store.open(p.edit_dir) }
-                    } label: {
-                        Text(verbatim: (p.title ?? p.name) + (p.length.map { "  ·  \(timecode($0))" } ?? ""))
-                    }
-                    .disabled(p.edit_dir == store.editDir)
-                }
-            }
-            Divider()
-            Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }
-            Button("Open…") { AppDelegate.shared?.openPanel() }
-            Button("All Projects") { store.closeProject() }
-        } label: {
-            let suffix = cuts.count > 1 || store.cut != "main" ? "  ·  " + store.cut : ""
-            Text(verbatim: displayTitle + suffix)
-                .font(.headline).lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: compact ? 215 : 340, alignment: .leading)
+            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
         }
-        .menuStyle(.borderlessButton)
+        .lineLimit(1)
+        .frame(maxWidth: compact ? 212 : 330, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func recentTitle(_ project: ProjectEntry) -> String {
+        let length = project.length.map { "  ·  \(timecode($0))" } ?? ""
+        return (project.title ?? project.name) + length
+    }
+
+    @ViewBuilder private var choices: some View {
+        let cuts = store.state?.project.cuts ?? []
+        if cuts.count > 1 {
+            Section("Versions") {
+                ForEach(cuts, id: \.self) { cut in
+                    Button {
+                        if cut != store.cut { Task { await store.switchCut(cut) } }
+                    } label: {
+                        if cut == store.cut { Label(cut, systemImage: "checkmark") }
+                        else { Text(verbatim: cut) }
+                    }
+                }
+            }
+        }
+        Section("Projects") {
+            ForEach(store.recent.prefix(12)) { p in
+                Button {
+                    Task { await store.open(p.edit_dir) }
+                } label: {
+                    Text(verbatim: recentTitle(p))
+                }
+                .disabled(p.edit_dir == store.editDir)
+            }
+        }
+        Divider()
+        Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }
+        Button("Open…") { AppDelegate.shared?.openPanel() }
+        Button("All Projects") { store.closeProject() }
+    }
+
+    var body: some View {
+        let fullTitle = store.state?.project.title ?? displayTitle
+        Menu {
+            choices
+        } label: {
+            titleLabel
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("Switch project or version")
         .accessibilityValue(fullTitle + ", " + store.cut)

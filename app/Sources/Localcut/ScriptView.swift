@@ -17,14 +17,19 @@ struct ScriptView: View {
             HStack(spacing: 8) {
                 Text("Script").font(.headline)
                 Text("\(ranges.count) \(ranges.count == 1 ? "shot" : "shots")")
-                    .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
                 if !problems.isEmpty {
                     Button { showChecks.toggle() } label: {
-                        Label("\(problems.count)", systemImage: "exclamationmark.circle")
-                            .font(.callout).monospacedDigit().padding(.horizontal, 4).frame(height: 24)
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.triangle")
+                            Text("\(problems.count)").monospacedDigit()
+                        }
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 7).frame(height: 20)
+                        .background(.quaternary.opacity(0.6), in: Capsule())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .help("Show project checks")
                     .accessibilityLabel("Project checks: \(problems.count)")
                     .popover(isPresented: $showChecks, arrowEdge: .bottom) {
