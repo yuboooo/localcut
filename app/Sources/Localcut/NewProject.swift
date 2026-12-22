@@ -279,6 +279,31 @@ struct SettingsSheet: View {
                         Text("A style sets the colour look, subtitle look and music levels. The preview shows all of it, exactly as it will export.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    Section {
+                        Picker("Default resolution", selection: Binding(get: { st.output.resolution }, set: {
+                            change(["resolution": .number(Double($0))])
+                        })) {
+                            Text("1080p HD").tag(1080)
+                            Text("4K UHD").tag(2160)
+                        }.pickerStyle(.segmented)
+                        Picker("Video codec", selection: Binding(get: { st.output.codec }, set: {
+                            change(["codec": .string($0)])
+                        })) {
+                            Text("H.264").tag("h264")
+                            Text("HEVC (10-bit)").tag("hevc")
+                        }
+                        VideoBitratePicker(selection: Binding(get: { st.output.bitrate_mbps }, set: {
+                            change(["bitrate_mbps": .number(Double($0))])
+                        }), projectRate: st.output.bitrate_mbps,
+                           automatic: VideoBitratePicker.target(resolution: st.output.resolution, codec: st.output.codec))
+                        LabeledContent("Destination") {
+                            Button("Open Exports Folder") { store.revealExports() }
+                        }
+                    } header: {
+                        Text("Export")
+                    } footer: {
+                        Text("Defaults for this project. Override resolution and bitrate in Export (⌘E). Auto adjusts bitrate to resolution and codec.")
+                    }
                     Section { CoverPicker().environmentObject(store) }
                     if let d = store.editDir { AgentSettings(agents: store.agents, editDir: d) }
                     Section("Music") {

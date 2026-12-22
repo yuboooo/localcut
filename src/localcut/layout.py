@@ -175,9 +175,27 @@ class Layout:
                     out.append(r)
         return sorted(out, key=lambda r: (r.cut, r.version, r.nomusic))
 
+    def delivered_videos(self, cut: str) -> list[tuple[Path, int, bool]]:
+        """Read finished videos even after a project rename or removal of a render."""
+        cuts = sorted(set(self.cut_names()) | {cut}, key=len, reverse=True)
+        prefix = self.project_name + "-"
+        videos = []
+        for path in self.exports.glob("*.mp4"):
+            match = re.fullmatch(r"(.+)-v(\d{3,})(-nomusic)?", path.stem)
+            if not match or not path.is_file():
+                continue
+            stem = match[1]
+            owner = stem[len(prefix):] if stem.startswith(prefix) else None
+            if owner not in cuts:
+                owner = next((c for c in cuts if stem.endswith("-" + c)), None)
+            if owner == cut:
+                videos.append((path, int(match[2]), bool(match[3])))
+        return videos
+
     def next_version(self, cut: str) -> int:
         vs = [r.version for r in self.all_renders() if r.cut == cut]
-        return (max(vs) if vs else 0) + 1
+        vs.extend(v for _, v, _ in self.delivered_videos(cut))
+        return max(vs, default=0) + 1
 
     def new_render_path(self, cut: str, mode: str, nomusic: bool = False) -> Path:
         assert mode in MODES

@@ -3,6 +3,9 @@
 Contributions welcome — pick an item, open an issue to discuss, then a PR. Items are grouped by theme and
 roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P3** = later / ideas.
 
+- [x] Delivered version history, playback, Finder actions and project export defaults.
+- [x] Export sheet with per-export resolution and bitrate selection and estimated file size. Bitrate help shows the current estimate per minute.
+
 ## Hearing: audio understanding (the agent cannot listen)
 
 The agent only perceives audio indirectly: transcripts, waveform / spectrogram images, and measurements.

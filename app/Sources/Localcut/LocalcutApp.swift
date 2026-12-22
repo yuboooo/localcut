@@ -195,6 +195,14 @@ enum Debug {
     /// Drives the real Store actions on the opened project (use a throwaway copy) and writes trace + snapshots.
     static func selftest(dir: String) async {
         guard let store else { return }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_EXPORT"] != nil {
+            for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            store.command = .export
+            try? await Task.sleep(for: .seconds(2))
+            snapshot(to: dir + "/export")
+            trace("ST done (export sheet)")
+            return
+        }
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_STYLES"] != nil {      // read-only: just look
             for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(250)) }
             store.engine.seek(40)

@@ -45,6 +45,42 @@ class AppApi(unittest.TestCase):
         self.assertIn("no_repeat_shots = false", self.L.project_toml.read_text())
         self.assertFalse(any(p.startswith("repeated shot") for p in st["problems"]))
 
+    def test_export_defaults_are_independent_of_preview_canvas(self):
+        path = self.L.project_toml
+        path.write_text(path.read_text().replace(
+            '[output]', '[output]\nresolution = 2160\ncodec = "hevc"\nbitrate_mbps = 42'))
+        project = app_api.state(self.L, "main")["project"]
+        self.assertEqual(project["output"], {"resolution": 2160, "codec": "hevc", "bitrate_mbps": 42})
+        self.assertEqual(project["canvas"]["height"], 1080)
+
+    def test_export_settings_round_trip(self):
+        output = {"resolution": 2160, "codec": "hevc", "bitrate_mbps": 40}
+        reply = app_api.set_settings(self.L, "main", output)
+        self.assertEqual(reply["settings"]["output"], output)
+        self.assertEqual(reply["state"]["project"]["output"], output)
+        for key, value in (("resolution", 720), ("codec", "bad"), ("bitrate_mbps", -1)):
+            with self.assertRaises(ValueError):
+                app_api.set_settings(self.L, "main", {key: value})
+        self.assertEqual(app_api.get_settings(self.L)["output"], output)
+
+    def test_delivered_videos_survive_rename_and_missing_renders(self):
+        self.assertEqual(app_api.render_list(self.L, "main")["videos"], [])
+        self.L.cut_file("alt-main").touch()
+        for name in ("trip-main-v002.mp4", "previous-main-v006-nomusic.mp4",
+                     "trip-alt-main-v010.mp4", "unrelated.mp4"):
+            (self.L.exports / name).write_bytes(b"video")
+        reply = app_api.render_list(self.L, "main")
+        self.assertEqual([v["version"] for v in reply["videos"]], [6, 2])
+        self.assertEqual(reply["videos"][0]["bytes"], 5)
+        self.assertTrue(reply["videos"][0]["nomusic"])
+        self.assertEqual(reply["next_version"], 7)
+        draft = self.L.new_render_path("main", "draft")
+        draft.parent.mkdir(exist_ok=True)
+        draft.touch()
+        reply = app_api.render_list(self.L, "main")
+        self.assertEqual(len(reply["videos"]), 2)
+        self.assertEqual(reply["next_version"], 8)
+
     def test_state_is_output_timeline(self):
         st = app_api.state(self.L, "main")
         r = st["plan"]["ranges"]

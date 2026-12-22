@@ -74,6 +74,9 @@ then `localcut status` for the details when you need them.
   PREPARING or NOT PREPARED, say so plainly with what is missing and how long is left — never tell the user the
   footage is ready or start planning/cutting by content until it says READY. Pending review changes mean the user
   hasn't accepted your last edit yet: don't pile new edits on top without saying so.
+- Export (⌘E) offers one-time resolution and bitrate overrides (open **?** for the per-minute estimate) with an estimated file size. Project Settings → Export sets persistent
+  resolution, codec and bitrate defaults. Use All versions for delivered files in exports/ and History for renders.
+  Drafts share the numbering, and existing deliveries reserve their version even after the render is removed.
 - **Inside the Mac app** (env `LOCALCUT_APP=1`, you run in the app's agent panel — Claude Code or Codex): first read
   `work/app/context.json` — playhead, current shot (number, label, source, source time, subtitles), selected
   shot, and the path of the user's latest drawing (open it). "Here" / "this shot" means that. Then edit
