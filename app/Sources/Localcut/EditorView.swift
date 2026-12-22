@@ -279,22 +279,10 @@ struct ProjectMenu: View {
     @EnvironmentObject var store: Store
     let compact: Bool
 
-    // Keep custom titles verbatim. Only humanize a folder used as the default title.
-    private var displayTitle: String {
-        guard let project = store.state?.project else { return "localcut" }
-        let raw = project.title
-        let folder = URL(fileURLWithPath: project.edit_dir).deletingLastPathComponent().lastPathComponent
-        guard raw == folder, raw.contains("-") || raw.contains("_") else { return raw }
-        let words = raw.replacingOccurrences(of: #"^\d{4}[-_]\d{2}[-_](?:\d{2}[-_])?"#,
-                                              with: "", options: .regularExpression)
-            .split(whereSeparator: { $0 == "-" || $0 == "_" })
-        return words.isEmpty ? raw : words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
-    }
-
     @ViewBuilder private var titleLabel: some View {
         let cuts = store.state?.project.cuts ?? []
         HStack(spacing: 7) {
-            Text(verbatim: displayTitle).font(.headline).truncationMode(.middle)
+            Text(verbatim: store.state?.project.title ?? "localcut").font(.headline).truncationMode(.middle)
             if cuts.count > 1 || store.cut != "main" {
                 Text(verbatim: store.cut).font(.callout.weight(.medium)).foregroundStyle(.secondary)
                     .frame(maxWidth: compact ? 60 : 100, alignment: .leading).fixedSize()
@@ -343,7 +331,9 @@ struct ProjectMenu: View {
     }
 
     var body: some View {
-        let fullTitle = store.state?.project.title ?? displayTitle
+        let folder = store.editDir.map { URL(fileURLWithPath: $0).deletingLastPathComponent().lastPathComponent } ?? ""
+        let fullTitle = store.state?.project.title ?? folder
+        let hint = "\(fullTitle) · \(store.cut)\n\(folder)\nSwitch project or version"
         Menu {
             choices
         } label: {
@@ -355,7 +345,7 @@ struct ProjectMenu: View {
         .fixedSize()
         .accessibilityLabel("Switch project or version")
         .accessibilityValue(fullTitle + ", " + store.cut)
-        .help(fullTitle + " · " + store.cut + "\nSwitch project or version")
+        .help(hint)
         .task { await store.loadRecent() }
     }
 }

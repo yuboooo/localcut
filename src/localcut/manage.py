@@ -73,7 +73,7 @@ def _clone(src: Path, dst: Path) -> None:
 def status(L: Layout) -> None:
     renders = L.all_renders()
     exported = {p.stem for p in L.exports.iterdir()} if L.exports.is_dir() else set()
-    print(f"project  {L.project_name}   ({L.edit})")
+    print(f"project  {L.display_name}   ({L.edit})")
     cuts = L.cut_names()
     print("\ncuts/" + ("" if cuts else "   (none — write cuts/main.yaml, then: localcut plan)"))
     for c in cuts:

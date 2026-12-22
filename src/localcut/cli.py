@@ -23,7 +23,7 @@
     localcut moments [--cut C | --audio]  find visual coverage gaps or inspect sound changes
     localcut evidence SOURCE --start T --end T   sample a source window as frames + WAV
     localcut insights list|inspect|put|search|remove   source observations with evidence and interpretation
-    localcut story list|show|put|remove        named outlines linked to source observations
+    localcut story list|show|put|remove        named outlines, put accepts --cut C or --shared
     localcut taste active|list|propose|confirm|edit|reject|forget   review contextual preferences
     localcut feedback [--cut C]          recent review decisions and edit history (JSON)
     localcut feedback --history          version comparisons and decisions awaiting review

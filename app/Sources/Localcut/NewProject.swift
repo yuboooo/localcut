@@ -7,6 +7,7 @@ struct NewProjectSheet: View {
     @EnvironmentObject var store: Store
     let info: FolderInfo
     @State private var name = ""
+    @State private var displayName = ""
     @State private var orientation = "landscape"
     @State private var style = ""
     @State private var creating = false
@@ -39,7 +40,8 @@ struct NewProjectSheet: View {
                 }
 
                 Form {
-                    TextField("Name", text: $name, prompt: Text("my-film"))
+                    TextField("Project name", text: $displayName, prompt: Text(info.title ?? "Project name"))
+                    TextField("Export prefix", text: $name, prompt: Text("my-film"))
                     Picker("Shape", selection: $orientation) {
                         Label("Landscape 16:9", systemImage: "rectangle").tag("landscape")
                         Label("Portrait 9:16", systemImage: "rectangle.portrait").tag("portrait")
@@ -48,7 +50,7 @@ struct NewProjectSheet: View {
                 }
                 .formStyle(.grouped)
                 .scrollDisabled(true)
-                .frame(height: 106)
+                .frame(height: 140)
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("Prepare footage on this Mac", isOn: $prepare)
                     Text(prepare ? "Start editing right away. Speech, shots and sound are analyzed in the background (about \(estimate))."
@@ -67,7 +69,7 @@ struct NewProjectSheet: View {
                 Button("Cancel") { store.newProject = nil }.keyboardShortcut(.cancelAction)
                 Button {
                     creating = true
-                    Task { await store.createProject(info, name: name, orientation: orientation, style: style, prepare: prepare); creating = false }
+                    Task { await store.createProject(info, name: name, displayName: displayName, orientation: orientation, style: style, prepare: prepare); creating = false }
                 } label: {
                     if creating { ProgressView().controlSize(.small).padding(.horizontal, 14) } else { Text("Create Project") }
                 }
@@ -254,6 +256,7 @@ struct SettingsSheet: View {
     }
     @State private var pane = Pane.film
     @State private var name = ""
+    @State private var displayName = ""
     @State private var bed = -14.0
     @State private var duck = -26.0
     @State private var busy = false
@@ -269,15 +272,17 @@ struct SettingsSheet: View {
                     switch pane {
                     case .film:
                         Section {
-                            TextField("Name", text: $name, prompt: Text("my-film"))
-                                .onSubmit { change(["name": .string(name)]) }
+                            TextField("Project name", text: $displayName, prompt: Text("Use folder name"))
+                                .onSubmit { change([:]) }
+                            TextField("Export prefix", text: $name, prompt: Text("my-film"))
+                                .onSubmit { change([:]) }
                             Picker("Shape", selection: Binding(get: { st.orientation }, set: { change(["orientation": .string($0)]) })) {
                                 Label("Landscape 16:9", systemImage: "rectangle").tag("landscape")
                                 Label("Portrait 9:16", systemImage: "rectangle.portrait").tag("portrait")
                             }
                             .pickerStyle(.segmented)
                         } footer: {
-                            Text("The name is used for exported files.").font(.caption).foregroundStyle(.secondary)
+                            Text("Renaming the project keeps your folder and files in place. The prefix applies to future exports.").font(.caption).foregroundStyle(.secondary)
                         }
                         Section {
                             Picker("Style", selection: Binding(get: { st.style }, set: { change(["style": .string($0)]) })) {
@@ -344,7 +349,7 @@ struct SettingsSheet: View {
                 .formStyle(.grouped)
                 .disabled(busy)
                 .onChange(of: pane) { old, _ in
-                    if old == .film, !name.isEmpty, name != st.name { change(["name": .string(name)]) }
+                    if old == .film { change([:]) }
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 200)
@@ -352,7 +357,7 @@ struct SettingsSheet: View {
             HStack {
                 if busy { ProgressView().controlSize(.small); Text("Applying…").foregroundStyle(.secondary).font(.callout) }
                 Spacer()
-                Button("Done") { if name != store.settings?.name { change(["name": .string(name)]) }; dismiss() }
+                Button("Done") { change([:]); dismiss() }.disabled(busy || store.settings == nil)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -364,12 +369,17 @@ struct SettingsSheet: View {
 
     func sync() {
         guard let st = store.settings else { return }
-        name = st.name; bed = st.music.bed_db; duck = st.music.duck_db
+        displayName = st.display_name; name = st.name; bed = st.music.bed_db; duck = st.music.duck_db
     }
 
     func change(_ c: [String: JSON]) {
+        guard !busy, let st = store.settings else { return }
+        var changes = c
+        if displayName != st.display_name { changes["display_name"] = .string(displayName) }
+        if !name.isEmpty && name != st.name { changes["name"] = .string(name) }
+        guard !changes.isEmpty else { sync(); return }
         busy = true
-        Task { await store.updateSettings(c); busy = false }
+        Task { await store.updateSettings(changes); sync(); busy = false }
     }
 
     func addTrack() {
@@ -389,7 +399,7 @@ struct OpeningCard: View {
         ZStack {
             Rectangle().fill(.background.opacity(0.6))
             VStack(spacing: 14) {
-                Text("Opening “\(title)”").font(.title3.weight(.semibold))
+                Text(title.isEmpty ? "Opening project…" : "Opening “\(title)”").font(.title3.weight(.semibold))
                 if engine.loadTotal > 0 {
                     ProgressView(value: Double(engine.loadDone), total: Double(max(1, engine.loadTotal))).frame(width: 260)
                     Text("Loading clips · \(engine.loadDone) of \(engine.loadTotal)").font(.callout).foregroundStyle(.secondary).monospacedDigit()

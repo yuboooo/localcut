@@ -17,6 +17,8 @@
 - `moments.py` and `evidence.py` expose source evidence on demand. `feedback.py` keeps bounded local
   decisions. Keep creative interpretation in the agent and confirmed preferences separate from observations.
 
+- Project identity: Layout.display_name is the user-facing title. Layout.project_name is the export
+  prefix. Never infer a cut link from an outline title. Missing links are project-wide.
 - Notebook contracts: `insights.py` owns immutable observation IDs, `story.py` expands references,
   `taste.py` handles review and scope. Keep `EditingNotebook.swift`, app dispatch and CLI schemas aligned.
   Never mirror notebook decisions into handwritten preferences.

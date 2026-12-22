@@ -4,6 +4,8 @@ Put reads JSON from stdin, e.g. {"title":"A journey","events":[{"title":"Leaving
 "purpose":"Establish the destination","insights":["ID"],"uncertainty":"Time unknown"}]}.
 Each event can span multiple sources. Order is editorial. A new name creates an
 alternative. To revise an outline, send title and events with --revision from show.
+Use --cut NAME for a version-specific outline, --shared for a project-wide one.
+Omission preserves an existing link on revision. New outlines default to shared.
 No command edits a cut or rewrites observations.
 """
 
@@ -19,7 +21,7 @@ import sys
 from uuid import uuid4
 
 from . import insights
-from .layout import Layout
+from .layout import CUT_NAME_RE, Layout
 
 MAX_INPUT = 1_000_000
 
@@ -41,9 +43,11 @@ def _text(value) -> bool:
 
 
 def _validate(outline: dict) -> list[str]:
-    if not isinstance(outline, dict) or set(outline) != {"title", "events"} or not _text(outline["title"]):
-        raise ValueError("provide only title (nonempty text) and events")
-    if not isinstance(outline["events"], list) or not outline["events"]:
+    if not isinstance(outline, dict) or set(outline) - {"title", "events", "cut"} or not _text(outline.get("title")):
+        raise ValueError("provide title (nonempty text), events and optionally cut")
+    if "cut" in outline and (not isinstance(outline["cut"], str) or not CUT_NAME_RE.fullmatch(outline["cut"])):
+        raise ValueError("invalid related cut")
+    if not isinstance(outline.get("events"), list) or not outline["events"]:
         raise ValueError("events must be a nonempty array")
     ids = {}
     for i, event in enumerate(outline["events"], 1):
@@ -77,8 +81,8 @@ def list_stories(layout: Layout) -> dict:
     if not path.is_file():
         return {"stories": []}
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        rows = db.execute("SELECT name, title, revision FROM outlines ORDER BY name")
-        return {"stories": [dict(name=n, title=t, revision=r) for n, t, r in rows]}
+        rows = db.execute("SELECT name, title, revision, json_extract(body, '$.cut') FROM outlines ORDER BY name")
+        return {"stories": [dict(name=n, title=t, revision=r, cut=c) for n, t, r, c in rows]}
 
 
 def show(layout: Layout, name: str) -> dict:
@@ -96,6 +100,18 @@ def show(layout: Layout, name: str) -> dict:
 
 def put(layout: Layout, name: str, outline: dict, revision: str | None = None) -> dict:
     _check_name(name)
+    if isinstance(outline, dict):
+        outline = dict(outline)
+        if "cut" in outline:
+            if outline["cut"] is None:
+                del outline["cut"]
+            elif outline["cut"] not in layout.cut_names():
+                raise ValueError("unknown related cut")
+        elif revision is not None:
+            # The UPDATE below still checks revision atomically.
+            previous = show(layout, name)
+            if "cut" in previous:
+                outline["cut"] = previous["cut"]
     resolved = _resolve(layout, outline)
     if resolved["warnings"]:
         raise ValueError("refresh the evidence first: " + ", ".join(resolved["warnings"][:5]))
@@ -133,6 +149,9 @@ def main(argv: list[str]) -> None:
     ap = argparse.ArgumentParser(prog="localcut story", description=__doc__)
     ap.add_argument("action", choices=["list", "show", "put", "remove"])
     ap.add_argument("name", nargs="?")
+    scope = ap.add_mutually_exclusive_group()
+    scope.add_argument("--cut", help="link this outline to an existing cut")
+    scope.add_argument("--shared", action="store_true", help="remove the link and share across versions")
     ap.add_argument("--revision", help="required to update or remove an existing story")
     ap.add_argument("--edit-dir", type=Path, required=True)
     args = ap.parse_args(argv)
@@ -141,6 +160,8 @@ def main(argv: list[str]) -> None:
         ap.error("expected an edit directory with project.toml")
     if (args.action == "list") != (args.name is None):
         ap.error("provide a story name for show, put or remove only")
+    if (args.cut is not None or args.shared) and args.action != "put":
+        ap.error("--cut and --shared only apply to put")
     if args.revision is not None and args.action not in ("put", "remove"):
         ap.error("--revision only applies to put or remove")
     try:
@@ -152,7 +173,12 @@ def main(argv: list[str]) -> None:
             raw = sys.stdin.read(MAX_INPUT + 1)
             if len(raw) > MAX_INPUT:
                 ap.error("outline too large")
-            result = put(layout, args.name, json.loads(raw), args.revision)
+            data = json.loads(raw)
+            if args.cut is not None or args.shared:
+                if not isinstance(data, dict) or "cut" in data:
+                    ap.error("supply a JSON object and specify the cut only once")
+                data["cut"] = args.cut
+            result = put(layout, args.name, data, args.revision)
         else:
             if not args.revision:
                 ap.error("remove requires --revision")

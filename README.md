@@ -202,7 +202,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut evidence SOURCE --start 4 --end 8 [--frames 12]` | Timestamped contact sheet and listening copy (up to 30 seconds, 1–24 frames) |
 | `localcut insights list` / `localcut insights inspect --source FILE --start S --end E` | Browse coverage or inspect up to 30 seconds of cached frame paths and aligned words |
 | `localcut insights put` / `localcut insights search [TEXT]` / `localcut insights remove ID --yes` | Write JSON observations from stdin, find literal text, or remove one observation |
-| `localcut story list` / `localcut story show NAME` / `localcut story put NAME` / `localcut story remove NAME --revision REV` | Manage named outlines. Supply the current revision for changes |
+| `localcut story list` / `localcut story show NAME` / `localcut story put NAME` / `localcut story remove NAME --revision REV` | Manage outlines. Put accepts `--cut C` or `--shared`. Supply the current revision for changes |
 | `localcut taste active` / `localcut taste list` / `localcut taste propose` / `localcut taste confirm --yes` | Review evidence-backed suggestions. Decision commands also include edit, reject and forget |
 | `localcut feedback [--cut main] [--limit 20]` | Read recent app decisions and saves as JSON |
 | `localcut feedback --history` | Inspect recent decisions, saved alternatives, deliveries and a review fingerprint |
@@ -259,6 +259,7 @@ localcut style new my-favourite --from ref1.mp4 ref2.mp4
 
 ```toml
 [project]
+display_name = "Tokyo Trip"               # optional project title, defaults to a readable folder label
 name = "tokyo-trip"                       # ASCII name used in exported file names
 style = "xiaohongshu-vlog+my-favourite"   # styles merge left to right
 videos_dir = ".."
@@ -493,6 +494,12 @@ once (`scripts/install.sh --app` does the same):
 app/build.sh --install            # → ~/Applications/localcut.app   (Xcode)
 localcut open                     # open the current project in it (or drop a folder on the window)
 ```
+
+Set **Project name** in Project Settings → Film. This name appears in the gallery, menus and editor.
+Changing it leaves the folder, on-screen film titles and export prefix alone. The app remembers the
+last opened version per project on this Mac. If it disappears, main or the first available version opens.
+Stories shows the current version and shared outlines. Choose **All versions** for other cuts.
+Existing unlinked outlines stay shared. A story title never sets the project name.
 
 Click the project title above the preview to switch versions or open another project.
 Hover for the full folder name. Click the alert count beside Script to read project warnings. Toggle Script with ⌃⌘S and the agent with ⌥⌘I.

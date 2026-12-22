@@ -257,6 +257,7 @@ func duration(_ s: Double) -> String {
 struct ProjectSettings: Decodable, Equatable {
     struct MusicSettings: Decodable, Equatable { var file: String?; var bed_db: Double; var duck_db: Double }
     var name: String
+    var display_name: String
     var style: String
     var orientation: String
     var output: ProjectInfo.Output

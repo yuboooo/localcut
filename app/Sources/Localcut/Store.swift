@@ -135,7 +135,7 @@ final class Store: ObservableObject {
             return
         }
         maintenance.stop()
-        opening = (URL(fileURLWithPath: d).deletingLastPathComponent().lastPathComponent)
+        opening = recent.first(where: { $0.edit_dir == d })?.title ?? ""
         defer { opening = nil }
         trace("open \(d)")
         if d != editDir {
@@ -167,10 +167,10 @@ final class Store: ObservableObject {
     }
 
     /// Make the folder a project (instant), open it, and start preparing the footage in the background.
-    func createProject(_ info: FolderInfo, name: String, orientation: String, style: String, prepare: Bool = true) async {
+    func createProject(_ info: FolderInfo, name: String, displayName: String = "", orientation: String, style: String, prepare: Bool = true) async {
         do {
             let r = try await server.json(EditDirReply.self, "create", ["body": .object([
-                "folder": .string(info.folder), "name": .string(name), "orientation": .string(orientation),
+                "folder": .string(info.folder), "name": .string(name), "display_name": .string(displayName), "orientation": .string(orientation),
                 "style": .string(style), "prepare": .bool(prepare)])])
             newProject = nil
             await open(r.edit_dir, newlyCreated: true)
@@ -323,11 +323,24 @@ final class Store: ObservableObject {
         Task { await loadRecent() }
     }
 
+    private var cutPreferences: UserDefaults? {
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] != nil || Demo.active { return nil }
+        return .standard
+    }
+
     func reload(cut c: String?) async {
         do {
+            guard let dir = editDir else { return }
+            let key = "lastCut:" + URL(fileURLWithPath: dir).resolvingSymlinksInPath().path
+            let preference = cutPreferences
             var args = baseArgs()
-            if let c { args["cut"] = .string(c) } else { args["cut"] = nil }
+            args["cut"] = c.map(JSON.string)
+            if c == nil, let saved = preference?.string(forKey: key) {
+                args["preferred_cut"] = .string(saved)
+            }
             let s = try await server.json(AppState.self, "state", args)
+            guard editDir == dir else { return }
+            preference?.set(s.cut, forKey: key)
             state = s
             cut = s.cut
             error = nil

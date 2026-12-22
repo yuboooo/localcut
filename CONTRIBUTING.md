@@ -33,6 +33,10 @@ executes the script's steps (`app/Sources/Localcut/Demo.swift` lists them), writ
 hidden while any of those words is on its screen. Use a throwaway `LOCALCUT_HOME` / `LOCALCUT_SCAN_ROOT` so no
 personal projects or styles appear, and `LOCALCUT_REPO=<symlink>` so the repository's path shows under a neutral name.
 
+Check project renames separately from export prefix edits. On a disposable multi-cut project,
+switch cuts, reopen, and verify that Stories shows current and shared outlines. Self-test mode
+leaves the normal per-project last-cut preference untouched.
+
 For layout checks with existing footage, add `LOCALCUT_SELFTEST_DESIGN=1` to the app self-test
 environment below. Inspect the wide and narrow snapshots with each sidebar visible.
 Use `settings` or `export` instead of `1` to inspect a sheet. Design mode skips agent launch

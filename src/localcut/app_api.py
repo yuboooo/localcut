@@ -29,6 +29,8 @@ The app never writes cut lists itself: it sends the whole segment list and this 
 history, plans, and answers with the new state. All times in "plan" are on the output timeline.
 save (optional origin: edit/undo/redo), restore and resolve record best-effort project-local
 feedback. Resolve distinguishes explicitly kept changes from passive retention. A plain save carries no information about intent.
+State accepts preferred_cut on reopen, falling back to main or the first available cut.
+Settings keep display_name separate from the ASCII export name.
 Notebook methods: insights (query, offset or current id), stories (optional name), taste (actions in taste.handle and the latest idle review for Preferences).
 """
 
@@ -52,7 +54,7 @@ import yaml
 from . import config as C
 from . import cutdiff, feedback
 from . import planner
-from .layout import DEFAULT_CUT, Layout, check_cut_name, find_edit_dir
+from .layout import DEFAULT_CUT, Layout, check_cut_name, find_edit_dir, folder_title
 
 SEG_REQUIRED = ("src", "in", "out")
 
@@ -159,7 +161,7 @@ def write_summary(L: Layout, cut: str, plan: dict) -> None:
     poster = next((r["thumb"] for r in plan["ranges"] if r.get("thumb")), None)
     cuts = dict(old.get("cuts") or {})
     cuts[cut] = {"length": plan["total"], "shots": len(plan["ranges"])}
-    summary = {"title": L.edit.parent.name, "name": L.project_name, "edit_dir": str(L.edit), "poster": poster,
+    summary = {"title": L.display_name, "name": L.project_name, "edit_dir": str(L.edit), "poster": poster,
                "cuts": cuts, "last_cut": cut, "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
                "exports": sum(1 for x in L.exports.glob("*.mp4")) if L.exports.is_dir() else 0}
     if summary != {**old, "updated": summary["updated"]}:
@@ -205,7 +207,7 @@ def _projects_scan() -> list[dict]:
             summ = {}
         cuts = summ.get("cuts") or {}
         main = cuts.get(summ.get("last_cut") or "") or next(iter(cuts.values()), {})
-        out.append({**item, "title": summ.get("title") or item["name"], "poster": summ.get("poster"),
+        out.append({**item, "title": Layout(Path(e)).display_name, "poster": summ.get("poster"),
                     "length": main.get("length"), "cuts": len(cuts) or None, "updated": summ.get("updated"),
                     "exports": summ.get("exports")})
     out.sort(key=lambda x: (x.get("last_opened") or x.get("updated") or ""), reverse=True)
@@ -368,7 +370,7 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
                                                                          "base_segments": None}
     return {
         "review": rv,
-        "project": {"name": L.project_name, "title": L.edit.parent.name, "edit_dir": str(L.edit),
+        "project": {"name": L.project_name, "title": L.display_name, "edit_dir": str(L.edit),
                     "output": output_defaults(cfg),
                     "cuts": L.cut_names(), "canvas": _canvas(cfg), "exports": str(L.exports)},
         "cut": cut, "segments": segs, "plan": plan, "problems": problems, "hints": hints,
@@ -546,7 +548,7 @@ def inspect_folder(folder: str) -> dict:
     return {"folder": str(f), "is_project": False, "videos": len(videos),
             "duration": round(sum(x["duration"] for x in probes), 1),
             "orientation": "portrait" if portrait > len(videos) / 2 else "landscape",
-            "name": slug(f.name) or "my-film", "title": f.name,
+            "name": slug(f.name) or "my-film", "title": folder_title(f.name),
             "styles": [n for n, _, _ in C.list_styles(cfg)], "subfolders_with_videos": sub_with_videos}
 
 
@@ -560,6 +562,7 @@ def create_project(body: dict) -> dict:
     from .layout import slug
     folder = Path(str(body.get("folder", ""))).expanduser().resolve()
     style = str(body.get("style", "") or "")
+    display = _display_name(body.get("display_name", ""))
     edit = P.init_project(folder, style, verbose=False)
     if os.environ.get("LOCALCUT_SELFTEST"):                  # app self-tests never show up in the user's projects
         P.forget(str(edit.resolve()))
@@ -570,6 +573,8 @@ def create_project(body: dict) -> dict:
     text = re.sub(r'^name = ".*?"', f'name = "{name}"', text, count=1, flags=re.M)
     if body.get("orientation") in ("landscape", "portrait"):
         text = re.sub(r'^orientation = ".*?"', f'orientation = "{body["orientation"]}"', text, count=1, flags=re.M)
+    if display:
+        text = toml_set(text, "project", "display_name", display)
     toml.write_text(text, encoding="utf-8")
     # starting point: every video, whole, in shooting order (a rough assembly) — never overwrite an existing cut
     L = Layout(edit)
@@ -804,12 +809,18 @@ def ingest_with_progress(L: Layout, *, automatic=False) -> None:
         return
     emit("done", None, 1, 1, note=f"Ready, {audio_failed} sound scans unavailable" if audio_failed else "ready")
     if os.environ.get("LOCALCUT_NOTIFY"):               # the app may be closed: tell the user with a system notice
-        title = json.dumps(L.edit.parent.name, ensure_ascii=False)
+        title = json.dumps(L.display_name, ensure_ascii=False)
         subprocess.run(["osascript", "-e", f'display notification "Footage is ready to edit." with title "localcut" '
                                            f'subtitle {title} sound name "Glass"'], capture_output=True)
 
 
 # ---------------------------------------------------------------- project settings
+
+
+def _display_name(value: str) -> str:
+    if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise ValueError("use one line for the project name")
+    return value.strip()
 
 
 def _toml_literal(v) -> str:
@@ -827,7 +838,7 @@ def toml_set(text: str, section: str, key: str, value) -> str:
     if start is None:
         return text.rstrip("\n") + f"\n\n[{section}]\n{key} = {_toml_literal(value)}\n"
     end = next((k for k in range(start + 1, len(lines)) if lines[k].lstrip().startswith("[")), len(lines))
-    pat = re.compile(rf"^(\s*){re.escape(key)}\s*=\s*([^#]*?)(\s*#.*)?$")
+    pat = re.compile(rf'^(\s*){re.escape(key)}\s*=\s*("(?:[^"\\]|\\.)*"|[^#]*?)(\s*#.*)?$')
     for k in range(start + 1, end):
         m = pat.match(lines[k])
         if m:
@@ -848,7 +859,7 @@ def get_settings(L: Layout) -> dict:
     music_files = sorted(p.name for p in L.music.glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".aac", ".flac", ".aiff"))\
         if L.music.is_dir() else []
     m = cfg["music"]
-    return {"output": output_defaults(cfg), "name": L.project_name, "style": raw.get("project", {}).get("style", ""),
+    return {"display_name": L.display_name, "output": output_defaults(cfg), "name": L.project_name, "style": raw.get("project", {}).get("style", ""),
             "orientation": cfg["output"].get("orientation", "landscape"),
             "music": {"file": Path(m.get("file") or "").name or None, "bed_db": float(m.get("bed_db", -14)),
                       "duck_db": float(m.get("duck_db", -26))},
@@ -857,9 +868,11 @@ def get_settings(L: Layout) -> dict:
 
 def set_settings(L: Layout, cut: str, body: dict) -> dict:
     """Change project settings from the app; returns the new state (re-planned: music and shape affect the plan).
-    Keys: name, style, no_repeat_shots, orientation, resolution, codec, bitrate_mbps, music_import, music_file, …"""
+    Keys: display_name, name, style, no_repeat_shots, orientation, resolution, codec, bitrate_mbps, music_import, music_file, …"""
     from .layout import slug
     text = L.project_toml.read_text(encoding="utf-8")
+    if "display_name" in body:
+        text = toml_set(text, "project", "display_name", _display_name(body["display_name"]))
     if "name" in body:
         text = toml_set(text, "project", "name", slug(str(body["name"])) or L.project_name)
     if "style" in body:
@@ -907,7 +920,10 @@ def set_settings(L: Layout, cut: str, body: dict) -> dict:
     for key in ("bed_db", "duck_db"):
         if key in body:
             text = toml_set(text, "music", key, round(float(body[key]), 1))
+    import tomllib
+    tomllib.loads(text)
     L.project_toml.write_text(text, encoding="utf-8")
+    _invalidate_projects()
     return {"settings": get_settings(L), "state": state(L, cut, write_plan=True)}
 
 
@@ -1124,7 +1140,12 @@ def _dispatch(method: str, a: dict):
     L = Layout(Path(a["edit_dir"]).resolve())
     if not L.project_toml.exists():
         raise ValueError(f"not a localcut project: {L.edit}")
-    cut = check_cut_name(a["cut"]) if a.get("cut") else (L.cut_names() or [DEFAULT_CUT])[0]
+    if a.get("cut"):
+        cut = check_cut_name(a["cut"])
+    else:
+        available = L.cut_names() or [DEFAULT_CUT]
+        preferred = a.get("preferred_cut") if method == "state" else None
+        cut = preferred if preferred in available else available[0]
     body = a.get("body") or {}
     if method == "taste":
         from . import reflection, taste

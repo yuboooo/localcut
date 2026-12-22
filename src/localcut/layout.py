@@ -93,9 +93,29 @@ def check_cut_name(name: str) -> str:
     return name
 
 
+def folder_title(raw: str) -> str:
+    """Human-readable fallback only. Explicit project titles are never reformatted."""
+    if "-" not in raw and "_" not in raw:
+        return raw
+    text = re.sub(r"^\d{4}[-_]\d{2}[-_](?:\d{2}[-_])?", "", raw)
+    return " ".join(w[:1].upper() + w[1:] for w in re.split("[-_]+", text) if w) or raw
+
+
 class Layout:
     def __init__(self, edit: Path):
         self.edit = Path(edit).resolve()
+
+    @property
+    def display_name(self) -> str:
+        """User-facing project identity, independent of exports, versions and film content."""
+        import tomllib
+        try:
+            title = tomllib.loads(self.project_toml.read_text(encoding="utf-8")).get("project", {}).get("display_name")
+            if isinstance(title, str) and title.strip():
+                return title.strip()
+        except (OSError, ValueError):
+            pass
+        return folder_title(self.edit.parent.name)
 
     @property
     def project_name(self) -> str:

@@ -129,3 +129,22 @@ def test_insights_to_story_lifecycle(tmp_path, monkeypatch):
     story.insights.remove(layout, refs[0])
     assert story.show(layout, "main")["warnings"] == [
         f"Missing insight: {refs[0]}", f"Stale insight: {refs[1]}"]
+
+
+def test_link_revise_and_share(project, monkeypatch, capsys):
+    layout, _ = project
+    layout.cut_file("variant").touch()
+    args = ["put", "draft", "--edit-dir", str(layout.edit)]
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(outline())))
+    story.main([*args, "--cut", "variant"])
+    revision = json.loads(capsys.readouterr().out)["revision"]
+    assert story.list_stories(layout)["stories"][0]["cut"] == "variant"
+    revision = story.put(layout, "draft", outline(), revision)["revision"]
+    assert story.show(layout, "draft")["cut"] == "variant"
+    layout.cut_file("variant").unlink()
+    assert story.show(layout, "draft")["events"] == outline()["events"]
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(outline())))
+    story.main([*args, "--revision", revision, "--shared"])
+    assert story.list_stories(layout)["stories"][0]["cut"] is None
+    with pytest.raises(ValueError, match="unknown related cut"):
+        story.put(layout, "invalid", dict(outline(), cut="missing"))

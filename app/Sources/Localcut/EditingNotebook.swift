@@ -14,7 +14,7 @@ private struct Observations: Decodable {
 }
 
 private struct StoryCatalog: Decodable {
-    struct Entry: Decodable { let name, title: String }
+    struct Entry: Decodable { let name, title: String; let cut: String? }
     let stories: [Entry]
 }
 
@@ -168,6 +168,10 @@ struct EditingNotebook: View {
     @State private var search = ""
     @State private var offset = 0
     @State private var selected = ""
+    @State private var includeOtherCuts = false
+    private var visibleStories: [StoryCatalog.Entry] {
+        includeOtherCuts ? catalog : catalog.filter { $0.cut == nil || $0.cut == store.cut }
+    }
     @State private var playing: Observation?
     @State private var editing: Preference?
     @State private var removing: Preference?
@@ -207,6 +211,9 @@ struct EditingNotebook: View {
                 Spacer()
                 Button("Draft a request for \(store.agentName)") {
                     store.askDraft = page.prompt
+                    if page == .stories {
+                        store.askDraft += " For this version use localcut story put NAME --cut \(store.cut). Keep the version label out of the story title."
+                    }
                     store.command = .showClaude
                     dismiss()
                 }.disabled(store.drawingActive || !store.askDraft.isEmpty)
@@ -256,7 +263,9 @@ struct EditingNotebook: View {
                 guard generation == request else { return }
                 catalog = result.stories
                 outline = nil
-                if !catalog.contains(where: { $0.name == selected }) { selected = catalog.first?.name ?? "" }
+                if !visibleStories.contains(where: { $0.name == selected }) {
+                    selected = visibleStories.first(where: { $0.cut == store.cut })?.name ?? visibleStories.first?.name ?? ""
+                }
                 guard !selected.isEmpty else { return }
                 let args = store.baseArgs(body: .object(["name": .string(selected)]))
                 let story = try await store.server.json(Outline.self, "stories", args)
@@ -357,15 +366,33 @@ struct EditingNotebook: View {
             if !busy { ContentUnavailableView("No outlines yet", systemImage: "list.number", description: Text("Ask your agent to group observations into a story. Outlines leave the timeline unchanged.")) }
         } else {
             VStack(alignment: .leading) {
-                Group {
-                    if catalog.count == 1, let entry = catalog.first {
-                        Text(verbatim: entry.title).font(.title2.bold()).lineLimit(2).help("\(entry.title) (\(entry.name))")
-                    } else {
+                HStack {
+                    if visibleStories.count == 1, let entry = visibleStories.first {
+                        Text(verbatim: entry.title).font(.title2.bold()).lineLimit(2).help(entry.name)
+                    } else if !visibleStories.isEmpty {
                         Picker("Outline", selection: Binding(get: { selected }, set: { selected = $0; Task { await load() } })) {
-                            ForEach(catalog, id: \.name) { Text("\($0.title) (\($0.name))").tag($0.name) }
-                        }.disabled(busy)
+                            ForEach(visibleStories, id: \.name) { entry in
+                                Text(verbatim: entry.title + " · " + (entry.cut ?? "Shared")).tag(entry.name)
+                            }
+                        }
                     }
-                }.padding(.horizontal).padding(.top)
+                    Spacer()
+                    if catalog.contains(where: { $0.cut != nil && $0.cut != store.cut }) {
+                        Button(includeOtherCuts ? "Current & shared" : "All versions") {
+                            includeOtherCuts.toggle()
+                            Task { await load() }
+                        }
+                    }
+                }.disabled(busy).padding(.horizontal).padding(.top)
+                if visibleStories.isEmpty && !busy {
+                    ContentUnavailableView("No stories for \(store.cut)", systemImage: "list.number",
+                        description: Text("Choose All versions to browse stories from other cuts."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                if let entry = visibleStories.first(where: { $0.name == selected }), let outline {
+                    Text(verbatim: "\(outline.events.count) \(outline.events.count == 1 ? "event" : "events")  ·  " + (entry.cut.map { "Related cut: " + $0 } ?? "Shared across versions"))
+                        .font(.callout).foregroundStyle(.secondary).padding(.horizontal)
+                }
                 if let outline {
                     List {
                         if !outline.warnings.isEmpty {

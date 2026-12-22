@@ -160,9 +160,12 @@ def _stories(L: Layout, current: set[str] | None) -> dict:
         total = db.execute("SELECT count(*) FROM outlines").fetchone()[0]
         items = []
         for name, raw in db.execute("SELECT name,body FROM outlines ORDER BY rowid DESC LIMIT 5"):
-            events = json.loads(raw)["events"]
+            outline = json.loads(raw)
+            events = outline["events"]
             valid = None if current is None else all(k in current for e in events for k in e["insights"])
             items.append(dict(name=name[:80], events=len(events), references_current=valid))
+            if outline.get("cut"):
+                items[-1]["cut"] = outline["cut"][:80]
     return dict(total=total, items=items)
 
 
@@ -206,7 +209,8 @@ def brief(L: Layout) -> str:
     result = dict(cut=cut[:120])
     try:
         raw = tomllib.loads(L.project_toml.read_text())
-        result.update(project=L.project_name[:80], style=str(raw.get("project", {}).get("style", ""))[:80],
+        result.update(project=L.display_name[:80], export_prefix=L.project_name[:80],
+                      style=str(raw.get("project", {}).get("style", ""))[:80],
                       music_configured=bool(raw.get("music", {}).get("file")))
     except _ERRORS:
         result["project"] = "unavailable"

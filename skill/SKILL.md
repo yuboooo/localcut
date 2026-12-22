@@ -72,7 +72,7 @@ Use the current project brief if supplied. For an existing project without a fre
 | `localcut evidence SOURCE --start 4 --end 8 [--frames 12]` | Timestamped contact sheet and listening copy (up to 30 seconds, 1–24 frames) |
 | `localcut insights list` / `localcut insights inspect --source FILE --start S --end E` | Browse coverage or inspect up to 30 seconds of cached frame paths and aligned words |
 | `localcut insights put` / `localcut insights search [TEXT]` / `localcut insights remove ID --yes` | Write JSON observations from stdin, find literal text, or remove one observation |
-| `localcut story list` / `localcut story show NAME` / `localcut story put NAME` / `localcut story remove NAME --revision REV` | Manage named outlines. Supply the current revision for changes |
+| `localcut story list` / `localcut story show NAME` / `localcut story put NAME` / `localcut story remove NAME --revision REV` | Manage outlines. Put accepts `--cut C` or `--shared`. Supply the current revision for changes |
 | `localcut taste active` / `localcut taste list` / `localcut taste propose` / `localcut taste confirm --yes` | Review evidence-backed suggestions. Decision commands also include edit, reject and forget |
 | `localcut feedback [--cut main] [--limit 20]` | Read recent app decisions and saves as JSON |
 | `localcut feedback --history` | Inspect recent decisions, saved alternatives, deliveries and a review fingerprint |
@@ -234,6 +234,12 @@ The command returns IDs. Exact retries reuse them. `localcut insights search [TE
 case-insensitive substring search over notes and metadata, with list-style pagination. Try related terms
 or review the media directly. `--include-stale` exposes prior revisions. When explicitly asked to remove a
 note, use `localcut insights remove ID --yes`. Linked stories keep a warning. Recheck changed sources first.
+
+The user owns `[project] display_name` and the independent export prefix `[project] name`. Preserve
+both unless asked to rename them. Neither is inferred from a film title or outline. Confirm the active
+cut from current app context. For a version-specific outline use `localcut story put NAME --cut C`.
+Keep its version in metadata. Shared ideas need no cut. Revisions preserve the link by default,
+and `--shared` clears it. Prefer current and shared stories while considering other versions when useful.
 
 **Organize.** Use `localcut story list` and `localcut story show NAME` to check earlier work. Reason about
 events across sources and choose an order fitting the requested story. Avoid invented chronology. For a
