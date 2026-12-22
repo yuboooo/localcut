@@ -19,6 +19,9 @@ final class Store: ObservableObject {
     @Published var saving = false
     @Published var recent: [ProjectEntry] = []
     @Published var renders: [RenderItem] = []
+    @Published var delivered: [ExportedVideo] = []
+    @Published var nextVersion: Int?
+    @Published var historyUnavailable = false
     @Published var staleTranslation: SubRef?
     @Published var command: UICommand?
     @Published var history: [SavedVersion] = []
@@ -129,7 +132,11 @@ final class Store: ObservableObject {
         opening = (URL(fileURLWithPath: d).deletingLastPathComponent().lastPathComponent)
         defer { opening = nil }
         trace("open \(d)")
-        if d != editDir { agent.stop() }
+        if d != editDir {
+            agent.stop()
+            delivered = []; nextVersion = nil; renders = []
+            if !exporting { exportDone = nil; exportLog = []; exportFailures = [] }
+        }
         editDir = d
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil {      // tests never become "last project"
             if !Demo.active { UserDefaults.standard.set(d, forKey: "lastProject") }
@@ -291,7 +298,10 @@ final class Store: ObservableObject {
     func switchCut(_ c: String) async {
         guard c != cut else { return }
         undoStack = []; redoStack = []
+        delivered = []; nextVersion = nil
+        if !exporting { exportDone = nil; exportLog = []; exportFailures = [] }
         await reload(cut: c)
+        await refreshRenders()
     }
 
     // MARK: watching the cut list (Claude, an editor, another tool)
@@ -580,7 +590,13 @@ final class Store: ObservableObject {
     }
 
     func refreshRenders() async {
-        if let r = try? await server.json(RendersReply.self, "renders", baseArgs()) { renders = r.renders }
+        let project = editDir, requestedCut = cut
+        let reply = try? await server.json(RendersReply.self, "renders", baseArgs())
+        guard project == editDir, requestedCut == cut else { return }
+        historyUnavailable = reply == nil
+        renders = reply?.renders ?? []
+        delivered = reply?.videos ?? []
+        nextVersion = reply?.next_version
     }
 
     // MARK: editing
@@ -741,14 +757,15 @@ final class Store: ObservableObject {
         return lines.last ?? "The last step didn't finish."
     }
 
-    func export(force: Bool = false) async {
+    func export(resolution: Int, bitrate: Int, force: Bool = false) async {
         guard let editDir, !exporting else { return }
         exporting = true; exportDone = nil; exportLog = []
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Exporting video")
         defer { ProcessInfo.processInfo.endActivity(activity) }
         engine.pause()
+        let cut = self.cut
         let steps: [(String, [String])] = [
-            ("Making the full-quality video", ["render", "--final", "--cut", cut, "--edit-dir", editDir]),
+            ("Making the full-quality video", ["render", "--final", "--res", String(resolution), "--bitrate", String(bitrate), "--cut", cut, "--edit-dir", editDir]),
             ("Checking it", ["verify", "--cut", cut, "--edit-dir", editDir]),
             ("Putting it in your exports folder", ["deliver", "--cut", cut, "--edit-dir", editDir, "--render", "__NEWEST__"]
                 + (force ? ["--accept-rules"] : [])),
@@ -757,8 +774,10 @@ final class Store: ObservableObject {
         for (label, var args) in steps {
             exportLog.append("▸ \(label)")
             if args.contains("__NEWEST__") {
-                await refreshRenders()
-                let newest = renders.filter { $0.cut == cut && $0.mode == "final" && !$0.nomusic }.max { $0.mtime < $1.mtime }
+                // The user may be viewing a different project by the time rendering finishes.
+                let argsForCut: [String: JSON] = ["edit_dir": .string(editDir), "cut": .string(cut)]
+                let reply = try? await server.json(RendersReply.self, "renders", argsForCut)
+                let newest = reply?.renders.filter { $0.cut == cut && $0.mode == "final" && !$0.nomusic }.max { $0.mtime < $1.mtime }
                 guard let newest else { ok = false; break }
                 args = args.map { $0 == "__NEWEST__" ? newest.name : $0 }
             }
@@ -772,6 +791,11 @@ final class Store: ObservableObject {
                 }
             }
             if rc != 0 { ok = false; break }
+        }
+        guard self.editDir == editDir, self.cut == cut else {
+            exporting = false; exportDone = nil; exportLog = []; exportFailures = []
+            await refreshRenders()
+            return
         }
         exportFailures = ok ? [] : exportLog.filter { $0.hasPrefix("- FAIL") }.map { String($0.dropFirst(7)) }
         exportDone = ok
@@ -801,6 +825,10 @@ final class Store: ObservableObject {
 
     func revealExports() {
         guard let s = state else { return }
-        NSWorkspace.shared.open(URL(fileURLWithPath: s.project.exports))
+        let folder = URL(fileURLWithPath: s.project.exports)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !NSWorkspace.shared.open(folder) { error = "Could not open the exports folder." }
+        } catch { self.error = error.localizedDescription }
     }
 }

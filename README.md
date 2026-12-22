@@ -416,7 +416,13 @@ localcut open                     # open the current project in it (or drop a fo
   are flagged.
 - **Styles** — *Style Library* (⇧⌘L): every style with a before/after on your own footage, its description and
   settings; create or change one with your agent.
-- **Undo / redo** (⌘Z / ⇧⌘Z) for every change, version history, **Export** (⌘E) renders the full-quality video,
+- **Undo / redo** (⌘Z / ⇧⌘Z) for every change, version history, **Export** (⌘E) lets you choose 1080p or 4K
+  and a video bitrate for this export (Auto shows the approximate target in Mbps) and estimates the video file size from duration and target video and audio rates.
+  Click **?** beside Video bitrate for quality tips and an estimate per minute including audio.
+  **Project Settings → Export** sets this project's default resolution, codec and video bitrate.
+  **Open Folder** opens the project's exports. Play the latest export or use **All versions** to find an
+  earlier file by version, date, dimensions and size. **Show in Finder** selects the delivered MP4.
+  The next version accounts for drafts and existing exports, so numbers can skip. The app renders the video,
   checks it, and puts it in `exports/` with a DaVinci Resolve timeline. **Cover**: pick one of the images in the project's
   `covers/` (ask your agent for options — new ones show up by themselves; hover one to look at it full size or show it
   in Finder, *Open Folder* opens `covers/`), the current frame, or none; it is embedded in

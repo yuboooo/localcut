@@ -35,7 +35,7 @@ personal projects or styles appear, and `LOCALCUT_REPO=<symlink>` so the reposit
 
 Checking app changes without clicking by hand: `LOCALCUT_SELFTEST=1 LOCALCUT_SNAPSHOT=<dir>` opens the app on a
 project (use a **throwaway copy** — most modes edit it), drives the real Store actions and writes `trace.txt` plus
-window snapshots into `<dir>`. Add one mode: `LOCALCUT_SELFTEST_READONLY` (never edits), `_STYLES`, `_SETTINGS`,
+window snapshots into `<dir>`. Add one mode: `LOCALCUT_SELFTEST_READONLY` (never edits), `_EXPORT` (opens the export sheet, add `LOCALCUT_SELFTEST_BITRATE=1` to show bitrate help), `_STYLES`, `_SETTINGS`,
 `_NEWPROJECT`, `_NOPREP`, `_THEATER` (full-screen preview), `_FOLLOW` (timeline follows the playhead), `_TIMELINE`
 (trim / split / reorder), `_AGENT` (asks the agent panel for a change and waits for the review), `_REVIEW`. With
 none, it loads the film, draws on a frame and stops. The modes live in `Debug.selftest` (`LocalcutApp.swift`);

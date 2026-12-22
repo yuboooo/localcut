@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import LocalcutEngine
 
 /// The editing window (macOS 26): script as the sidebar, the film in the middle, the agent as the inspector.
 /// Sidebar, inspector and toolbar get Liquid Glass from the system; the only custom glass is the floating
@@ -195,7 +196,7 @@ struct EditorView: View {
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
             Button { store.showSettings = true } label: { Label("Project Settings", systemImage: "slider.horizontal.3") }
-                .help("Project Settings (⌘,) — name, shape, style, music")
+                .help("Project Settings (⌘,) — name, shape, export, style, music")
         }
         ToolbarItem(placement: .primaryAction) {
             Button { showClaude.toggle() } label: { Label(store.agentName, systemImage: "sidebar.trailing") }
@@ -461,13 +462,145 @@ struct ProjectCard: View {
     }
 }
 
+struct VideoBitratePicker: View {
+    @Binding var selection: Int
+    let projectRate: Int
+    let automatic: Int
+    @State private var showHelp = false
+
+    static func target(resolution: Int, codec: String) -> Int {
+        FilmExporter.Settings.auto(codec: FilmExporter.Codec(rawValue: codec) ?? .h264,
+                                   size: CGSize(width: resolution == 2160 ? 3840 : 1920, height: resolution),
+                                   draft: false).bitrate
+    }
+
+    static func size(seconds: Double, bitsPerSecond: Int) -> String {
+        // The final file also includes 192 kbps AAC audio.
+        let bytes = Int64(seconds * (Double(bitsPerSecond) + 192_000) / 8)
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private var autoMbps: Int { Int((Double(automatic) / 1_000_000).rounded()) }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("Video bitrate")
+            Button { showHelp.toggle() } label: {
+                Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
+                    .frame(width: 20, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("How to choose a video bitrate")
+            .help("How does bitrate affect quality and file size?")
+            .popover(isPresented: $showHelp, arrowEdge: .bottom) { explanation }
+            .onAppear {
+                if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_BITRATE"] != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showHelp = true }
+                }
+            }
+            Spacer(minLength: 8)
+            Picker("Video bitrate", selection: $selection) {
+                Text("Auto (\(autoMbps) Mbps)").tag(0)
+                let rates = [8, 12, 16, 20, 30, 40, 60, 80, 100, 120]
+                ForEach(rates, id: \.self) { rate in Text("\(rate) Mbps").tag(rate) }
+                if projectRate > 0 && !rates.contains(projectRate) {
+                    Text("\(projectRate) Mbps").tag(projectRate)
+                }
+            }
+            .labelsHidden().fixedSize()
+        }
+    }
+
+    private var explanation: some View {
+        let rate = selection > 0 ? selection * 1_000_000 : automatic
+        let minute = Self.size(seconds: 60, bitsPerSecond: rate)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("How much bitrate do I need?").font(.headline)
+            Text("Bitrate is how much data the video uses per second, measured in megabits per second (Mbps).")
+            Label("Start with Auto", systemImage: "checkmark.circle.fill")
+                .font(.callout.weight(.semibold)).foregroundStyle(Color.accentColor)
+            Text("Auto targets about \(autoMbps) Mbps for this resolution and codec.")
+            Divider()
+            Label("Lower for smaller files", systemImage: "arrow.down.circle").fontWeight(.medium)
+            Text("Useful for sharing. Fine textures and fast motion may look blocky.")
+            Label("Raise for busy scenes", systemImage: "arrow.up.circle").fontWeight(.medium)
+            Text("Fast action, water or foliage may look clearer. Once the picture looks clean, extra data rarely helps.")
+            Divider()
+            Text("Current setting · about \(minute) per minute")
+                .fontWeight(.medium).monospacedDigit()
+            Text("Includes audio. Actual size varies with the footage.").foregroundStyle(.secondary)
+        }
+        .font(.callout).fixedSize(horizontal: false, vertical: true).frame(width: 300, alignment: .leading).padding(16)
+    }
+}
+
 struct ExportSheet: View {
+    @State private var selectedBitrate: Int?
+
+    private var bitrate: Int {
+        selectedBitrate ?? store.state?.project.output?.bitrate_mbps ?? 0
+    }
+
+    @State private var selection: Int?
+
+    private var resolution: Int {
+        selection ?? (store.state?.project.output?.resolution == 2160 ? 2160 : 1080)
+    }
+
+    private var exportOptions: some View {
+        let project = store.state?.project
+        let portrait = (project?.canvas.height ?? 0) > (project?.canvas.width ?? 0)
+        let long = resolution == 2160 ? 3840 : 1920
+        let width = portrait ? resolution : long
+        let height = portrait ? long : resolution
+        let codec = FilmExporter.Codec(rawValue: project?.output?.codec ?? "") ?? .h264
+        let automatic = VideoBitratePicker.target(resolution: resolution, codec: codec.rawValue)
+        let rate = bitrate > 0 ? bitrate * 1_000_000 : automatic
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Resolution", selection: Binding(get: { resolution }, set: { selection = $0 })) {
+                Text("1080p HD").tag(1080)
+                Text("4K UHD").tag(2160)
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                VideoBitratePicker(selection: Binding(get: { bitrate }, set: { selectedBitrate = $0 }),
+                                   projectRate: project?.output?.bitrate_mbps ?? 0,
+                                   automatic: automatic)
+                    .fixedSize()
+                Spacer()
+                Text("This export only").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Text(verbatim: "\(width) × \(height) · \(codec == .hevc ? "HEVC" : "H.264")")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let seconds = store.plan?.total, seconds > 0 {
+                    Text("Estimated size: \(VideoBitratePicker.size(seconds: seconds, bitsPerSecond: rate))")
+                        .monospacedDigit()
+                } else {
+                    Text("Estimated size unavailable").foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+            Text("Auto is recommended for most videos. Actual size varies with the footage.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Export").font(.title2.weight(.semibold))
+            HStack {
+                Text("Export").font(.title2.weight(.semibold))
+                Text(store.cut).lineLimit(1).foregroundStyle(.secondary)
+                Spacer()
+                Button { store.revealExports() } label: { Label("Open Folder", systemImage: "folder") }
+                    .help("Open the exports folder in Finder")
+            }
+            ExportHistory()
+            Divider()
             if store.exportDone == true {
                 Label("Your video is ready in the exports folder, with a DaVinci Resolve timeline.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
@@ -491,11 +624,20 @@ struct ExportSheet: View {
             } else if store.exporting {
                 HStack { ProgressView().controlSize(.small); Text("Making the full-quality video. This can take 10–30 minutes — you can keep editing other things.") }
             } else {
-                Text("Makes the full-quality video of “\(store.cut)”, checks it, and puts it in the exports folder together with a timeline for DaVinci Resolve.")
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text("New export").font(.headline)
+                    if let next = store.nextVersion {
+                        Text(String(format: "v%03d", next)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("MP4 + Resolve timeline").font(.callout).foregroundStyle(.secondary)
+                }
             }
             if !store.exporting && store.exportDone == nil && !repeats.isEmpty { beforeExport }
-            if !store.exporting && store.exportDone != true { CoverPicker().environmentObject(store) }
+            if !store.exporting && store.exportDone != true {
+                exportOptions
+                CoverPicker().environmentObject(store)
+            }
             if store.exporting {
                 Text(store.exportLog.last(where: { $0.hasPrefix("▸") })?.dropFirst(2).description ?? "")
                     .font(.callout).foregroundStyle(.secondary)
@@ -514,14 +656,16 @@ struct ExportSheet: View {
             }
             HStack {
                 Spacer()
-                if store.exportDone == true { Button("Show in Finder") { store.revealExports() } }
+                if store.exportDone == true {
+                    Button("Export Another Version") { store.exportDone = nil; store.exportLog = [] }
+                }
                 Button(store.exporting ? "Hide" : "Close") { dismiss() }
                 if !store.exporting && store.exportDone == false && !store.exportFailures.isEmpty {
                     Button("Export Anyway") { Task { await store.exportAnyway() } }
                 }
                 if !store.exporting && store.exportDone != true {
-                    Button(store.exportDone == false ? "Try Again" : (repeats.isEmpty ? "Export" : "Export with the Repeats")) {
-                        Task { await store.export(force: !repeats.isEmpty) }
+                    Button(store.exportDone == false ? "Try Again" : (repeats.isEmpty ? (store.delivered.isEmpty ? "Export" : "Export New Version") : "Export with the Repeats")) {
+                        Task { await store.export(resolution: resolution, bitrate: bitrate, force: !repeats.isEmpty) }
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -529,6 +673,13 @@ struct ExportSheet: View {
         }
         .padding(24)
         .frame(width: 560)
+        .task { await store.refreshRenders() }
+        .onDisappear {
+            if store.exportDone == true {
+                store.exportDone = nil
+                store.exportLog = []
+            }
+        }
     }
 
     /// The cut's rule problems, known before anything is rendered (the planner checks them).

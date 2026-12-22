@@ -1,11 +1,11 @@
 """JSON interface for the native Mac app (`localcut app …`). Everything here prints one JSON object to stdout.
 
     localcut app projects                         registered projects
-    localcut app state   [--cut C]                project, cut list, its plan (output timeline + `film`: the film
+    localcut app state   [--cut C]                project and output defaults, cut list, its plan (output timeline + `film`: the film
                                                   plan the engine previews / exports, see film.py), thumbnails, hints
     localcut app save    [--cut C]   < {segments}  write cuts/<C>.yaml (previous version kept), re-plan, → state
     localcut app preview [--cut C]   < {segments}  plan without writing (live trims), → state
-    localcut app renders                          renders + exports
+    localcut app renders                          renders, delivered videos for this cut and next version
     localcut app resolve [--cut C]   < {rejected}  finish a review: undo the rejected changes, accept the rest
     localcut app context [--cut C]   < {…}         write work/app/context.json (what the user is looking at)
     localcut app waveform --source FILE           audio peaks for the timeline (cached in work/app/waveforms/)
@@ -14,7 +14,7 @@
                                                   per line on stdout ({"id", "result"} or {"id", "error"}).
                                                   The app keeps one of these alive, so edits don't pay for
                                                   starting Python, imports and media probes every time.
-                                                  It also answers: history, restore, settings, set_settings,
+                                                  It also answers: history, restore, settings, set_settings (including output defaults),
                                                   inspect / create (new project from a folder), styles,
                                                   style_preview / style_set / style_save_card / style_duplicate.
     localcut app ingest  --edit-dir D             prepare the footage, progress in work/app/prep.json (the app
@@ -366,6 +366,7 @@ def state(L: Layout, cut: str, data: dict | None = None, write_plan: bool = Fals
     return {
         "review": rv,
         "project": {"name": L.project_name, "title": L.edit.parent.name, "edit_dir": str(L.edit),
+                    "output": output_defaults(cfg),
                     "cuts": L.cut_names(), "canvas": _canvas(cfg), "exports": str(L.exports)},
         "cut": cut, "segments": segs, "plan": plan, "problems": problems, "hints": hints,
         "cut_mtime": L.cut_file(cut).stat().st_mtime if L.cut_file(cut).exists() else None,
@@ -693,6 +694,10 @@ def toml_set(text: str, section: str, key: str, value) -> str:
     return "\n".join(lines) + "\n"
 
 
+def output_defaults(cfg: dict) -> dict:
+    return {k: cfg["output"][k] for k in ("resolution", "codec", "bitrate_mbps")}
+
+
 def get_settings(L: Layout) -> dict:
     import tomllib
     cfg = C.load(L.edit)
@@ -700,7 +705,7 @@ def get_settings(L: Layout) -> dict:
     music_files = sorted(p.name for p in L.music.glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".aac", ".flac", ".aiff"))\
         if L.music.is_dir() else []
     m = cfg["music"]
-    return {"name": L.project_name, "style": raw.get("project", {}).get("style", ""),
+    return {"output": output_defaults(cfg), "name": L.project_name, "style": raw.get("project", {}).get("style", ""),
             "orientation": cfg["output"].get("orientation", "landscape"),
             "music": {"file": Path(m.get("file") or "").name or None, "bed_db": float(m.get("bed_db", -14)),
                       "duck_db": float(m.get("duck_db", -26))},
@@ -709,7 +714,7 @@ def get_settings(L: Layout) -> dict:
 
 def set_settings(L: Layout, cut: str, body: dict) -> dict:
     """Change project settings from the app; returns the new state (re-planned: music and shape affect the plan).
-    Keys: name, style, no_repeat_shots, orientation, music_import, music_file, …"""
+    Keys: name, style, no_repeat_shots, orientation, resolution, codec, bitrate_mbps, music_import, music_file, …"""
     from .layout import slug
     text = L.project_toml.read_text(encoding="utf-8")
     if "name" in body:
@@ -724,6 +729,16 @@ def set_settings(L: Layout, cut: str, body: dict) -> dict:
         text = toml_set(text, "rules", "no_repeat_shots", bool(body["no_repeat_shots"]))
     if body.get("orientation") in ("landscape", "portrait"):
         text = toml_set(text, "output", "orientation", body["orientation"])
+    for key, choices in (("resolution", (1080, 2160)), ("codec", ("h264", "hevc"))):
+        if key in body:
+            if body[key] not in choices:
+                raise ValueError(f"invalid {key}")
+            text = toml_set(text, "output", key, int(body[key]) if key == "resolution" else body[key])
+    if "bitrate_mbps" in body:
+        rate = body["bitrate_mbps"]
+        if type(rate) not in (int, float) or not 0 <= rate <= 500 or int(rate) != rate:
+            raise ValueError("Choose a whole bitrate from 0 to 500 Mbps")
+        text = toml_set(text, "output", "bitrate_mbps", int(rate))
     if "music_import" in body:                          # copy a track into music/ (never move the user's file)
         src = Path(str(body["music_import"])).expanduser()
         if not src.is_file():
@@ -925,6 +940,27 @@ def set_cover(L: Layout, body: dict) -> dict:
 # ---------------------------------------------------------------- resident server
 
 
+def render_list(L: Layout, cut: str) -> dict:
+    from .manage import export_stem, is_outdated, verify_counts
+    out = []
+    for r in L.all_renders():
+        vc = verify_counts(L, r)
+        exported = (L.exports / f"{export_stem(L, r)}{r.path.suffix}").exists() and r.mode == "final"
+        out.append({"name": r.name, "path": str(r.path), "cut": r.cut, "version": r.version, "mode": r.mode,
+                    "nomusic": r.nomusic, "outdated": is_outdated(L, r), "exported": exported,
+                    "check": {"fail": vc[0], "warn": vc[1]} if vc else None, "mtime": r.path.stat().st_mtime})
+    videos = []
+    for path, version, nomusic in L.delivered_videos(cut):
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            continue
+        videos.append({"path": str(path), "version": version, "nomusic": nomusic,
+                       "bytes": stat.st_size, "mtime": stat.st_mtime})
+    videos.sort(key=lambda item: (item["version"], item["mtime"]), reverse=True)
+    return {"renders": out, "exports": str(L.exports), "videos": videos, "next_version": L.next_version(cut)}
+
+
 def _dispatch(method: str, a: dict):
     if method == "projects":
         return {"projects": projects()}
@@ -974,15 +1010,7 @@ def _dispatch(method: str, a: dict):
     if method == "waveform":
         return waveform(L, a["source"])
     if method == "renders":
-        from .manage import export_stem, is_outdated, verify_counts
-        out = []
-        for r in L.all_renders():
-            vc = verify_counts(L, r)
-            exported = (L.exports / f"{export_stem(L, r)}{r.path.suffix}").exists() and r.mode == "final"
-            out.append({"name": r.name, "path": str(r.path), "cut": r.cut, "version": r.version, "mode": r.mode,
-                        "nomusic": r.nomusic, "outdated": is_outdated(L, r), "exported": exported,
-                        "check": {"fail": vc[0], "warn": vc[1]} if vc else None, "mtime": r.path.stat().st_mtime})
-        return {"renders": out, "exports": str(L.exports)}
+        return render_list(L, cut)
     raise ValueError(f"unknown method {method!r}")
 
 
@@ -1100,16 +1128,7 @@ def main(argv: list[str] | None = None) -> None:
         elif args.cmd == "context":
             _out(write_context(L, cut, json.loads(sys.stdin.read() or "{}")))
         elif args.cmd == "renders":
-            from .manage import export_stem, is_outdated, verify_counts
-            out = []
-            for r in L.all_renders():
-                vc = verify_counts(L, r)
-                exported = (L.exports / f"{export_stem(L, r)}{r.path.suffix}").exists() and r.mode == "final"
-                out.append({"name": r.name, "path": str(r.path), "cut": r.cut, "version": r.version, "mode": r.mode,
-                            "nomusic": r.nomusic, "outdated": is_outdated(L, r), "exported": exported,
-                            "check": {"fail": vc[0], "warn": vc[1]} if vc else None,
-                            "mtime": r.path.stat().st_mtime})
-            _out({"renders": out, "exports": str(L.exports)})
+            _out(render_list(L, cut))
     except (ValueError, RuntimeError, subprocess.TimeoutExpired, FileNotFoundError) as e:
         _fail(str(e))
 

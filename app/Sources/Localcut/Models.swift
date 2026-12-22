@@ -40,6 +40,12 @@ struct ProjectInfo: Decodable {
     var title: String
     var edit_dir: String
     var cuts: [String]
+    struct Output: Decodable, Equatable {
+        var resolution: Int
+        var codec: String
+        var bitrate_mbps: Int
+    }
+    var output: Output?
     var canvas: CanvasSize
     var exports: String
 }
@@ -117,7 +123,19 @@ struct RenderItem: Decodable, Identifiable, Hashable {
     var label: String { "\(mode == "final" ? "Final" : "Draft") \(version)\(nomusic ? " · no music" : "")" }
 }
 
+struct ExportedVideo: Decodable, Identifiable {
+    let path: String
+    let version: Int
+    let nomusic: Bool
+    let bytes: Int64
+    let mtime: Double
+    var id: String { path }
+    var url: URL { URL(fileURLWithPath: path) }
+}
+
 struct RendersReply: Decodable {
+    var videos: [ExportedVideo]
+    var next_version: Int
     var renders: [RenderItem]
     var exports: String
 }
@@ -231,6 +249,7 @@ struct ProjectSettings: Decodable, Equatable {
     var name: String
     var style: String
     var orientation: String
+    var output: ProjectInfo.Output
     var music: MusicSettings
     var music_files: [String]
     var styles: [String]
