@@ -26,6 +26,11 @@ app/build.sh --install                 # if you touch the Mac app or the film en
 Requirements: macOS 26+ on Apple Silicon, Xcode (Swift: the film engine and the Mac app), Homebrew `ffmpeg-full`,
 Python 3.12 via `uv`.
 
+Pull requests and pushes to main run the Python suite and docs check on Ubuntu. CI excludes
+the Apple Silicon ASR package and reports skips for unavailable hardware codecs. Run the full
+suite locally on Apple Silicon before merging, and build and exercise the app for native changes.
+To rerun the Python suite with full dependencies on a hosted Mac, choose **Actions → CI → Run workflow**.
+
 Recording app walkthroughs (README demos): `LOCALCUT_DEMO=<script.json>` runs the app in demo mode — a fixed window
 frame, no "last project", the agent panel starts hidden, the agent's status line shows only the model name — and
 executes the script's steps (`app/Sources/Localcut/Demo.swift` lists them), writing `MARK <name>` lines to
