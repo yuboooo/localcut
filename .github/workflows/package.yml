@@ -1,8 +1,5 @@
 name: Mac distribution
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -13,6 +10,7 @@ permissions:
   contents: read
 jobs:
   package:
+    if: ${{ !inputs.publish }}
     runs-on: macos-26
     timeout-minutes: 35
     steps:
@@ -27,7 +25,6 @@ jobs:
       - run: packaging/package.sh preview
   publish:
     if: inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'yuboooo/localcut'
-    needs: package
     runs-on: macos-26
     timeout-minutes: 60
     environment: release
