@@ -31,6 +31,11 @@
   routes. `reflection.py` is metered and opt-in. Test it with fixtures only. Keep provider input free
   of project text and media. Rebuild notebook evidence only when the packet digest matches. A model response must never approve a preference or touch a cut.
 
+## Source releases
+Keep update policy in SoftwareUpdates and distribution behind UpdateProvider. The source provider calls
+`localcut update` outside any project. Test switches in disposable installations. Never update a user's
+development checkout in place. See CONTRIBUTING.md for the stable version contract.
+
 ## Rules
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) ground rules. The ones agents most often miss:
 - **Docs ship with the change.** Every change updates everything that describes it, in the same commit / PR:
@@ -59,7 +64,7 @@ Each change touches people-facing docs (README, INSTALL, CONTRIBUTING, in-app te
 | an app feature | README "Mac app" · SKILL "Inside the Mac app" (what the agent should do / not do) · TODO |
 | an app ↔ backend method | `app_api.py` docstring |
 | install / requirements | INSTALL.md · `scripts/install.sh` · README "Install" |
-| anything user-visible | TODO (done / new) · version in `pyproject.toml` + `app/build.sh` when releasing |
+| anything user-visible | TODO (done / new) · version in `pyproject.toml` (also read by `app/build.sh`) when releasing |
 
 `scripts/check_docs.py` (also in CI) fails when a command, cut-list field or project folder is missing from README or
 SKILL.md — it can't judge *how well* something is explained, so the table above still applies. Then search for the old behaviour and names (`grep -rn "<old>" README.md INSTALL.md AGENTS.md CONTRIBUTING.md skill src app`)

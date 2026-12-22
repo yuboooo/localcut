@@ -5,11 +5,24 @@ import AppKit
 struct LocalcutApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 
+    @StateObject private var updates = SoftwareUpdates.shared
+
     var body: some Scene {
         // The main window is created by AppDelegate (AppKit) so it also appears when the app is launched in the
         // background (e.g. by an agent); SwiftUI only opens a WindowGroup window once the app becomes active.
         Settings { EmptyView() }
             .commands {
+                CommandGroup(after: .appInfo) {
+                    Button("Check for Updates…") { Task { await updates.check(startup: false) } }
+                        .disabled(updates.busy)
+                    Menu("Software Update") {
+                        Picker("On Launch", selection: $updates.mode) {
+                            Text("Ask Before Installing").tag("ask")
+                            Text("Install Automatically").tag("automatic")
+                            Text("Check Manually").tag("manual")
+                        }.pickerStyle(.inline)
+                    }.disabled(updates.busy)
+                }
                 CommandGroup(replacing: .appSettings) {
                     Button("Project Settings…") { if AppDelegate.shared?.store.state != nil { AppDelegate.shared?.store.showSettings = true } }
                         .keyboardShortcut(",")
@@ -61,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow?
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        if CommandLine.arguments.contains("--update-probe") { exit(0) }
         AppDelegate.shared = self
         Debug.store = store
         SpaceKey.install(store)
@@ -111,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quitting while footage is being prepared: say that it keeps going (and that a notice comes when it's done).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if SoftwareUpdates.shared.installing { return .terminateCancel }
         guard store.prepRunning, ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil else { return .terminateNow }
         let a = NSAlert()
         a.messageText = "Footage is still being prepared"
@@ -144,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func openPanel(newProject: Bool = false) {
+        guard !SoftwareUpdates.shared.busy else { return }
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false
         p.prompt = newProject ? "Choose" : "Open"
@@ -153,11 +169,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 struct RootView: View {
+    @ObservedObject private var updates = SoftwareUpdates.shared
+    @State private var ready = false
     @EnvironmentObject var store: Store
     var body: some View {
         ZStack {
             Group {
-                if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
+                if !ready {
+                    ProgressView(updates.installing ? "Building and verifying localcut… This can take several minutes." : "Checking for updates…")
+                } else if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
             }
             .opacity(store.theater ? 0 : 1)
             .allowsHitTesting(!store.theater)
@@ -174,6 +194,13 @@ struct RootView: View {
         .sheet(item: $store.newProject) { info in NewProjectSheet(info: info).environmentObject(store) }
         .sheet(isPresented: $store.showShortcuts) { ShortcutsPanel() }
         .task {
+            guard !ready else { return }
+            let env = ProcessInfo.processInfo.environment
+            if !Demo.active, env["LOCALCUT_SELFTEST"] == nil, env["LOCALCUT_SNAPSHOT"] == nil,
+               env["LOCALCUT_BIN"] == nil, SourceUpdates.installed {
+                await updates.check(startup: true)
+            }
+            ready = true
             let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
             if let dir = args.first { await store.open(dir) }
             else if Demo.active { await Demo.run(store) }

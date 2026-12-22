@@ -1,0 +1,295 @@
+"""Stable GitHub releases for source installs. Never run a pull or install into the active checkout."""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import fcntl
+import json
+import os
+import plistlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+from .config import REPO_ROOT as ROOT
+
+STATE = Path.home() / "Library/Application Support/localcut/updates"
+APP = Path.home() / "Applications/localcut.app"
+CLI = Path.home() / ".local/bin/localcut"
+COMMAND = ".venv/bin/localcut"
+REMOTE = "https://github.com/yuboooo/localcut"
+API = "https://api.github.com/repos/yuboooo/localcut"
+
+
+def version(root):
+    with (root / "pyproject.toml").open("rb") as f:
+        return tomllib.load(f)["project"]["version"]
+
+
+def number(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
+        raise ValueError("Expected a stable x.y.z version.")
+    return tuple(map(int, value.split(".")))
+
+
+def request(path):
+    with urlopen(API + path, timeout=3) as response:
+        return json.loads(response.read(2_000_000))
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as f:
+        json.dump(data, f)
+    os.replace(f.name, path)
+
+
+def latest(cached=False):
+    cache = STATE / f"latest-{version(ROOT)}.json"
+    if cached:
+        try:
+            if 0 <= time.time() - cache.stat().st_mtime < 86400:
+                data = json.loads(cache.read_text())
+                if isinstance(data, dict):
+                    return data
+        except (OSError, ValueError):
+            pass
+    try:
+        release = request("/releases/latest")
+    except HTTPError as e:
+        if e.code != 404:
+            raise
+        release = None
+    result = {}
+    if release and not release["draft"] and not release["prerelease"]:
+        tag = release["tag_name"]
+        if not isinstance(tag, str) or not tag.startswith("v"):
+            raise ValueError("Expected a vX.Y.Z release tag.")
+        number(tag[1:])
+        result = {"latest": tag[1:], "notes": (release.get("body") or "")[:600]}
+        if number(tag[1:]) > number(version(ROOT)):
+            sha = request("/commits/" + tag)["sha"]
+            if not re.fullmatch("[0-9a-f]{40}", sha):
+                raise ValueError("Invalid release commit.")
+            result["sha"] = sha
+    save(cache, result)
+    return result
+
+
+@contextmanager
+def activity(exclusive=False):
+    """Share across CLI jobs and the long-lived editor backend. Never interrupt work."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / "activity.lock").open("a") as f:
+        try:
+            fcntl.flock(f, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Localcut is busy. Close the editor and wait for active jobs, then retry.")
+        yield
+
+
+def run(root, *args, **env):
+    p = subprocess.run(args, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, timeout=1800,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **env})
+    if p.returncode:
+        raise RuntimeError(f"{args[0]} failed. {p.stdout[-1200:]}")
+    return p.stdout.strip()
+
+
+def check_source(root):
+    def git(*args):
+        return run(root, "git", *args)
+
+    if git("status", "--porcelain") or git("remote", "get-url", "origin").removesuffix(".git") not in (
+        REMOTE, "git@github.com:yuboooo/localcut",
+    ):
+        raise RuntimeError("Updates require a clean official checkout.")
+    head = git("rev-parse", "HEAD")
+    branch = git("branch", "--show-current")
+    if branch == "main" and head == git("rev-parse", "origin/main"):
+        return head
+    if not branch and head == git("rev-parse", f"refs/tags/v{version(root)}^{{commit}}"):
+        return head
+    raise RuntimeError("Updates require synced main or an unmodified release checkout.")
+
+
+def owner(app):
+    with (app / "Contents/Info.plist").open("rb") as f:
+        info = plistlib.load(f)
+    if info["CFBundleIdentifier"] != "dev.localcut.app" or app.is_symlink():
+        raise RuntimeError("Unexpected app installation.")
+    source = Path(info["LocalcutSource"])
+    if info["CFBundleShortVersionString"] != version(source):
+        raise RuntimeError("Rebuild the app to match the source version.")
+    return source
+
+
+def links(root):
+    if not CLI.is_symlink() or CLI.resolve() != root / COMMAND:
+        raise RuntimeError("Run the installed ~/.local/bin/localcut from a standard source install.")
+    result = {str(CLI): COMMAND}
+    for base in (Path.home() / ".claude", Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")):
+        path = base / "skills/localcut"
+        if path.is_symlink() and path.resolve() == root / "skill":
+            result[str(path)] = "skill"
+    return result
+
+
+def stage(release, head, app):
+    root = Path(tempfile.mkdtemp(prefix="release-", dir=STATE))
+    try:
+        tag = "v" + release["latest"]
+        run(STATE, "git", "clone", "--single-branch", "--branch", tag, REMOTE + ".git", root)
+        if check_source(root) != release["sha"] or version(root) != release["latest"]:
+            raise RuntimeError("Release commit or version mismatch. Check again.")
+        run(root, "git", "merge-base", "--is-ancestor", head, "HEAD")
+        run(root, "uv", "venv", "--python", "3.12", ".venv")
+        run(root, "uv", "pip", "install", "--python", ".venv/bin/python", "-e", ".")
+        if not (root / "skill/SKILL.md").is_file():
+            raise RuntimeError("Release is missing its agent skill.")
+        if app:
+            run(root, "app/build.sh")
+            bundle = root / "app/build/localcut.app"
+            if owner(bundle) != root:
+                raise RuntimeError("App build does not match the staged source.")
+            run(root, bundle / "Contents/MacOS/localcut", "--update-probe")
+        else:
+            run(root / "app", "swift", "build", "-c", "release", "--product", "localcut-engine")
+        engine = root / "app/.build/release/localcut-engine"
+        if not os.access(engine, os.X_OK):
+            raise RuntimeError("Missing staged film engine.")
+        run(root, root / COMMAND, "doctor", "--update", LOCALCUT_ENGINE=str(engine))
+        check_source(root)
+        return root
+    except BaseException:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+
+
+def swap(a, b):
+    # Darwin RENAME_SWAP exchanges two non-empty bundles atomically on the same volume.
+    if ctypes.CDLL(None, use_errno=True).renamex_np(os.fsencode(a), os.fsencode(b), 2):
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+
+
+def switch(record, forward):
+    old, new = Path(record["old"]), Path(record["new"])
+    source, target = (old, new) if forward else (new, old)
+    if not (target / COMMAND).is_file():
+        raise RuntimeError("Missing target installation.")
+    for name, suffix in record["links"].items():
+        path = Path(name)
+        if not path.is_symlink() or path.resolve() not in (source / suffix, target / suffix):
+            raise RuntimeError(f"Installation changed at {path}.")
+        if path.resolve() != target / suffix:
+            with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+                link = Path(tmp) / "link"
+                link.symlink_to(target / suffix)
+                link.replace(path)
+    if record["app"] and owner(APP) != target:
+        other = new / "app/build/localcut.app"
+        if owner(APP) != source or owner(other) != target:
+            raise RuntimeError("App changed during update.")
+        swap(APP, other)
+
+
+def apply(release=None, require_app=False):
+    journal = STATE / "pending.json"
+    backup = STATE / "previous.json"
+    with activity(exclusive=True):
+        if journal.exists():
+            switch(json.loads(journal.read_text()), False)
+            journal.unlink()
+            raise SystemExit("Recovered the previous installation. Retry the update.")
+        head = check_source(ROOT)
+        current = links(ROOT)
+        if release is None:
+            if not backup.exists():
+                raise RuntimeError("No previous version to restore.")
+            record = json.loads(backup.read_text())
+            if record["new"] != str(ROOT) or record["links"] != current:
+                raise RuntimeError("The installation has changed since the last update.")
+            if check_source(Path(record["old"])) != record["head"] or head != record["sha"]:
+                raise RuntimeError("A checkout changed since the last update.")
+            save(journal, record)
+            switch(record, False)
+            save(STATE / "rolled-back.json", head)
+            backup.unlink()
+            journal.unlink()
+            return
+        app = APP.exists()
+        if (app and owner(APP) != ROOT) or (require_app and not app):
+            raise RuntimeError("The installed app and command must belong to the same checkout.")
+        new = stage(release, head, app)
+        if check_source(ROOT) != head or links(ROOT) != current or APP.exists() != app:
+            raise RuntimeError("Installation changed while building.")
+        record = dict(old=str(ROOT), new=str(new), app=app, links=current, head=head, sha=release["sha"])
+        save(journal, record)
+        try:
+            switch(record, True)
+            save(backup, record)
+        except BaseException:
+            switch(record, False)
+            journal.unlink()
+            raise
+        journal.unlink()
+        (STATE / "rolled-back.json").unlink(missing_ok=True)
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="localcut update", description=__doc__)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="refresh stable release information")
+    mode.add_argument("--rollback", action="store_true", help="restore the previous installation")
+    mode.add_argument("--install", metavar="SHA", help="install only this approved latest release commit")
+    p.add_argument("--cached", action="store_true", help="allow a 24-hour cache for startup checks")
+    p.add_argument("--json", action="store_true", help="machine-readable check result")
+    p.add_argument("--app", action="store_true", help=argparse.SUPPRESS)
+    args = p.parse_args(argv)
+    if (args.cached or args.json) and not args.check:
+        p.error("--cached and --json require --check")
+    try:
+        if args.rollback:
+            apply()
+            print("Restored the previous installation. Restart your agent.")
+            return
+        current = version(ROOT)
+        # Bound DNS and slow responses as well as individual socket reads at launch.
+        if args.cached:
+            signal.alarm(8)
+        try:
+            release = latest(args.cached)
+        finally:
+            if args.cached:
+                signal.alarm(0)
+        available = number(release.get("latest", current)) > number(current)
+        if args.cached and available and (STATE / "rolled-back.json").exists():
+            available = release.get("sha") != json.loads((STATE / "rolled-back.json").read_text())
+        if args.json:
+            print(json.dumps(dict(current=current, available=available, **release)))
+            return
+        if args.install and (not available or args.install != release.get("sha")):
+            p.error("Release changed. Check again before installing.")
+        if not available:
+            print(f"No newer stable release found (installed {current}).")
+            return
+        print(f"Available: {current} → {release['latest']}\n{REMOTE}/releases/tag/v{release['latest']}")
+        if args.check:
+            return
+        if not args.install and (not sys.stdin.isatty() or input("Build and install? [y/N] ").lower() not in ("y", "yes")):
+            raise SystemExit("No changes. Use --check --json and --install SHA after approval.")
+        apply(release, args.app)
+        print("Updated. Restart your agent to load the new skill.")
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as e:
+        raise SystemExit(f"Update failed: {e}") from e

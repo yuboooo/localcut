@@ -15,6 +15,14 @@ docs, bug reports and test footage (license-clean) are all welcome.
 - **Improve docs** — README, INSTALL (written for agents), SKILL.md (the agent's operating manual), AGENTS.md
   (for agents working on this repo).
 
+## Publishing source updates
+Set a higher numeric X.Y.Z in `pyproject.toml`. The CLI, app bundle and engine build share this source
+version. The skill link follows the same checkout. Run CI and test a clean staged build and rollback on
+Apple Silicon. For a reviewed main commit, create a matching `vX.Y.Z` tag and publish a GitHub Release
+marked latest. Include concise plain-text notes and requirements. Never move a published tag. Drafts,
+prereleases and merges alone do not ship an update. Before changing system requirements or permissions,
+add an explicit consent step or document a manual migration and block unattended installation.
+
 ## Development setup
 ```bash
 git clone https://github.com/yuboooo/localcut.git && cd localcut

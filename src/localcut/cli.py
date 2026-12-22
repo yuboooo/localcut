@@ -1,5 +1,6 @@
 """localcut — local-first, conversation-driven video editing toolkit.
 
+    localcut update [--check [--json] | --install SHA | --rollback]   manage stable source releases
     localcut doctor                      check ffmpeg / models / fonts / GPU
     localcut init <videos_dir>           create <videos_dir>/edit (project.toml, project.md, cuts/main.yaml, README.md)
     localcut ingest [--edit-dir DIR]     transcribe + shots + sound maps + pack (cached)
@@ -117,6 +118,9 @@ def doctor(_argv: list[str]) -> None:
         from huggingface_hub import try_to_load_from_cache
         for repo in (cfg["asr"]["model"], cfg["asr"]["aligner"]):
             hit = try_to_load_from_cache(repo, "config.json")
+            if "--update" in _argv and not isinstance(hit, str):
+                print(f"  [optional] {repo} will download on first use")
+                continue
             line(isinstance(hit, str), f"model cached: {repo}" + ("" if isinstance(hit, str) else
                  " — downloads on first transcribe (or: hf download " + repo + ")"))
     except Exception as e:
@@ -368,19 +372,29 @@ def style_cmd(argv: list[str]) -> None:
     _module("styles").main(argv)
 
 
-COMMANDS = {"config": config_cmd, "style": style_cmd, "doctor": doctor, "init": init, "ingest": ingest,
+COMMANDS = {"update": lambda argv: _module("update").main(argv),
+            "config": config_cmd, "style": style_cmd, "doctor": doctor, "init": init, "ingest": ingest,
             "render": render, "subs": subs, "export": export,
             "status": manage("status"), "deliver": manage("deliver"), "clean": manage("clean"),
             "open": open_app}
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] not in ("update", "doctor", "open", "-h", "--help", "help"):
+        from .update import activity
+        with activity():
+            dispatch()
+    else:
+        dispatch()
+
+
+def dispatch() -> None:
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
         print(__doc__)
         return
     cmd, argv = sys.argv[1], sys.argv[2:]
     if cmd in COMMANDS:
-        if cmd not in ("doctor", "init", "config", "style", "status", "clean", "open"):
+        if cmd not in ("update", "doctor", "init", "config", "style", "status", "clean", "open"):
             C.activate_tools(C.load(_edit_dir_from(argv)))
         COMMANDS[cmd](argv)
         return
