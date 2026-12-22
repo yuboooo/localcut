@@ -6,28 +6,50 @@ import AppKit
 struct ScriptView: View {
     @EnvironmentObject var store: Store
     let engine: PreviewEngine
+    @State private var showChecks = false
 
     var body: some View {
         let ranges = store.plan?.ranges ?? []
         let current = engine.currentSegment                     // changes once per shot, not every frame
         let hints = Dictionary(grouping: store.state?.hints ?? [], by: \.segment)
-        ScrollViewReader { proxy in
-            List(selection: Binding(get: { store.selection }, set: { i in
-                store.selection = i
-                guard let i, let r = store.plan?.ranges.first(where: { $0.i == i }) else { return }
-                if let c = store.change(forShot: i) { store.jump(to: c) } else { store.engine.seek(r.t + 0.01) }
-            })) {
-                if let problems = store.state?.problems, !problems.isEmpty {
-                    DisclosureGroup {
-                        ForEach(problems, id: \.self) { p in
-                            Text(p).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+        let problems = store.state?.problems ?? []
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Script").font(.headline)
+                Text("\(ranges.count) \(ranges.count == 1 ? "shot" : "shots")")
+                    .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                Spacer()
+                if !problems.isEmpty {
+                    Button { showChecks.toggle() } label: {
+                        Label("\(problems.count)", systemImage: "exclamationmark.circle")
+                            .font(.callout).monospacedDigit().padding(.horizontal, 4).frame(height: 24)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Show project checks")
+                    .accessibilityLabel("Project checks: \(problems.count)")
+                    .popover(isPresented: $showChecks, arrowEdge: .bottom) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Things to check").font(.headline)
+                                ForEach(problems.indices, id: \.self) { i in
+                                    Divider()
+                                    Text(verbatim: problems[i]).font(.callout).textSelection(.enabled)
+                                }
+                            }.padding()
                         }
-                    } label: {
-                        Label("\(problems.count) thing\(problems.count == 1 ? "" : "s") to check", systemImage: "exclamationmark.circle")
-                            .font(.caption).foregroundStyle(.secondary)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(width: 340).frame(maxHeight: 360).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Section {
+            }
+            .padding(.horizontal, 14).frame(height: 40)
+            .overlay(alignment: .bottom) { Divider() }
+            ScrollViewReader { proxy in
+                List(selection: Binding(get: { store.selection }, set: { i in
+                    store.selection = i
+                    guard let i, let r = store.plan?.ranges.first(where: { $0.i == i }) else { return }
+                    if let c = store.change(forShot: i) { store.jump(to: c) } else { store.engine.seek(r.t + 0.01) }
+                })) {
                     ForEach(ranges) { r in
                         // shots Claude removed appear as greyed rows where they used to be
                         ForEach(removed(before: r.i)) { c in RemovedRow(change: c).listRowSeparator(.hidden) }
@@ -44,20 +66,14 @@ struct ScriptView: View {
                         Task { await store.move(from: from, to: to) }
                     }
                     ForEach(removed(before: Int.max)) { c in RemovedRow(change: c).listRowSeparator(.hidden) }
-                } header: {
-                    HStack {
-                        Text("Script")
-                        Spacer()
-                        Text("\(ranges.count) \(ranges.count == 1 ? "shot" : "shots")").monospacedDigit()
-                    }
                 }
-            }
-            .listStyle(.sidebar)
-            .onChange(of: store.review?.changes.first?.new_index) { _, i in
-                if let i { withAnimation { proxy.scrollTo(i, anchor: .center) } }
-            }
-            .onChange(of: current) { _, c in
-                if let c, engine.isPlaying { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(c, anchor: .center) } }
+                .listStyle(.sidebar)
+                .onChange(of: store.review?.changes.first?.new_index) { _, i in
+                    if let i { withAnimation { proxy.scrollTo(i, anchor: .center) } }
+                }
+                .onChange(of: current) { _, c in
+                    if let c, engine.isPlaying { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(c, anchor: .center) } }
+                }
             }
         }
     }

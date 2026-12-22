@@ -33,10 +33,18 @@ struct EditorView: View {
             }
         }
         .toolbar { toolbar }
+        .onChange(of: store.state?.project.title, initial: true) { _, title in
+            guard let window = AppDelegate.shared?.window else { return }
+            window.titleVisibility = .hidden
+            window.title = title ?? "localcut"
+        }
+        .onDisappear {
+            AppDelegate.shared?.window?.titleVisibility = .visible
+            AppDelegate.shared?.window?.title = "localcut"
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
             if store.theater { store.setTheater(false) }                     // left full screen with the green button / ⌃⌘F
         }
-        .navigationTitle(store.state?.project.title ?? "localcut")
         .onGeometryChange(for: Bool.self) { $0.size.width < 1180 } action: { narrow = $0 }
         // The composer works even with the inspector collapsed.
         .task(id: store.editDir) {
@@ -178,25 +186,15 @@ struct EditorView: View {
     }
 
     @ToolbarContentBuilder var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
+        ToolbarItem(placement: .navigation) {
             Button { toggleScript() } label: { Label("Script", systemImage: "sidebar.leading") }
                 .help("Show or hide script (⌃⌘S)")
-            ProjectMenu()
         }
+        ToolbarItem(placement: .navigation) {
+            ProjectMenu(compact: narrow)
+        }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .status) { PrepStatus() }
-        if let cuts = store.state?.project.cuts, cuts.count > 1 {
-            ToolbarItem(placement: .principal) {
-                Menu {
-                    Picker("Version", selection: Binding(get: { store.cut }, set: { c in Task { await store.switchCut(c) } })) {
-                        ForEach(cuts, id: \.self) { Text(verbatim: $0).tag($0) }
-                    }.pickerStyle(.inline)
-                } label: {
-                    Label(store.cut, systemImage: "square.stack").labelStyle(.titleAndIcon)
-                        .lineLimit(1).frame(maxWidth: 146)
-                }
-                .help("Switch version · \(store.cut)")
-            }
-        }
+        ToolbarSpacer(.flexible, placement: .primaryAction)
         ToolbarItemGroup(placement: .primaryAction) {
             if store.saving || engine.building { ProgressView().controlSize(.small) }
             Button { Task { await store.undo() } } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
@@ -225,6 +223,7 @@ struct EditorView: View {
                     Button("Open Exports Folder") { store.revealExports() }
                 }
             } label: { Label("More", systemImage: "ellipsis.circle") }
+            .menuIndicator(.hidden)
             .help("Project settings, styles, earlier saves and rendered videos")
             .task(id: store.planVersion) { await store.loadHistory() }
         }
@@ -233,8 +232,7 @@ struct EditorView: View {
                 .help("Editing Notebook (⇧⌘J)")
         }
         ToolbarItem(placement: .primaryAction) {
-            Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up").labelStyle(.titleAndIcon) }
-                .buttonStyle(.glassProminent)
+            Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up").labelStyle(.iconOnly) }
                 .disabled(store.reviewing)
                 .help("Export (⌘E)")
         }
@@ -249,24 +247,62 @@ struct EditorView: View {
 /// Window-title project switcher: recent projects (with their length) and Open….
 struct ProjectMenu: View {
     @EnvironmentObject var store: Store
+    let compact: Bool
+
+    // Keep custom titles verbatim. Only humanize a folder used as the default title.
+    private var displayTitle: String {
+        guard let project = store.state?.project else { return "localcut" }
+        let raw = project.title
+        let folder = URL(fileURLWithPath: project.edit_dir).deletingLastPathComponent().lastPathComponent
+        guard raw == folder, raw.contains("-") || raw.contains("_") else { return raw }
+        let words = raw.replacingOccurrences(of: #"^\d{4}[-_]\d{2}[-_](?:\d{2}[-_])?"#,
+                                              with: "", options: .regularExpression)
+            .split(whereSeparator: { $0 == "-" || $0 == "_" })
+        return words.isEmpty ? raw : words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
     var body: some View {
+        let project = store.state?.project
+        let cuts = project?.cuts ?? []
+        let fullTitle = project?.title ?? displayTitle
         Menu {
-            ForEach(store.recent.prefix(12)) { p in
-                Button {
-                    Task { await store.open(p.edit_dir) }
-                } label: {
-                    Text(verbatim: (p.title ?? p.name) + (p.length.map { "  ·  \(timecode($0))" } ?? ""))
+            if cuts.count > 1 {
+                Section("Versions") {
+                    ForEach(cuts, id: \.self) { cut in
+                        Button {
+                            if cut != store.cut { Task { await store.switchCut(cut) } }
+                        } label: {
+                            if cut == store.cut { Label(cut, systemImage: "checkmark") }
+                            else { Text(verbatim: cut) }
+                        }
+                    }
                 }
-                .disabled(p.edit_dir == store.editDir)
+            }
+            Section("Projects") {
+                ForEach(store.recent.prefix(12)) { p in
+                    Button {
+                        Task { await store.open(p.edit_dir) }
+                    } label: {
+                        Text(verbatim: (p.title ?? p.name) + (p.length.map { "  ·  \(timecode($0))" } ?? ""))
+                    }
+                    .disabled(p.edit_dir == store.editDir)
+                }
             }
             Divider()
             Button("New Project…") { AppDelegate.shared?.openPanel(newProject: true) }
             Button("Open…") { AppDelegate.shared?.openPanel() }
             Button("All Projects") { store.closeProject() }
         } label: {
-            Label("Projects", systemImage: "rectangle.stack")
+            let suffix = cuts.count > 1 || store.cut != "main" ? "  ·  " + store.cut : ""
+            Text(verbatim: displayTitle + suffix)
+                .font(.headline).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: compact ? 215 : 340, alignment: .leading)
         }
-        .help("Switch project")
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("Switch project or version")
+        .accessibilityValue(fullTitle + ", " + store.cut)
+        .help(fullTitle + " · " + store.cut + "\nSwitch project or version")
         .task { await store.loadRecent() }
     }
 }
