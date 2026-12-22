@@ -90,13 +90,36 @@ Use the full path `<repo>/.venv/bin/localcut`, or add `~/.local/bin` to PATH:
 `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`.
 
 ## Updating
-```bash
-cd <repo> && git pull --ff-only && scripts/install.sh --yes --no-models   # add --app to rebuild the Mac app
-```
+Existing installations without the update command need a one-time rebuild. In a clean official clone on
+synced main, after approval, run `git pull --ff-only` and `scripts/install.sh --no-models --app`.
+Preserve the original agent choices and omit `--app` for CLI-only installs. Keep custom checkouts separate.
+
+The installed app asks before building a stable release. Automatic installation is opt-in under
+**localcut → Software Update**. Launch checks query GitHub for release metadata, without project data,
+and cache successful checks for 24 hours. **Check for Updates…** bypasses the cache. Approval during
+editing applies to that commit on next launch. Choose **Check Manually** to disable routine checks.
+
+For a terminal install, quit the app and let ongoing jobs finish. Run `localcut update` to review and
+confirm. Agents can run `localcut update --check --json` and, with approval for that release,
+`localcut update --install SHA` using the returned sha. The updater rechecks GitHub and verifies the
+checked-out tag, version and ancestry. It requires the standard command link and a clean official checkout
+on synced main or a detached version tag. It never pulls into the current checkout.
+
+Allow room for a separate clone, Python environment and Swift build under
+`~/Library/Application Support/localcut/updates/`. Keep the original clone and previous install for rollback.
+The updater runs a launch probe for app installs and doctor with optional model caches. It does not install
+Homebrew packages, register new skills or download models. Existing links for Claude Code and Codex
+follow the new source. Use the same CODEX_HOME as at installation. Restart terminal agent sessions.
+
+If an update is interrupted, retry the update command to recover the previous links. To undo the last
+completed update, quit localcut and run `localcut update --rollback`. The withdrawn build is skipped on
+routine startup checks until you explicitly reinstall it or a newer release arrives. A missing system
+dependency or changed checkout requires manual review. Never reset a user's branch to make an update work.
 
 ## Uninstalling
 Remove `~/.claude/skills/localcut`, `$CODEX_HOME/skills/localcut` (default `~/.codex`), `~/.local/bin/localcut`,
-`~/Applications/localcut.app` and the repo folder; if the Mac app added the Codex status hook, remove the
+`~/Applications/localcut.app` and the repo folder. After checking for local work, remove the managed builds under
+`~/Library/Application Support/localcut/updates/`. Then, if the Mac app added the Codex status hook, remove the
 `localcut status --brief --quiet-outside` entries from `$CODEX_HOME/hooks.json` (default `~/.codex`) (a backup of the file from before is
 next to it, `hooks.json.before-localcut`). The user area
 `~/.config/localcut/` holds the user's own styles and preferences — ask before deleting it. Models are in the

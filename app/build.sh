@@ -24,6 +24,8 @@ cp ../THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
   sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' ../THIRD_PARTY_NOTICES.md
   echo '</body></html>'
 } > "$APP/Contents/Resources/Credits.html"
+VERSION=$(awk -F'"' '/^version = / {print $2; exit}' ../pyproject.toml)
+[[ -n "$VERSION" ]] || exit 1
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -34,14 +36,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>localcut</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleShortVersionString</key><string>0.5.0</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+plutil -insert LocalcutSource -string "$(cd .. && pwd -P)" "$APP/Contents/Info.plist"
+codesign --force --sign - "$APP"
+codesign --verify "$APP"
 echo "built $PWD/$APP"
 if [[ "$1" == "--install" ]]; then
   mkdir -p ~/Applications && rm -rf ~/Applications/localcut.app && mv "$APP" ~/Applications/

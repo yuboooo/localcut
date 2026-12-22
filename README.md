@@ -37,7 +37,7 @@ at any time.
 **Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
 or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
 
-> Status: 0.5.0, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
+> Status: 0.6.0, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
 > and a synthetic quickstart. macOS on Apple Silicon only.
 
 ---
@@ -97,6 +97,10 @@ scripts/install.sh --app  # brew ffmpeg-full + uv, .venv, user area, models, age
 
 The skill is registered for every agent that is installed (`--agent claude|codex|both` to choose). Leave out
 `--app` to skip the Mac app.
+
+The installed app checks GitHub for stable releases at startup and asks before installing.
+Use **localcut → Software Update** to opt into automatic installs or switch to manual checks.
+See [Updating](INSTALL.md#updating) for CLI upgrades, rollback and the one-time upgrade from older builds.
 
 Agents: follow [INSTALL.md](INSTALL.md) (what to ask the user, how to verify, how to hand off).
 Manual equivalent:
@@ -181,6 +185,7 @@ localcut render --final && localcut verify && localcut deliver
 
 | Command | Purpose |
 |---|---|
+| `localcut update` | Check and confirm a source upgrade. Use `--check --json` for automation, `--install SHA` for an approved release or `--rollback` to restore the previous install |
 | `localcut doctor` | Check ffmpeg (libass, zscale, VideoToolbox), MLX, models, Python deps, fonts |
 | `localcut init <videos_dir> [--style S]` | Create `<videos_dir>/edit/` with `project.toml`, `project.md`, `cuts/main.yaml`, `README.md` |
 | `localcut status` | Cuts, renders (current / outdated / verified / exported), deliverables, open comments, disk use |
@@ -375,6 +380,12 @@ Naming rules:
   Set `[project] name` for the name used in `exports/`; the default is the footage folder's name.
 
 ## Mac app
+
+On launch, the standard installation checks before loading a project. Successful GitHub checks are cached
+for 24 hours. A failed check lets you keep working offline. **Update & Restart** builds the release locally,
+checks the app and dependencies, then reopens localcut. **Later** keeps the current version.
+**Check for Updates…** refreshes immediately and lets you approve an install for the next launch without
+interrupting your edit. Restart existing terminal agent sessions to load the new skill.
 
 ### Start with one sentence
 

@@ -89,6 +89,7 @@ if ((APP)); then
   echo "Existing projects check local analysis on open. Optional idle agent review is off by default."
 fi
 
+echo "For future stable releases use localcut update --check. The installed app asks before updating."
 say "verify"
 "$REPO/.venv/bin/localcut" doctor
 echo
