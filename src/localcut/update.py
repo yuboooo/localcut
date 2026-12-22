@@ -153,6 +153,8 @@ def status():
     if (backup.get("new") == str(ROOT) and backup.get("app") and
             not (STATE / "pending.json").exists() and CLI.resolve() == ROOT / COMMAND):
         result["installedCommit"] = backup.get("sha")
+        if "oldVersion" not in backup or (ROOT / "app/build/localcut.app").exists():
+            result["needsCleanup"] = True
     for cache in STATE.glob("latest-*.json"):
         try:
             checked = cache.stat().st_mtime
@@ -176,7 +178,10 @@ def stage(release, head, app):
         run(STATE, "git", "clone", "--single-branch", "--branch", tag, REMOTE + ".git", root)
         if check_source(root) != release["sha"] or version(root) != release["latest"]:
             raise RuntimeError("Release commit or version mismatch. Check again.")
-        run(root, "git", "merge-base", "--is-ancestor", head, "HEAD")
+        if release.get("downgrade"):
+            run(ROOT, "git", "merge-base", "--is-ancestor", release["sha"], head)
+        else:
+            run(root, "git", "merge-base", "--is-ancestor", head, "HEAD")
         progress("Installing Python dependencies")
         run(root, "uv", "venv", "--python", "3.12", ".venv")
         run(root, "uv", "pip", "install", "--python", ".venv/bin/python", "-e", ".")
@@ -248,6 +253,10 @@ def disposable(root, receipt):
         return False
     if head != receipt["sha"]:
         return False
+    build = root / "app/build"
+    if build.is_symlink() or (build.is_dir() and any(
+            p.name not in {".metadata_never_index", "localcut.app"} for p in build.iterdir())):
+        return False
     if run(root, "git", "for-each-ref", "refs/heads", "refs/stash"):
         return False
     if run(root, "git", "worktree", "list", "--porcelain").count("worktree ") != 1:
@@ -259,14 +268,14 @@ def disposable(root, receipt):
 
 
 def prune_builds(current, previous):
-    """Archive successful receipts, including legacy ones. Never guess ownership by age."""
+    """Delete only obsolete managed clones after the installed copy passes verification."""
     receipts = STATE / "builds"
     if (STATE / "pending.json").exists() or receipts.is_symlink():
         return
     for record in (previous, current):
         if record and Path(record["new"]).parent == STATE:
             save(receipts / (Path(record["new"]).name + ".json"), record)
-    keep = {Path(current["new"]), Path(current["old"]), ROOT}
+    keep = {Path(current["new"])}
     for path in receipts.glob("release-*.json"):
         root = STATE / path.stem
         if root in keep or path.is_symlink():
@@ -279,53 +288,135 @@ def prune_builds(current, previous):
             continue  # A busy or modified checkout is safer to leave in place.
 
 
-def apply(release=None, require_app=False):
+def verify_installed(record):
+    """Probe the actual installed paths while the swap is still reversible."""
+    new = Path(record["new"])
+    if links(new) != record["links"] or check_source(new) != record["sha"]:
+        raise RuntimeError("Installed links or release commit do not match.")
+    run(new, CLI, "--help")
+    if record["app"]:
+        if owner(APP) != new:
+            raise RuntimeError("Installed app does not match its source.")
+        run(new, APP / "Contents/MacOS/localcut", "--update-probe")
+
+
+def cleanup(record, previous):
+    """The swap parked the old app inside the *new* checkout, outside the old clone."""
+    if (STATE / "pending.json").exists():
+        return
+    new = Path(record["new"])
+    old = Path(record["old"])
+    if (new.parent != STATE or new.is_symlink() or new.resolve() != new or
+            not re.fullmatch(r"release-[a-z0-9_]{8}", new.name) or
+            CLI.resolve() != new / COMMAND or old == new):
+        return
+    parked = new / "app/build/localcut.app"
+    if record["app"]:
+        if owner(APP) != new:
+            return
+        if parked.exists():
+            if parked.resolve() != parked or owner(parked) != old:
+                raise RuntimeError("Unexpected backup bundle. Leaving it untouched.")
+            run(new, "codesign", "--verify", parked)
+            shutil.rmtree(parked)
+    prune_builds(record, previous)
+
+
+def finalize():
+    """Migrate installs made by pre-0.6.3 updaters after the new app has launched."""
+    with activity(), (STATE / "cleanup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        record = read_record(STATE / "previous.json")
+        if (not record.get("app") or record.get("new") != str(ROOT) or
+                (STATE / "pending.json").exists() or owner(APP) != ROOT or
+                links(ROOT) != record["links"] or check_source(ROOT) != record["sha"]):
+            return
+        if "oldVersion" not in record and Path(record["old"]).is_dir():
+            record["oldVersion"] = version(Path(record["old"]))
+            save(STATE / "previous.json", record)
+        cleanup(record, {})
+
+
+def older_release(target, receipt):
+    """Resolve an older published tag afresh. Rollback additionally pins the original SHA."""
+    if target is None:
+        if receipt.get("new") != str(ROOT) or not receipt.get("oldVersion"):
+            raise RuntimeError("No previous release recorded. Specify --downgrade X.Y.Z.")
+        if check_source(ROOT) != receipt["sha"]:
+            raise RuntimeError("The installation has changed since the last update.")
+        target = receipt["oldVersion"]
+    if number(target) >= number(version(ROOT)):
+        raise ValueError("Choose an older release.")
+    tag = "v" + target
+    info = request("/releases/tags/" + tag)
+    if info["tag_name"] != tag or info["draft"] or info["prerelease"]:
+        raise ValueError("Choose a published stable release.")
+    sha = request("/commits/" + tag)["sha"]
+    if not re.fullmatch("[0-9a-f]{40}", sha) or (receipt and sha != receipt["head"]):
+        raise RuntimeError("Release commit does not match the recorded version.")
+    return {"latest": target, "sha": sha, "downgrade": True}
+
+
+def discard_failed(record):
+    """Only remove our staged release once no installed link or app depends on it."""
+    try:
+        root = Path(record["new"])
+        if root == ROOT or (record["app"] and owner(APP) != Path(record["old"])):
+            return
+        if disposable(root, record):
+            shutil.rmtree(root)
+    except (OSError, ValueError, KeyError, RuntimeError, TypeError, subprocess.SubprocessError):
+        print("Kept an unverified staging directory.", file=sys.stderr)
+
+
+def apply(release=None, require_app=False, downgrade=None):
     journal = STATE / "pending.json"
     backup = STATE / "previous.json"
     with activity(exclusive=True):
         if journal.exists():
-            switch(json.loads(journal.read_text()), False)
+            interrupted = json.loads(journal.read_text())
+            switch(interrupted, False)
             journal.unlink()
+            discard_failed(interrupted)
             raise SystemExit("Recovered the previous installation. Retry the update.")
         head = check_source(ROOT)
         current = links(ROOT)
         if release is None:
-            if not backup.exists():
-                raise RuntimeError("No previous version to restore.")
-            record = json.loads(backup.read_text())
-            if record["new"] != str(ROOT) or record["links"] != current:
-                raise RuntimeError("The installation has changed since the last update.")
-            if check_source(Path(record["old"])) != record["head"] or head != record["sha"]:
-                raise RuntimeError("A checkout changed since the last update.")
-            save(journal, record)
-            switch(record, False)
-            save(STATE / "rolled-back.json", head)
-            backup.unlink()
-            journal.unlink()
-            return
+            release = older_release(downgrade, read_record(backup) if downgrade is None else {})
         app = APP.exists()
         if (app and owner(APP) != ROOT) or (require_app and not app):
             raise RuntimeError("The installed app and command must belong to the same checkout.")
         previous = read_record(backup)
         new = stage(release, head, app)
-        if check_source(ROOT) != head or links(ROOT) != current or APP.exists() != app:
-            raise RuntimeError("Installation changed while building.")
-        record = dict(old=str(ROOT), new=str(new), app=app, links=current, head=head, sha=release["sha"])
-        progress("Installing verified update")
-        save(journal, record)
+        record = dict(old=str(ROOT), oldVersion=version(ROOT), new=str(new), app=app,
+                      links=current, head=head, sha=release["sha"])
+        try:
+            if check_source(ROOT) != head or links(ROOT) != current or APP.exists() != app:
+                raise RuntimeError("Installation changed while building.")
+            progress("Installing verified update")
+            save(journal, record)
+        except BaseException:
+            discard_failed(record)
+            raise
         try:
             switch(record, True)
+            progress("Verifying installed release")
+            verify_installed(record)
             save(backup, record)
         except BaseException:
             switch(record, False)
             journal.unlink()
+            discard_failed(record)
             raise
         journal.unlink()
-        (STATE / "rolled-back.json").unlink(missing_ok=True)
         progress("Cleaning up older builds")
         try:
-            prune_builds(record, previous)
-        except (OSError, KeyError, TypeError, ValueError):
+            if release.get("downgrade"):
+                save(STATE / "rolled-back.json", head)
+            else:
+                (STATE / "rolled-back.json").unlink(missing_ok=True)
+            cleanup(record, previous)
+        except (OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
             print("Some previous builds were kept.", file=sys.stderr)
 
 
@@ -334,7 +425,9 @@ def main(argv):
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--status", action="store_true", help="show installed version and last successful check offline")
     mode.add_argument("--check", action="store_true", help="refresh stable release information")
-    mode.add_argument("--rollback", action="store_true", help="restore the previous installation")
+    mode.add_argument("--rollback", action="store_true", help="download and rebuild the previous release from GitHub")
+    mode.add_argument("--downgrade", metavar="X.Y.Z", help="download and rebuild an older stable release")
+    mode.add_argument("--finalize", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--install", metavar="SHA", help="install only this approved latest release commit")
     p.add_argument("--startup", action="store_true", help="check on launch, skipping a rolled-back build")
     p.add_argument("--cached", dest="startup", action="store_true", help=argparse.SUPPRESS)  # older apps
@@ -354,9 +447,12 @@ def main(argv):
     if args.json and not args.check:
         p.error("--json requires --check or --status")
     try:
-        if args.rollback:
-            apply()
-            print("Restored the previous installation. Restart your agent.")
+        if args.finalize:
+            finalize()
+            return
+        if args.rollback or args.downgrade is not None:
+            apply(downgrade=args.downgrade)
+            print("Installed the older release. Restart your agent.")
             return
         current = version(ROOT)
         # One deadline covers DNS, the release request and the optional commit lookup.

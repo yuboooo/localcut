@@ -18,7 +18,7 @@ docs, bug reports and test footage (license-clean) are all welcome.
 ## Publishing source updates
 Refresh `app/Resources/WhatsNew.txt` with concise plain-text highlights for the offline release dialog.
 Set a higher numeric X.Y.Z in `pyproject.toml`. The CLI, app bundle and engine build share this source
-version. The skill link follows the same checkout. Run CI and test a clean staged build and rollback on
+version. The skill link follows the same checkout. Run CI and test an installed launch probe, failed switch recovery and an online downgrade on
 Apple Silicon. For a reviewed main commit, create a matching `vX.Y.Z` tag and publish a GitHub Release
 marked latest. Include concise plain-text notes and requirements. Never move a published tag. Drafts,
 prereleases and merges alone do not ship an update. Before changing system requirements or permissions,

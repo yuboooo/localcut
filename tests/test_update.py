@@ -94,17 +94,28 @@ def test_development_branch(install, monkeypatch):
         u.check_source(install[0])
 
 
-def test_install_and_rollback(install, monkeypatch, capsys):
+def test_install_and_online_rollback(install, monkeypatch, capsys):
     root, new, skill = install
-    monkeypatch.setattr(u, "check_source", lambda p: SHA if p == new else "old")
-    monkeypatch.setattr(u, "stage", lambda *args: new)
-    monkeypatch.setattr(u, "request", feed)
+    prior = "c" * 40
+    monkeypatch.setattr(u, "check_source", lambda p: SHA if p == new else prior)
+    monkeypatch.setattr(u, "run", lambda *args: "")
+    stages = []
+    def stage(release, head, app):
+        stages.append(release)
+        return new if len(stages) == 1 else root
+    monkeypatch.setattr(u, "stage", stage)
     u.apply({"sha": SHA})
     assert u.CLI.resolve() == new / u.COMMAND and skill.resolve() == new / "skill"
     monkeypatch.setattr(u, "ROOT", new)
+    def previous(path):
+        return {"sha": prior} if path.startswith("/commits/") else dict(
+            tag_name="v1.9.0", prerelease=False, draft=False)
+    monkeypatch.setattr(u, "request", previous)
     u.apply()
+    assert stages[-1] == {"latest": "1.9.0", "sha": prior, "downgrade": True}
     assert u.CLI.resolve() == root / u.COMMAND and skill.resolve() == root / "skill"
     monkeypatch.setattr(u, "ROOT", root)
+    monkeypatch.setattr(u, "request", feed)
     u.main(["--check", "--startup", "--json"])
     assert not json.loads(capsys.readouterr().out)["available"]
     u.main(["--check", "--json"])
@@ -257,20 +268,20 @@ def managed_clone(name):
     git("init", "-b", "main")
     git("remote", "add", "origin", u.REMOTE)
     (folder / "pyproject.toml").write_text('[project]\nversion="1.0.0"')
-    (folder / ".gitignore").write_text(".venv/\n*.private\n")
+    (folder / ".gitignore").write_text(".venv/\napp/build/\n*.private\n")
     git("add", ".")
     git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "release")
     git("tag", "v1.0.0")
     git("checkout", "--detach", "v1.0.0")
     git("branch", "-d", "main")
     (folder / ".venv").mkdir()
-    (folder / ".venv/bin").touch()
+    (folder / ".venv/bin").mkdir()
     receipt = {"new": str(folder), "sha": git("rev-parse", "HEAD"), "links": {str(u.CLI): u.COMMAND}}
     u.save(u.STATE / "builds" / (name + ".json"), receipt)
     return folder, receipt
 
 
-def test_prune_retains_active_rollback_and_unknown_builds(install):
+def test_prune_retains_only_active_and_unknown_builds(install):
     original = install[0]
     stale, _ = managed_clone("release-aaaaaaaa")
     rollback, previous = managed_clone("release-bbbbbbbb")
@@ -284,7 +295,8 @@ def test_prune_retains_active_rollback_and_unknown_builds(install):
     (u.STATE / "pending.json").unlink()
     u.prune_builds(current, previous)
     assert not stale.exists()
-    assert all(p.is_dir() for p in (original, rollback, active, unknown))
+    assert not rollback.exists()
+    assert all(p.is_dir() for p in (original, active, unknown))
 
 
 def test_disposable_refuses_user_work_and_redirects(install):
@@ -300,3 +312,91 @@ def test_disposable_refuses_user_work_and_redirects(install):
         (folder / file).unlink()
     u.run(folder, "git", "branch", "work")
     assert not u.disposable(folder, record)
+
+
+def test_installed_probe_failure_restores_links_before_cleanup(install, monkeypatch):
+    root, new, skill = install
+    monkeypatch.setattr(u, "check_source", lambda path: SHA)
+    monkeypatch.setattr(u, "stage", lambda *args: new)
+    monkeypatch.setattr(u, "cleanup", lambda *args: pytest.fail("premature cleanup"))
+
+    def probe(record):
+        assert u.CLI.resolve() == new / u.COMMAND
+        assert (u.STATE / "pending.json").exists()
+        raise RuntimeError("installed launch failed")
+
+    monkeypatch.setattr(u, "verify_installed", probe)
+    with pytest.raises(RuntimeError, match="installed launch failed"):
+        u.apply({"sha": SHA})
+    assert u.CLI.resolve() == root / u.COMMAND and skill.resolve() == root / "skill"
+    assert not (u.STATE / "pending.json").exists()
+
+
+def test_migrate_legacy_app_removes_parked_bundle_and_old_clone(install, monkeypatch):
+    old, _ = managed_clone("release-aaaaaaaa")
+    new, record = managed_clone("release-bbbbbbbb")
+    monkeypatch.setattr(u, "ROOT", new)
+    u.CLI.unlink()
+    (new / u.COMMAND).parent.mkdir(exist_ok=True, parents=True)
+    (new / u.COMMAND).touch()
+    u.CLI.symlink_to(new / u.COMMAND)
+    parked = new / "app/build/localcut.app"
+    parked.mkdir(parents=True)
+    record.update(old=str(old), app=True)
+    u.save(u.STATE / "previous.json", record)
+    monkeypatch.setattr(u, "owner", lambda p: new if p == u.APP else old)
+    orig = u.run
+    monkeypatch.setattr(u, "run", lambda root, *args: None if args[0] == "codesign" else orig(root, *args))
+    assert u.status()["needsCleanup"]
+    u.finalize()
+    assert not parked.exists() and not old.exists() and new.is_dir()
+    assert u.read_record(u.STATE / "previous.json")["oldVersion"] == "1.0.0"
+    assert "needsCleanup" not in u.status()
+    u.finalize()
+
+
+def test_reject_downgrade_to_moved_or_invalid_tag(install, monkeypatch):
+    root = install[0]
+    monkeypatch.setattr(u, "check_source", lambda p: SHA)
+    monkeypatch.setattr(u, "request", lambda path: dict(
+        tag_name="v1.0.0", prerelease=False, draft=False, sha="b" * 40))
+    with pytest.raises(RuntimeError, match="commit"):
+        u.older_release(None, dict(new=str(root), oldVersion="1.0.0", head="c" * 40, sha=SHA))
+    with pytest.raises(ValueError):
+        u.older_release("../main", {})
+    with pytest.raises(ValueError):
+        u.older_release("1.9.0", {})
+    assert u.older_release("1.0.0", {})["downgrade"]
+
+
+def test_failed_release_removed_only_after_restoring_app(install, monkeypatch):
+    root, _, skill = install
+    new, receipt = managed_clone("release-aaaaaaaa")
+    (new / u.COMMAND).touch()
+    u.APP.mkdir()
+    parked = new / "app/build/localcut.app"
+    parked.mkdir(parents=True)
+    (u.APP / "source").write_text(str(root))
+    (parked / "source").write_text(str(new))
+
+    def exchange(a, b):
+        tmp = a.parent / "tmp"
+        a.rename(tmp)
+        b.rename(a)
+        tmp.rename(b)
+
+    monkeypatch.setattr(u, "swap", exchange)
+    monkeypatch.setattr(u, "owner", lambda path: Path((path / "source").read_text()))
+    original = u.check_source
+    monkeypatch.setattr(u, "check_source", lambda path: "old" if path == root else original(path))
+    monkeypatch.setattr(u, "stage", lambda *args: new)
+
+    def failed(record):
+        assert u.owner(u.APP) == new
+        raise RuntimeError("failed probe")
+
+    monkeypatch.setattr(u, "verify_installed", failed)
+    with pytest.raises(RuntimeError, match="failed probe"):
+        u.apply({"sha": receipt["sha"]})
+    assert u.owner(u.APP) == root and not new.exists()
+    assert u.CLI.resolve() == root / u.COMMAND and skill.resolve() == root / "skill"

@@ -37,7 +37,7 @@ at any time.
 **Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
 or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
 
-> Status: 0.6.2, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
+> Status: 0.6.3, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
 > and a synthetic quickstart. macOS on Apple Silicon only.
 
 ---
@@ -185,7 +185,7 @@ localcut render --final && localcut verify && localcut deliver
 
 | Command | Purpose |
 |---|---|
-| `localcut update` | Show the installed version and last check offline with `--status`. Check and confirm a source upgrade with no flags. Use `--check --json` for automation, `--install SHA` for an approved release or `--rollback` to restore the previous install |
+| `localcut update` | Show the installed version and last check offline with `--status`. Check and confirm a source upgrade with no flags. Use `--check --json` for automation, `--install SHA` for an approved release `--rollback` to download the previous release or `--downgrade X.Y.Z` to rebuild an older version |
 | `localcut doctor` | Check ffmpeg (libass, zscale, VideoToolbox), MLX, models, Python deps, fonts |
 | `localcut init <videos_dir> [--style S]` | Create `<videos_dir>/edit/` with `project.toml`, `project.md`, `cuts/main.yaml`, `README.md` |
 | `localcut status` | Cuts, renders (current / outdated / verified / exported), deliverables, open comments, disk use |
@@ -394,8 +394,10 @@ After a managed upgrade those highlights appear once on launch. The version star
 progress, so upgrades from 0.6.0 retain the original progress screen until restart. Starting with 0.6.1
 you can follow the download, dependency setup, compilation, verification, installation and cleanup.
 
-After a successful switch the updater keeps the active build and one rollback version. It removes older
-clean builds with install records. The original source checkout and unrecognized directories stay in place.
+The updater keeps the old installation until it verifies the command and launches a probe from the
+installed app. If verification fails it switches back. After success only the active managed version
+remains. The original Git checkout and directories with user work stay in place. Returning to an older
+release requires a download from GitHub and a local rebuild.
 
 ### Start with one sentence
 

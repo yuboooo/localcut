@@ -14,6 +14,7 @@ struct UpdateStatus: Decodable {
     let current: String
     let checkedAt: TimeInterval?
     let installedCommit: String?
+    let needsCleanup: Bool?
 }
 
 /// Keep the startup policy independent of distribution. A packaged build can supply Sparkle here.
@@ -31,7 +32,12 @@ struct SourceUpdates: UpdateProvider {
     }
 
     func status() async throws -> UpdateStatus {
-        try await Backend.json(UpdateStatus.self, ["update", "--status", "--json"])
+        let info = try await Backend.json(UpdateStatus.self, ["update", "--status", "--json"])
+        if info.needsCleanup == true {
+            // Older updaters leave a full backup. This installed app has now launched successfully.
+            _ = try? await Backend.run(["update", "--finalize"])
+        }
+        return info
     }
 
     func check(startup: Bool) async throws -> ReleaseCheck {
