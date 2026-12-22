@@ -425,8 +425,10 @@ evidence from existing records and hides the details when they change. Older not
 or evidence. Turning recording off hides the review. Pending preferences are reviewed separately.
 
 
-Open the book in the toolbar or choose **localcut → Editing Notebook**. Each tab can draft a request in the
-editor. Review and send it to your agent, then reopen the notebook or click Refresh. The agent supplies
+Open the book in the toolbar or choose **localcut → Editing Notebook**. An empty tab offers **Analyze Footage**,
+**Create Story Outline** or **Review My Editing Style**. With results on screen, use the sparkles menu
+in the header to choose any of these actions. Each prepares an editable draft in the editor and leaves
+sending to you. After the agent finishes, reopen the notebook or click Refresh. The agent supplies
 observations, interpretations, narrative choices and suggestions during relevant work. Localcut validates references,
 plays source intervals and stores decisions. Opening a tab does not call a model.
 

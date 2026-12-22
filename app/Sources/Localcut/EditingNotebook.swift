@@ -139,6 +139,14 @@ private struct IdleReviewRow: View {
 private enum Page: String, CaseIterable {
     case observations = "Observations", stories = "Stories", preferences = "Preferences"
 
+    var actionTitle: String {
+        switch self {
+        case .observations: return "Analyze Footage"
+        case .stories: return "Create Story Outline"
+        case .preferences: return "Review My Editing Style"
+        }
+    }
+
     var prompt: String {
         switch self {
         case .observations:
@@ -179,6 +187,63 @@ struct EditingNotebook: View {
     @State private var error: String?
     @State private var generation = UUID()
 
+    private var hasResults: Bool {
+        switch page {
+        case .observations: return !search.isEmpty || (notes?.total ?? 0) > 0
+        case .stories: return !visibleStories.isEmpty
+        case .preferences:
+            guard let preferences else { return false }
+            return !preferences.items.isEmpty || (preferences.recording && preferences.review != nil)
+        }
+    }
+
+    private var draftBlocker: String? {
+        if store.drawingActive { return "Finish drawing first." }
+        if !store.askDraft.isEmpty { return "Finish your current draft first." }
+        return nil
+    }
+
+    private func draft(_ action: Page) {
+        guard draftBlocker == nil, !busy else { return }
+        store.askDraft = action.prompt
+        if action == .stories {
+            store.askDraft += " For this version use localcut story put NAME --cut \(store.cut). Give the outline a concise title describing the story. Leave out the project name, film title and version label."
+        }
+        store.command = .showClaude
+        dismiss()
+    }
+
+    private var actions: some View {
+        Menu {
+            Section(draftBlocker ?? "Draft for \(store.agentName)") {
+                ForEach(Page.allCases, id: \.self) { action in
+                    Button(action.actionTitle) { draft(action) }.disabled(draftBlocker != nil)
+                }
+            }
+        } label: {
+            Label("AI actions", systemImage: "sparkles").labelStyle(.iconOnly)
+        }
+        .menuIndicator(.hidden)
+        .frame(width: 36)
+        .help(draftBlocker ?? "AI actions · Prepare an editable draft for \(store.agentName)")
+    }
+
+    private func emptyState(_ action: Page, title: String, icon: String, detail: String) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: icon)
+        } description: {
+            Text(draftBlocker ?? detail)
+        } actions: {
+            Button { draft(action) } label: {
+                Label(action.actionTitle, systemImage: "sparkles")
+            }
+            .buttonStyle(.bordered)
+            .disabled(busy || draftBlocker != nil)
+            .help(draftBlocker ?? "Prepare an editable draft for \(store.agentName)")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -195,6 +260,10 @@ struct EditingNotebook: View {
                     ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
                 Spacer()
+                ZStack {
+                    if busy { ProgressView().controlSize(.small) }
+                    else if hasResults { actions }
+                }.frame(width: 36)
                 Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
                     .accessibilityLabel("Refresh notebook").help("Refresh notebook (⌘R)")
                     .keyboardShortcut("r").disabled(busy)
@@ -209,25 +278,8 @@ struct EditingNotebook: View {
                 case .preferences: taste
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            HStack {
-                if busy { ProgressView().controlSize(.small) }
-                Text(store.drawingActive ? "Finish drawing to draft a request." :
-                     store.askDraft.isEmpty ? "You can edit the draft before sending." : "Finish your current draft first.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("Draft a request for \(store.agentName)") {
-                    store.askDraft = page.prompt
-                    if page == .stories {
-                        store.askDraft += " For this version use localcut story put NAME --cut \(store.cut). Give the outline a concise title describing the story. Leave out the project name, film title and version label."
-                    }
-                    store.command = .showClaude
-                    dismiss()
-                }.disabled(store.drawingActive || !store.askDraft.isEmpty)
-                    .help(store.askDraft.isEmpty ? "Prepare an editable request" : "Finish the existing draft first")
-            }.padding(16)
         }
-        .frame(minWidth: 710, idealWidth: 830, maxWidth: 1080, minHeight: 450, idealHeight: 556, maxHeight: 820)
+        .frame(minWidth: 768, idealWidth: 830, maxWidth: 1080, minHeight: 450, idealHeight: 556, maxHeight: 820)
         .onChange(of: store.editDir) { _, _ in dismiss() }
         .task(id: page) { store.engine.pause(); await load() }
         .sheet(item: $playing) { ClipPlayer(note: $0) }
@@ -308,7 +360,16 @@ struct EditingNotebook: View {
         do { try await operation() } catch { self.error = error.localizedDescription }
     }
 
-    private var observations: some View {
+    @ViewBuilder private var observations: some View {
+        if notes?.total == 0 && search.isEmpty && query.isEmpty && !busy && error == nil {
+            emptyState(.observations, title: "No observations yet", icon: "film.stack",
+                       detail: "Find moments in your footage and save notes linked to the original clips.")
+        } else {
+            searchableNotes
+        }
+    }
+
+    private var searchableNotes: some View {
         VStack(spacing: 0) {
             HStack {
                 TextField("Search notes, evidence or sources", text: $query)
@@ -326,10 +387,9 @@ struct EditingNotebook: View {
             }.padding().disabled(busy)
             if let notes, !notes.items.isEmpty {
                 List(notes.items) { note in noteRow(note).padding(.vertical, 6) }.id("\(search)-\(notes.offset)")
-            } else if !busy {
-                ContentUnavailableView(search.isEmpty ? "No observations yet" : "No matching observations",
-                    systemImage: "film.stack", description: Text(search.isEmpty ?
-                        "Draft a request to inspect the footage. Saved notes link back to the source clip." : "Try a shorter phrase or clear the search."))
+            } else if !busy && error == nil {
+                ContentUnavailableView("No matching observations", systemImage: "magnifyingglass",
+                    description: Text("Try a shorter phrase or clear the search."))
             }
         }
     }
@@ -370,7 +430,10 @@ struct EditingNotebook: View {
 
     @ViewBuilder private var stories: some View {
         if catalog.isEmpty {
-            if !busy { ContentUnavailableView("No outlines yet", systemImage: "list.number", description: Text("Ask your agent to group observations into a story. Outlines leave the timeline unchanged.")) }
+            if !busy && error == nil {
+                emptyState(.stories, title: "No outlines yet", icon: "list.number",
+                           detail: "Explore a sequence of events without changing your timeline.")
+            }
         } else {
             VStack(alignment: .leading) {
                 HStack {
@@ -392,9 +455,8 @@ struct EditingNotebook: View {
                     }
                 }.disabled(busy).padding(.horizontal).padding(.top)
                 if visibleStories.isEmpty && !busy {
-                    ContentUnavailableView("No stories for \(store.cut)", systemImage: "list.number",
-                        description: Text("Choose All versions to browse stories from other cuts."))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    emptyState(.stories, title: "No stories for \(store.cut)", icon: "list.number",
+                               detail: "Create an outline for this cut or choose All versions to browse others.")
                 }
                 if let entry = visibleStories.first(where: { $0.name == selected }), let outline {
                     Text(verbatim: "\(outline.events.count) \(outline.events.count == 1 ? "event" : "events")  ·  " + (entry.cut.map { "Related cut: " + $0 } ?? "Shared across versions"))
@@ -479,8 +541,10 @@ struct EditingNotebook: View {
                 } else if preferences.recording && store.maintenance.enabled(store) {
                     Text("No background review has completed yet.").foregroundStyle(.secondary)
                 }
-                if preferences.items.isEmpty {
-                    Text("No preferences yet. You decide which suggestions to keep.").foregroundStyle(.secondary)
+                if !hasResults && !showReviewSettings {
+                    emptyState(.preferences, title: "No preferences yet", icon: "slider.horizontal.3",
+                               detail: "Look for patterns in your edits. You choose which suggestions to keep.")
+                        .padding(.vertical, 18)
                 }
                 ForEach(["project", "global"], id: \.self) { group in
                     let items = preferences.items.filter { !$0.pending && $0.scope == group }

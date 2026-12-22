@@ -210,7 +210,8 @@ engines (`npx` HyperFrames / Remotion), fonts. Never upload footage or transcrip
 ## Editing Notebook
 
 In the app (⇧⌘J), users can browse saved observations, play their sources, compare outlines and review
-preferences. Notebook requests authorize only the requested notebook work. A draft in the input field has
+preferences. Empty tabs and the AI actions menu prepare the same editable requests.
+Notebook requests authorize only the requested notebook work. A draft in the input field has
 not been sent. All commands below accept `--edit-dir DIR`. Use the user's language for creative content.
 
 Use confirmed preferences from the brief and relevant handwritten project or user notes. Consult
