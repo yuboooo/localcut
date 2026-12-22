@@ -1,6 +1,6 @@
 """localcut — local-first, conversation-driven video editing toolkit.
 
-    localcut update [--status | --check [--json] | --install SHA | --rollback]   check GitHub or show offline status
+    localcut update [--status | --check [--json] | --install SHA | --rollback | --downgrade X.Y.Z]   manage GitHub releases
     localcut doctor                      check ffmpeg / models / fonts / GPU
     localcut init <videos_dir>           create <videos_dir>/edit (project.toml, project.md, cuts/main.yaml, README.md)
     localcut ingest [--edit-dir DIR]     transcribe + shots + sound maps + pack (cached)

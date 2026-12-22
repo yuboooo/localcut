@@ -114,7 +114,9 @@ checked-out tag, version and ancestry. It requires the standard command link and
 on synced main or a detached version tag. It never pulls into the current checkout.
 
 Allow room for a separate clone, Python environment and Swift build under
-`~/Library/Application Support/localcut/updates/`. Keep the original clone and previous install for rollback.
+`~/Library/Application Support/localcut/updates/`. The previous build stays available during installation.
+The updater tests the installed command and app before deleting the swapped-out bundle. A failed probe
+restores the old installation. Upgrades from an older updater finish cleanup when the new app opens.
 After a successful upgrade the updater automatically removes older managed builds with matching receipts
 and clean detached checkouts. Directories with local branches, stashes, extra worktrees, modified files
 or unknown provenance are left alone. Keep personal files outside generated environments and build caches.
@@ -123,7 +125,10 @@ Homebrew packages, register new skills or download models. Existing links for Cl
 follow the new source. Use the same CODEX_HOME as at installation. Restart terminal agent sessions.
 
 If an update is interrupted, retry the update command to recover the previous links. To undo the last
-completed update, quit localcut and run `localcut update --rollback`. The withdrawn build is skipped on
+completed update, quit localcut and run `localcut update --rollback`. This downloads the previous stable
+tag from GitHub, checks the recorded commit and rebuilds it. To choose a specific older stable release,
+run `localcut update --downgrade X.Y.Z`. Both require network access and a compatible toolchain.
+An unavailable release leaves the installed version intact. The withdrawn build is skipped on
 routine startup checks until you explicitly reinstall it or a newer release arrives. A missing system
 dependency or changed checkout requires manual review. Never reset a user's branch to make an update work.
 
