@@ -11,6 +11,7 @@ mkdir -p build && touch build/.metadata_never_index      # keep the build copy o
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Localcut "$APP/Contents/MacOS/localcut"
 cp .build/release/localcut-engine "$APP/Contents/MacOS/localcut-engine"   # the film engine `localcut render` uses
+cp Resources/WhatsNew.txt "$APP/Contents/Resources/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # licenses travel with the app: localcut's own (GPLv3) and those of the code it includes (SwiftTerm, video-use);
 # Credits.html is what the standard "About localcut" window shows

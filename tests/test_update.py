@@ -175,3 +175,101 @@ def test_changed_tag_rejected_before_build(install, monkeypatch):
     with pytest.raises(RuntimeError, match="mismatch"):
         u.apply({"sha": SHA, "latest": "1.10.0"})
     assert u.CLI.resolve() == root / u.COMMAND
+
+
+def test_status_is_offline_and_preserves_cached_time(install, monkeypatch, capsys):
+    monkeypatch.setattr(u, "request", feed)
+    u.main(["--check", "--json"])
+    first = json.loads(capsys.readouterr().out)["checkedAt"]
+    monkeypatch.setattr(u, "request", lambda path: pytest.fail("unexpected request"))
+    u.main(["--check", "--cached", "--json"])
+    assert json.loads(capsys.readouterr().out)["checkedAt"] == first
+    u.main(["--status", "--json"])
+    info = json.loads(capsys.readouterr().out)
+    assert info == {"current": "1.9.0", "checkedAt": first}
+
+
+def test_legacy_app_receipt_requires_completed_switch(install):
+    old, new, _ = install
+    receipt = {"new": str(old), "sha": SHA, "app": True}
+    u.save(u.STATE / "previous.json", receipt)
+    assert u.status()["installedCommit"] == SHA
+    u.save(u.STATE / "pending.json", receipt)
+    assert "installedCommit" not in u.status()
+    (u.STATE / "pending.json").unlink()
+    u.save(u.STATE / "previous.json", {**receipt, "new": str(new)})
+    assert "installedCommit" not in u.status()
+
+
+def test_progress_stops_on_failed_build(install, monkeypatch, capsys):
+    monkeypatch.setattr(u, "check_source", lambda p: SHA)
+
+    def fail_compile(root, *args, **env):
+        if args[:2] == ("git", "clone"):
+            (args[-1] / "pyproject.toml").write_text('[project]\nversion="1.10.0"')
+            (args[-1] / "skill").mkdir()
+            (args[-1] / "skill/SKILL.md").touch()
+        if args[0] == "swift":
+            raise RuntimeError("compile failed")
+
+    monkeypatch.setattr(u, "run", fail_compile)
+    with pytest.raises(RuntimeError, match="compile failed"):
+        u.apply({"sha": SHA, "latest": "1.10.0"})
+    assert capsys.readouterr().err.splitlines() == [
+        "Step: Downloading release", "Step: Installing Python dependencies", "Step: Compiling localcut"
+    ]
+
+
+def managed_clone(name):
+    folder = u.STATE / name
+    folder.mkdir(parents=True)
+
+    def git(*args):
+        return u.run(folder, "git", *args)
+
+    git("init", "-b", "main")
+    git("remote", "add", "origin", u.REMOTE)
+    (folder / "pyproject.toml").write_text('[project]\nversion="1.0.0"')
+    (folder / ".gitignore").write_text(".venv/\n*.private\n")
+    git("add", ".")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "release")
+    git("tag", "v1.0.0")
+    git("checkout", "--detach", "v1.0.0")
+    git("branch", "-d", "main")
+    (folder / ".venv").mkdir()
+    (folder / ".venv/bin").touch()
+    receipt = {"new": str(folder), "sha": git("rev-parse", "HEAD"), "links": {str(u.CLI): u.COMMAND}}
+    u.save(u.STATE / "builds" / (name + ".json"), receipt)
+    return folder, receipt
+
+
+def test_prune_retains_active_rollback_and_unknown_builds(install):
+    original = install[0]
+    stale, _ = managed_clone("release-aaaaaaaa")
+    rollback, previous = managed_clone("release-bbbbbbbb")
+    active, current = managed_clone("release-cccccccc")
+    unknown = u.STATE / "release-dddddddd"
+    unknown.mkdir()
+    current["old"] = str(rollback)
+    u.save(u.STATE / "pending.json", current)
+    u.prune_builds(current, previous)
+    assert stale.is_dir()
+    (u.STATE / "pending.json").unlink()
+    u.prune_builds(current, previous)
+    assert not stale.exists()
+    assert all(p.is_dir() for p in (original, rollback, active, unknown))
+
+
+def test_disposable_refuses_user_work_and_redirects(install):
+    folder, record = managed_clone("release-aaaaaaaa")
+    assert u.disposable(folder, record)
+    assert not u.disposable(folder, {**record, "sha": "0" * 40})
+    other = u.STATE / "release-bbbbbbbb"
+    other.symlink_to(folder)
+    assert not u.disposable(other, {**record, "new": str(other)})
+    for file in ("notes", "notes.private"):
+        (folder / file).touch()
+        assert not u.disposable(folder, record)
+        (folder / file).unlink()
+    u.run(folder, "git", "branch", "work")
+    assert not u.disposable(folder, record)

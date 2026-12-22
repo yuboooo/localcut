@@ -37,7 +37,7 @@ at any time.
 **Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
 or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
 
-> Status: 0.6.0, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
+> Status: 0.6.1, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
 > and a synthetic quickstart. macOS on Apple Silicon only.
 
 ---
@@ -185,7 +185,7 @@ localcut render --final && localcut verify && localcut deliver
 
 | Command | Purpose |
 |---|---|
-| `localcut update` | Check and confirm a source upgrade. Use `--check --json` for automation, `--install SHA` for an approved release or `--rollback` to restore the previous install |
+| `localcut update` | Show the installed version and last check offline with `--status`. Check and confirm a source upgrade with no flags. Use `--check --json` for automation, `--install SHA` for an approved release or `--rollback` to restore the previous install |
 | `localcut doctor` | Check ffmpeg (libass, zscale, VideoToolbox), MLX, models, Python deps, fonts |
 | `localcut init <videos_dir> [--style S]` | Create `<videos_dir>/edit/` with `project.toml`, `project.md`, `cuts/main.yaml`, `README.md` |
 | `localcut status` | Cuts, renders (current / outdated / verified / exported), deliverables, open comments, disk use |
@@ -386,6 +386,15 @@ for 24 hours. A failed check lets you keep working offline. **Update & Restart**
 checks the app and dependencies, then reopens localcut. **Later** keeps the current version.
 **Check for Updates…** refreshes immediately and lets you approve an install for the next launch without
 interrupting your edit. Restart existing terminal agent sessions to load the new skill.
+
+**localcut → Software Update** shows the installed version and last successful check. Reusing cached
+results keeps the original time. Open **What’s New…** for offline highlights and a link to the full release.
+After a managed upgrade those highlights appear once on launch. The version starting the update displays
+progress, so upgrades from 0.6.0 retain the original progress screen until restart. Starting with 0.6.1
+you can follow the download, dependency setup, compilation, verification, installation and cleanup.
+
+After a successful switch the updater keeps the active build and one rollback version. It removes older
+clean builds with install records. The original source checkout and unrecognized directories stay in place.
 
 ### Start with one sentence
 

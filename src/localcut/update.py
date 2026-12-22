@@ -145,29 +145,64 @@ def links(root):
     return result
 
 
+def read_record(path):
+    try:
+        value = json.loads(path.read_text())
+        return value if isinstance(value, dict) else {}
+    except (ValueError, OSError):
+        return {}
+
+
+def status():
+    """Local information only, including receipts written by 0.6.0 before relaunch."""
+    result = {"current": version(ROOT)}
+    backup = read_record(STATE / "previous.json")
+    if (backup.get("new") == str(ROOT) and backup.get("app") and
+            not (STATE / "pending.json").exists() and CLI.resolve() == ROOT / COMMAND):
+        result["installedCommit"] = backup.get("sha")
+    for cache in STATE.glob("latest-*.json"):
+        try:
+            checked = cache.stat().st_mtime
+            if result.get("checkedAt", 0) < checked <= time.time():
+                result["checkedAt"] = checked
+        except OSError:
+            continue
+    return result
+
+
+def progress(message):
+    # The app reads only these newline-delimited events. Build logs stay private to run().
+    print("Step: " + message, file=sys.stderr, flush=True)
+
+
 def stage(release, head, app):
     root = Path(tempfile.mkdtemp(prefix="release-", dir=STATE))
     try:
         tag = "v" + release["latest"]
+        progress("Downloading release")
         run(STATE, "git", "clone", "--single-branch", "--branch", tag, REMOTE + ".git", root)
         if check_source(root) != release["sha"] or version(root) != release["latest"]:
             raise RuntimeError("Release commit or version mismatch. Check again.")
         run(root, "git", "merge-base", "--is-ancestor", head, "HEAD")
+        progress("Installing Python dependencies")
         run(root, "uv", "venv", "--python", "3.12", ".venv")
         run(root, "uv", "pip", "install", "--python", ".venv/bin/python", "-e", ".")
         if not (root / "skill/SKILL.md").is_file():
             raise RuntimeError("Release is missing its agent skill.")
+        progress("Compiling localcut")
         if app:
             run(root, "app/build.sh")
             bundle = root / "app/build/localcut.app"
             if owner(bundle) != root:
                 raise RuntimeError("App build does not match the staged source.")
+            progress("Verifying app launch")
             run(root, bundle / "Contents/MacOS/localcut", "--update-probe")
         else:
             run(root / "app", "swift", "build", "-c", "release", "--product", "localcut-engine")
         engine = root / "app/.build/release/localcut-engine"
         if not os.access(engine, os.X_OK):
             raise RuntimeError("Missing staged film engine.")
+        progress("Checking the film engine and dependencies")
         run(root, root / COMMAND, "doctor", "--update", LOCALCUT_ENGINE=str(engine))
         check_source(root)
         return root
@@ -204,6 +239,53 @@ def switch(record, forward):
         swap(APP, other)
 
 
+def disposable(root, receipt):
+    """Only detached, unchanged managed clones with no other local work are disposable."""
+    if (root.parent != STATE or not re.fullmatch(r"release-[a-z0-9_]{8}", root.name)
+            or root.is_symlink() or not (root / ".git").is_dir() or (root / ".git").is_symlink()
+            or str(root) != receipt["new"] or CLI.resolve().is_relative_to(root)):
+        return False
+    if any(Path(p).resolve().is_relative_to(root) for p in receipt["links"]):
+        return False
+    if Path(run(root, "git", "rev-parse", "--show-toplevel")).resolve() != root.resolve():
+        return False
+    try:
+        head = check_source(root)
+    except RuntimeError:
+        return False
+    if head != receipt["sha"]:
+        return False
+    if run(root, "git", "for-each-ref", "refs/heads", "refs/stash"):
+        return False
+    if run(root, "git", "worktree", "list", "--porcelain").count("worktree ") != 1:
+        return False
+    # Respect ignored user files too. Only the generated build/cache directories may be ignored.
+    ignored = run(root, "git", "status", "--porcelain", "--ignored=matching")
+    return all(re.fullmatch(r"!! (?:[.]venv|app/[.]build|app/build|src/localcut[.]egg-info|src/localcut/__pycache__)/",
+                            line) for line in ignored.splitlines())
+
+
+def prune_builds(current, previous):
+    """Archive successful receipts, including legacy ones. Never guess ownership by age."""
+    receipts = STATE / "builds"
+    if (STATE / "pending.json").exists() or receipts.is_symlink():
+        return
+    for record in (previous, current):
+        if record and Path(record["new"]).parent == STATE:
+            save(receipts / (Path(record["new"]).name + ".json"), record)
+    keep = {Path(current["new"]), Path(current["old"]), ROOT}
+    for path in receipts.glob("release-*.json"):
+        root = STATE / path.stem
+        if root in keep or path.is_symlink():
+            continue
+        try:
+            if disposable(root, read_record(path)):
+                shutil.rmtree(root)
+                path.unlink()
+        except (OSError, KeyError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError):
+            continue  # A busy or modified checkout is safer to leave in place.
+
+
 def apply(release=None, require_app=False):
     journal = STATE / "pending.json"
     backup = STATE / "previous.json"
@@ -231,10 +313,12 @@ def apply(release=None, require_app=False):
         app = APP.exists()
         if (app and owner(APP) != ROOT) or (require_app and not app):
             raise RuntimeError("The installed app and command must belong to the same checkout.")
+        previous = read_record(backup)
         new = stage(release, head, app)
         if check_source(ROOT) != head or links(ROOT) != current or APP.exists() != app:
             raise RuntimeError("Installation changed while building.")
         record = dict(old=str(ROOT), new=str(new), app=app, links=current, head=head, sha=release["sha"])
+        progress("Installing verified update")
         save(journal, record)
         try:
             switch(record, True)
@@ -245,11 +329,17 @@ def apply(release=None, require_app=False):
             raise
         journal.unlink()
         (STATE / "rolled-back.json").unlink(missing_ok=True)
+        progress("Cleaning up older builds")
+        try:
+            prune_builds(record, previous)
+        except (OSError, KeyError, TypeError, ValueError):
+            print("Some previous builds were kept.", file=sys.stderr)
 
 
 def main(argv):
     p = argparse.ArgumentParser(prog="localcut update", description=__doc__)
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--status", action="store_true", help="show installed version and last successful check offline")
     mode.add_argument("--check", action="store_true", help="refresh stable release information")
     mode.add_argument("--rollback", action="store_true", help="restore the previous installation")
     mode.add_argument("--install", metavar="SHA", help="install only this approved latest release commit")
@@ -257,8 +347,18 @@ def main(argv):
     p.add_argument("--json", action="store_true", help="machine-readable check result")
     p.add_argument("--app", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
-    if (args.cached or args.json) and not args.check:
-        p.error("--cached and --json require --check")
+    if args.cached and not args.check:
+        p.error("--cached requires --check")
+    if args.status:
+        info = status()
+        if args.json:
+            print(json.dumps(info))
+        else:
+            checked = time.ctime(info["checkedAt"]) if "checkedAt" in info else "Never"
+            print(f"Installed {info['current']} · Last checked: {checked}")
+        return
+    if args.json and not args.check:
+        p.error("--json requires --check or --status")
     try:
         if args.rollback:
             apply()
@@ -277,7 +377,8 @@ def main(argv):
         if args.cached and available and (STATE / "rolled-back.json").exists():
             available = release.get("sha") != json.loads((STATE / "rolled-back.json").read_text())
         if args.json:
-            print(json.dumps(dict(current=current, available=available, **release)))
+            checked = (STATE / f"latest-{current}.json").stat().st_mtime
+            print(json.dumps(dict(current=current, available=available, checkedAt=checked, **release)))
             return
         if args.install and (not available or args.install != release.get("sha")):
             p.error("Release changed. Check again before installing.")

@@ -4,6 +4,7 @@ Contributions welcome — pick an item, open an issue to discuss, then a PR. Ite
 roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P3** = later / ideas.
 
 - [x] Check stable GitHub releases at startup, approve once or opt into automatic source updates, and roll back.
+- [x] Live update stages, offline version and last check, What’s New on relaunch and managed build cleanup.
 - [ ] Ship a signed, notarized app with a Sparkle provider for packaged updates.
 - [x] Separate project names from exports, restore the last version and scope story outlines.
 - [x] Keep preview and transport visible in narrow windows and reveal review details on demand.

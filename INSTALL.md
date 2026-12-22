@@ -99,6 +99,10 @@ The installed app asks before building a stable release. Automatic installation 
 and cache successful checks for 24 hours. **Check for Updates…** bypasses the cache. Approval during
 editing applies to that commit on next launch. Choose **Check Manually** to disable routine checks.
 
+Run `localcut update --status` to inspect the version and last successful check offline. Add `--json` for
+automation. The optional `checkedAt` field is Unix time. Progress goes to stderr during installation.
+The app shows What’s New once per updated commit and keeps it in the Software Update menu.
+
 For a terminal install, quit the app and let ongoing jobs finish. Run `localcut update` to review and
 confirm. Agents can run `localcut update --check --json` and, with approval for that release,
 `localcut update --install SHA` using the returned sha. The updater rechecks GitHub and verifies the
@@ -107,6 +111,9 @@ on synced main or a detached version tag. It never pulls into the current checko
 
 Allow room for a separate clone, Python environment and Swift build under
 `~/Library/Application Support/localcut/updates/`. Keep the original clone and previous install for rollback.
+After a successful upgrade the updater automatically removes older managed builds with matching receipts
+and clean detached checkouts. Directories with local branches, stashes, extra worktrees, modified files
+or unknown provenance are left alone. Keep personal files outside generated environments and build caches.
 The updater runs a launch probe for app installs and doctor with optional model caches. It does not install
 Homebrew packages, register new skills or download models. Existing links for Claude Code and Codex
 follow the new source. Use the same CODEX_HOME as at installation. Restart terminal agent sessions.
