@@ -56,10 +56,10 @@ struct CoverPicker: View {
                 }
                 .padding(.vertical, 2)
             }
-            Toggle("Also open the film on it (0.5 s) — for chat apps that show the first frame", isOn: Binding(
+            Toggle("Start the film with this cover for 0.5 s", isOn: Binding(
                 get: { store.covers?.intro ?? false }, set: { v in Task { await store.setCover(intro: v) } }))
                 .font(.callout)
-            Text("Embedded in the exported video (Finder, Quick Look, AirDrop show it) and saved next to it for uploads.")
+            Text("The cover is embedded in the video and saved beside it.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .task { await store.loadCovers() }

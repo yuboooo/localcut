@@ -226,7 +226,7 @@ struct FolderInfo: Decodable, Identifiable {
 
 struct EditDirReply: Decodable { var edit_dir: String }
 
-/// Footage preparation (speech → text, shots → frames), as reported by `localcut app ingest`.
+/// Footage preparation (speech, shots and sound levels), as reported by `localcut app ingest`.
 struct PrepProgress: Decodable, Equatable {
     var stage: String
     var file: String?
@@ -235,6 +235,16 @@ struct PrepProgress: Decodable, Equatable {
     var fraction: Double
     var eta_s: Double
     var note: String?
+    var updated: Double?
+    var run: String?
+    var state: String?
+    var warnings: [String]?
+    var pid: Int32?
+
+    var alive: Bool {
+        guard let pid, pid > 1 else { return false }
+        return kill(pid, 0) == 0
+    }
 }
 
 func duration(_ s: Double) -> String {
@@ -247,6 +257,7 @@ func duration(_ s: Double) -> String {
 struct ProjectSettings: Decodable, Equatable {
     struct MusicSettings: Decodable, Equatable { var file: String?; var bed_db: Double; var duck_db: Double }
     var name: String
+    var display_name: String
     var style: String
     var orientation: String
     var output: ProjectInfo.Output

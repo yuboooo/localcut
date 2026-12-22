@@ -26,12 +26,26 @@ app/build.sh --install                 # if you touch the Mac app or the film en
 Requirements: macOS 26+ on Apple Silicon, Xcode (Swift: the film engine and the Mac app), Homebrew `ffmpeg-full`,
 Python 3.12 via `uv`.
 
+Pull requests and pushes to main run the Python suite and docs check on Ubuntu. CI excludes
+the Apple Silicon ASR package and reports skips for unavailable hardware codecs. Run the full
+suite locally on Apple Silicon before merging, and build and exercise the app for native changes.
+To rerun the Python suite with full dependencies on a hosted Mac, choose **Actions → CI → Run workflow**.
+
 Recording app walkthroughs (README demos): `LOCALCUT_DEMO=<script.json>` runs the app in demo mode — a fixed window
 frame, no "last project", the agent panel starts hidden, the agent's status line shows only the model name — and
 executes the script's steps (`app/Sources/Localcut/Demo.swift` lists them), writing `MARK <name>` lines to
 `$LOCALCUT_SNAPSHOT/trace.txt` for a recorder to sync on. `LOCALCUT_DEMO_FORBIDDEN=word,word` keeps the agent panel
 hidden while any of those words is on its screen. Use a throwaway `LOCALCUT_HOME` / `LOCALCUT_SCAN_ROOT` so no
 personal projects or styles appear, and `LOCALCUT_REPO=<symlink>` so the repository's path shows under a neutral name.
+
+Check project renames separately from export prefix edits. On a disposable multi-cut project,
+switch cuts, reopen, and verify that Stories shows current and shared outlines. Self-test mode
+leaves the normal per-project last-cut preference untouched.
+
+For layout checks with existing footage, add `LOCALCUT_SELFTEST_DESIGN=1` to the app self-test
+environment below. Inspect the wide and narrow snapshots with each sidebar visible.
+Use `settings` or `export` instead of `1` to inspect a sheet. Design mode skips agent launch
+and automatic maintenance. Use a disposable copy for staging pending changes.
 
 Checking app changes without clicking by hand: `LOCALCUT_SELFTEST=1 LOCALCUT_SNAPSHOT=<dir>` opens the app on a
 project (use a **throwaway copy** — most modes edit it), drives the real Store actions and writes `trace.txt` plus
@@ -40,6 +54,25 @@ window snapshots into `<dir>`. Add one mode: `LOCALCUT_SELFTEST_READONLY` (never
 (trim / split / reorder), `_AGENT` (asks the agent panel for a change and waits for the review), `_REVIEW`. With
 none, it loads the film, draws on a frame and stops. The modes live in `Debug.selftest` (`LocalcutApp.swift`);
 add one when you add an app feature an agent should be able to check.
+
+Use `LOCALCUT_SELFTEST_MAINTENANCE=1` on a disposable existing project with local clips. Check the
+trace on two opens, compare cut and cache checksums, and verify a stopped project stays paused.
+Check Preferences with an empty result and an outdated review. Self-tests never start the independent reviewer. Use isolated CLI fixtures for approval, cancellation,
+anonymization, stale output and budget tests. Do not send test data to a live provider.
+
+For preparation, run `LOCALCUT_SELFTEST_NEWPROJECT=1` on a throwaway folder of sample clips.
+Use `LOCALCUT_SELFTEST_NOPREP=1` to test opt-out or `LOCALCUT_SELFTEST_STOPPREP=1` with a sufficiently
+long clip to exercise stop and retry. The new-project test disables live agents and checks both composer
+message shapes without sending requests. Use a separate `LOCALCUT_HOME` for every test.
+
+Use `LOCALCUT_SELFTEST_PREP_REVIEW=1` on a disposable cut with two pending changes to check that preparation refresh preserves both review decisions.
+
+For the Editing Notebook use `LOCALCUT_SELFTEST_NOTEBOOK=Observations`, `Stories`, `Preferences`,
+`Review` or `Playback` with the selftest variables above and an isolated `LOCALCUT_HOME`. Seed a suggestion
+for Review and a local observation for Playback. The latter seeks without playing audio.
+
+When changing inspection or feedback, test missing streams, relocated media caches and reversals.
+Keep generated extracts private and exclude all personal examples from fixtures.
 
 ## Ground rules (please keep these)
 1. **Local-first, privacy-first.** No code path may upload footage, audio, transcripts or frames. New network

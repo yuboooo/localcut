@@ -1,53 +1,39 @@
-# SOP: Xiaohongshu vlog — footage to publish
+# Xiaohongshu vlog editing guide
 
-Style rules: `styles/xiaohongshu-vlog.md`. This SOP is the order of work and the checks at each step.
-Talk to the user in their language; explain each editing term once in one sentence.
+Use `styles/xiaohongshu-vlog.md` for style context. Adapt these examples to the brief. The user's
+current direction takes priority. The main skill defines permission, privacy and delivery boundaries.
 
-## 0. Before starting
-- [ ] `localcut doctor` passes.
-- [ ] Read `<edit>/project.toml` and `<edit>/project.md` (preferences). Precedence: project > style > defaults.
-- [ ] Confirm deliverables: aspect, target length, subtitles, music source.
-- [ ] Source footage is read-only. Everything is written under `<videos_dir>/edit/`.
+## Decide what the viewer should remember
 
-## 1. Inventory
-- [ ] `localcut init <videos_dir> --style xiaohongshu-vlog` (once), then `localcut ingest`.
-- [ ] Read every contact sheet in `edit/work/scenes/*_sheet.jpg`; list best scenery, funny / emotional lines,
-      hook candidates, ending candidates, cover candidates. Note shooting times (`ffprobe` creation time).
-- [ ] Treat transcription of wind / distant voices as unreliable (spurious foreign-language words).
-- [ ] Non-speech sounds the user mentions (wildlife, rain): find them in a spectrogram, not the transcript.
+- A request to make a film authorizes a reviewable first cut. Use project settings, confirmed preferences
+  and appropriate defaults for open choices. If the user asks for discussion first, leave the cut alone.
+  For a focused revision, work directly on the affected part.
+- The app prepares new projects and checks existing ones for missing analysis. Treat previous versions as alternatives and inspect relevant moments before inferring intent. Respect opt-out and cancellation. Reuse existing work. For a new project outside the
+  app, options include `localcut init <videos_dir> --style xiaohongshu-vlog` and `localcut ingest`.
+- Explore the footage in a way suited to the story. Useful leads include a spontaneous reaction, an
+  abrupt change of location, a recurring sound or an unexpectedly quiet ending. Check the original when
+  distant voices, wind or ambiguous frames make the transcript or contact sheet unreliable.
+- Preserve discoveries with lasting value in `localcut insights`. When events form a story, save a
+  grounded `localcut story` outline. Reuse existing notes and check stale references.
 
-## 2. Music
-- [ ] Publishable source only (CC0 / CC BY / platform library). Ask before downloading (e.g. incompetech.com, CC BY 4.0). Record title, author, URL, license, credit line
-      in `edit/music/LICENSE.md`.
-- [ ] `localcut beats edit/music/<track>`; set `[music] file` in project.toml.
-- [ ] Big changes (new day / section) on bar starts; montage shots 1–2 bars; dialogue in low-energy sections.
+## Shape the cut
 
-## 3. Plan (needs the user's OK before cutting)
-- [ ] Describe in plain language: opening, sections, which clips, approximate length, ending, grade, subtitles,
-      music + credit, cover. Wait for approval.
+- When music helps, use an authorized source. Ask before downloading. Record title, author, URL, license
+  and credit line in `edit/music/LICENSE.md`. For beat-driven passages try `localcut beats <track>` and
+  set `[music] file` in project.toml. Let dialogue and natural sound lead where that serves the scene.
+- A long process might work as setup, struggle and payoff. Another might need a single uninterrupted
+  take. Check the starts and tails of speech, reactions and changes of light across shots.
+- Update the requested `edit/cuts/<cut>.yaml` and check `localcut plan --cut <name>`. Protect unrelated
+  changes. In the app the preview is the draft. Render only when asked. For a standalone draft use
+  `localcut render --draft`, then `localcut verify`. Inspect cut and caption sheets and resolve failures.
+- Invite targeted feedback on the creative choices. If a recurring preference emerges across revisions,
+  check counterexamples and use `localcut taste propose` only with real feedback evidence. Keep inferred
+  preferences pending until the user confirms them. Avoid copying them into handwritten notes.
 
-## 4. Cut
-- [ ] Write `edit/cuts/main.yaml` (other versions: `cuts/short.yaml` …); `localcut plan --cut <name>` (frame-exact, beat-synced, repeat check).
-- [ ] Dialogue edges on word boundaries, 30–80 ms before / 80–150 ms after.
-- [ ] Long processes → start / struggle / success; routine at 2×; scenery 1–3 s.
-- [ ] One look; test on 3–4 representative frames (snow, skin, night) before rendering.
+## When delivery is authorized
 
-## 5. Draft → self-check → show
-- [ ] `localcut render --draft` (720p).
-- [ ] `localcut verify` (checks the newest render); open `cuts.jpg` and `captions.jpg`. Fix every FAIL;
-      explain every WARN (e.g. a "pop" that is really a crackle in the source). Max 3 fix passes.
-- [ ] The cut sheet is in `renders/<cut>/.meta/<render>/cut_sheet.md`. Ask the user to watch the draft (Mac app, or
-      `open <render>`) and say what to change; apply every point they make next turn.
-- [ ] Tell the user: path, length, loudness, what was checked/fixed, what needs their ears.
-
-## 6. Final
-- [ ] `localcut render --final` (settings from project.toml, e.g. 2160p HEVC 10-bit); `localcut verify`.
-- [ ] After the user approves the final: `localcut deliver` (→ `exports/<project>-<cut>-v<NNN>.mp4` + `.fcpxml`);
-      cover options with `localcut cover … -o covers/…` (3:4 1080×1440 for the feed, plus 16:9) → the user
-      picks one in the app; `localcut deliver` embeds it and copies it to `exports/`. Only deliverables go in `exports/`.
-- [ ] Optional no-music version: `localcut render --final --no-music` (→ `<cut>-v<NNN>-final-nomusic.mp4`).
-- [ ] Publishing checklist: title idea, music credit line, note that platform rules are unverified.
-
-## 7. Wrap up
-- [ ] Append a session entry to `project.md`. Feedback about this film → project.md;
-      about the style in general → the style file; unclear → ask.
+- For an approved final render use `localcut render --final` and `localcut verify`. If requested, create
+  cover options with `localcut cover`. A 3:4 cover can work for the feed. The user picks the cover.
+- After final approval, `localcut deliver` writes the master and FCPXML to `exports/`. A separate
+  `--no-music` render can help when adding music within the platform.
+- Check credits and distinguish creator advice from verified platform rules. Never auto-publish.

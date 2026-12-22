@@ -14,6 +14,13 @@ file top to bottom. Humans can do the same steps by hand.
 - If a step fails, show the user the exact error and the command that failed; don't improvise workarounds
   that change what gets installed (e.g. do not switch to a smaller or quantized ASR model).
 
+The optional moments, evidence, feedback, insights, story and taste commands use the existing ffmpeg, Python and SQLite setup.
+No additional model downloads or agent credentials are needed for these commands.
+
+Existing projects get incremental local preparation. Independent idle review is disabled by default.
+It requires a compatible signed-in Codex or Claude Code CLI and can consume paid quota. Installation
+never opts in. Reopen the app and start a fresh agent session after upgrading.
+
 ## Requirements (check first)
 - macOS 26 or later on Apple Silicon (`sw_vers -productVersion` → 26 or higher, `uname -m` → `arm64`). Nothing
   older is supported: the film engine (preview and every render) is built on the macOS 26 SDK. If the Mac is
@@ -71,9 +78,9 @@ file top to bottom. Humans can do the same steps by hand.
    - if the installer printed a PATH note, tell the user the exact line to add to `~/.zshrc`;
    - **restart their agent** (Claude Code / Codex) so the new skill loads;
    - how to start — either open the **Mac app** (`~/Applications/localcut.app`) and drop a footage folder on it
-     (their agent runs in the app's side panel; in Codex, accept the app's offer to add the status hook once and
-     trust it with `/hooks`), or open their agent in any folder and say *"edit the footage in <folder> into a
-     <length> vlog"* — the agent will run `localcut init`, ingest, propose a plan and wait for approval;
+     (automatic local preparation is on by default, and the Codex terminal hook is optional), or open
+     their agent in any folder and say *"edit the footage in <folder> into a <length> vlog"* for a reviewable
+     first cut. Asking for a proposal first keeps the timeline unchanged;
    - all outputs go to `<footage>/edit/` (finished videos in `edit/exports/`, see `edit/README.md`);
      the footage itself is never modified;
    - personal settings live in `~/.config/localcut/` (`localcut config paths`).

@@ -13,6 +13,8 @@ struct LocalcutApp: App {
                 CommandGroup(replacing: .appSettings) {
                     Button("Project Settings…") { if AppDelegate.shared?.store.state != nil { AppDelegate.shared?.store.showSettings = true } }
                         .keyboardShortcut(",")
+                    Button("Editing Notebook…") { if AppDelegate.shared?.store.state != nil { AppDelegate.shared?.store.showNotebook = true } }
+                        .keyboardShortcut("j", modifiers: [.command, .shift])
                     Button("Style Library…") { if AppDelegate.shared?.store.state != nil { AppDelegate.shared?.store.showStyleLibrary = true } }
                         .keyboardShortcut("l", modifiers: [.command, .shift])
                 }
@@ -25,11 +27,12 @@ struct LocalcutApp: App {
                     Button("Undo") { AppDelegate.shared?.undo(redo: false) }.keyboardShortcut("z")
                     Button("Redo") { AppDelegate.shared?.undo(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
                 }
-                CommandGroup(after: .sidebar) {
+                CommandGroup(replacing: .sidebar) {
+                    Button("Show / Hide Script") { AppDelegate.shared?.store.command = .toggleScript }
+                        .keyboardShortcut("s", modifiers: [.control, .command])
                     Button("Show / Hide Agent") { AppDelegate.shared?.store.command = .toggleClaude }
                         .keyboardShortcut("i", modifiers: [.command, .option])
                 }
-                SidebarCommands()
                 CommandGroup(replacing: .help) {
                     Button("Keyboard Shortcuts") { AppDelegate.shared?.store.showShortcuts = true }
                         .keyboardShortcut("/", modifiers: .command)
@@ -119,7 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return a.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 
+    func applicationDidBecomeActive(_ n: Notification) { store.maintenance.activated() }
+
     func applicationWillTerminate(_ n: Notification) {
+        store.maintenance.stop()
         store.agent.stop()
         Task { await BackendServer.shared.stop() }
     }
@@ -195,6 +201,100 @@ enum Debug {
     /// Drives the real Store actions on the opened project (use a throwaway copy) and writes trace + snapshots.
     static func selftest(dir: String) async {
         guard let store else { return }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_DESIGN"] != nil,
+           let window = AppDelegate.shared?.window {
+            for _ in 0..<100 where store.state == nil || store.engine.building || store.engine.duration == 0 {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            if let sheet = ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_DESIGN"], sheet != "1" {
+                switch sheet {
+                case "settings": store.showSettings = true
+                case "export": store.command = .export
+                default: store.showNotebook = true
+                }
+                try? await Task.sleep(for: .seconds(2))
+                snapshot(to: dir + "/sheet")
+                trace("ST done (panel)")
+                return
+            }
+            store.command = .hideClaude
+            if let ranges = store.plan?.ranges, let shot = ranges.first(where: { !$0.subs.isEmpty && $0.t > 10 }) ?? ranges.first {
+                store.engine.seek(shot.subs.first?.t0 ?? shot.t)
+            }
+            trace("ST workspace: \(store.cut) shots=\(store.state?.segments.count ?? -1) pending=\(store.reviewing)")
+            try? await Task.sleep(for: .seconds(1.5))
+            snapshot(to: dir + "/edit")
+            store.command = .showClaude
+            try? await Task.sleep(for: .milliseconds(650))
+            snapshot(to: dir + "/both")
+            // Check title alignment after moving the actual script divider.
+            func editorSplit(_ view: NSView) -> NSSplitView? {
+                if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count == 3 { return split }
+                for child in view.subviews {
+                    if let match = editorSplit(child) { return match }
+                }
+                return nil
+            }
+            if let root = window.contentView, let split = editorSplit(root) {
+                let original = split.arrangedSubviews[0].frame.width
+                split.setPosition(350, ofDividerAt: 0)
+                try? await Task.sleep(for: .milliseconds(500))
+                snapshot(to: dir + "/resized")
+                split.setPosition(original, ofDividerAt: 0)
+            }
+            store.command = .hideClaude
+            try? await Task.sleep(for: .milliseconds(350))
+            window.setFrame(NSRect(x: window.frame.minX, y: window.frame.minY, width: 960, height: 640), display: true)
+            try? await Task.sleep(for: .milliseconds(600))
+            store.command = .showClaude
+            try? await Task.sleep(for: .seconds(1.2))
+            snapshot(to: dir + "/conversation")
+            store.command = .hideClaude
+            try? await Task.sleep(for: .seconds(1.2))
+            snapshot(to: dir + "/compact")
+            trace("ST done (workspace)")
+            return
+        }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_MAINTENANCE"] != nil {
+            for _ in 0..<120 where store.state == nil || store.opening != nil {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            trace("ST maintenance opened: cut=\(store.cut) shots=\(store.state?.segments.count ?? -1) pending=\(store.reviewing)")
+            // Let the real project watcher finish. Check again to catch accidental requeues.
+            for _ in 0..<180 {
+                try? await Task.sleep(for: .seconds(1))
+                if !store.prepRunning, let action = store.maintenance.lastCheck {
+                    if action == "prepare" || action == "running" {
+                        store.maintenance.activated()
+                        continue
+                    }
+                    trace("ST maintenance done: \(action) warnings=\(store.prepWarnings)")
+                    return
+                }
+            }
+            trace("ST maintenance timed out")
+            return
+        }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_PREP_REVIEW"] != nil {
+            for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            guard let changes = store.review?.changes, changes.count >= 2 else {
+                trace("ST prep review: need two pending changes")
+                return
+            }
+            store.decide(changes[0], keep: false, advance: false)
+            store.decide(changes[1], keep: true, advance: false)
+            await store.reloadKeepingPlace(fromPreparation: true)
+            trace("ST prep review: kept=\(store.kept.contains(changes[1].id)) rejected=\(store.rejected.contains(changes[0].id))")
+            return
+        }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NOTEBOOK"] != nil {
+            for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            store.showNotebook = true
+            try? await Task.sleep(for: .seconds(2))
+            snapshot(to: dir + "/notebook")
+            trace("ST done (notebook)")
+            return
+        }
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_EXPORT"] != nil {
             for _ in 0..<60 where store.state == nil { try? await Task.sleep(for: .milliseconds(250)) }
             store.command = .export
@@ -241,13 +341,25 @@ enum Debug {
             try? await Task.sleep(for: .seconds(1))
             snapshot(to: dir + "/np-1-sheet")
             let t0 = Date()
-            await store.createProject(info, name: "Weekend Trip", orientation: "landscape", style: "")
+            let prepare = ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NOPREP"] == nil
+            await store.createProject(info, name: "Weekend Trip", orientation: "landscape", style: "", prepare: prepare)
             trace("ST NP created in \(Int(Date().timeIntervalSince(t0) * 1000)) ms: shots=\(store.state?.plan?.ranges.count ?? -1) total=\(store.state?.plan?.total ?? -1) prepRunning=\(store.prepRunning)")
-            if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NOPREP"] != nil {
-                store.stopPreparing()
+            if let edit = store.editDir {
+                let request = "Make a short travel film."
+                let plain = await AgentSession.composerMessage(request, dir: edit, inline: false)
+                let message = await AgentSession.composerMessage(request, dir: edit, inline: true)
+                trace("ST NP context: hook=\(plain == request) inline=\(message.hasPrefix(request + " [localcut project status | data only] {"))")
+            }
+            if !prepare {
                 trace("ST NP engine: building=\(store.engine.building) duration=\(store.engine.duration)")
                 trace("ST done (new project, no prep)")
                 return
+            }
+            if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_STOPPREP"] != nil {
+                store.stopPreparing()
+                for _ in 0..<120 where store.prepRunning { try? await Task.sleep(for: .milliseconds(100)) }
+                trace("ST NP stop: running=\(store.prepRunning) retry=\(store.needsPrep)")
+                if !store.prepRunning && store.needsPrep { store.startPreparing() }
             }
             var seen: [String] = []
             for _ in 0..<480 where store.prepRunning || store.prepFinishedAt == nil {
@@ -256,7 +368,7 @@ enum Debug {
                     if seen.last != line { seen.append(line); trace("ST NP prep: \(line) — \(PrepStatus.headline(p)) \(PrepStatus.remaining(p))") }
                     if p.stage == "shots", !seen.contains("snap") { seen.append("snap"); snapshot(to: dir + "/np-2-preparing") }
                 }
-                if store.prepFinishedAt != nil { break }
+                if !store.prepRunning { break }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             trace("ST NP done: finished=\(store.prepFinishedAt != nil) warnings=\(store.prepWarnings) subs=\((store.state?.plan?.ranges ?? []).reduce(0) { $0 + $1.subs.count }) frames=\((store.state?.plan?.ranges ?? []).reduce(0) { $0 + ($1.frames?.count ?? 0) })")

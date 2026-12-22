@@ -15,11 +15,15 @@ struct TimelineView: View {
     @State private var zoomStart: Double?
     @State private var fittedFor: String?
     @State private var fittedTotal = 0.0
+    @State private var fittedZoom: Double?
     @State private var viewport: Double = 800
 
     static let ruler = 22.0, subH = 24.0, videoH = 54.0, audioH = 30.0, musicH = 18.0, gap = 4.0
     static let lead = 12.0                         // left padding before t = 0
-    static var height: Double { ruler + subH + videoH + audioH + musicH + gap * 4 + 8 }
+    static func height(subtitles: Bool, music: Bool) -> Double {
+        let base = ruler + videoH + audioH + gap * 2 + 8
+        return base + (subtitles ? subH + gap : 0) + (music ? musicH + gap : 0)
+    }
 
     @State private var scroll = ScrollPosition(edge: .leading)
     @State private var view = VisibleSpan()
@@ -28,18 +32,25 @@ struct TimelineView: View {
         let ranges = store.plan?.ranges ?? []
         let total = max(1, store.plan?.total ?? 1)
         let width = Self.lead * 2 + total * pps
+        let subtitles = ranges.contains { !$0.subs.isEmpty }
+        let music = store.plan?.music != nil
+        let height = Self.height(subtitles: subtitles, music: music)
         ScrollView(.horizontal) {
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: Self.gap) {
                     Ruler(total: total, pps: pps) { x in scrub(x, contentWidth: width, total: total) }
                         .frame(width: width, height: Self.ruler)
-                    subtitleTrack(ranges).frame(width: width, height: Self.subH, alignment: .topLeading)
+                    if subtitles {
+                        subtitleTrack(ranges).frame(width: width, height: Self.subH, alignment: .topLeading)
+                    }
                     videoTrack(ranges).frame(width: width, height: Self.videoH, alignment: .topLeading)
                     audioTrack(ranges).frame(width: width, height: Self.audioH, alignment: .topLeading)
-                    musicTrack(total).frame(width: width, height: Self.musicH, alignment: .topLeading)
+                    if music {
+                        musicTrack(total).frame(width: width, height: Self.musicH, alignment: .topLeading)
+                    }
                 }
                 .padding(.top, 4)
-                TimelinePlayhead(engine: engine, pps: pps).frame(height: Self.height, alignment: .topLeading)
+                TimelinePlayhead(engine: engine, pps: pps).frame(height: height, alignment: .topLeading)
                 PlayheadFollower(engine: engine, pps: pps, contentWidth: width, span: view) { x in
                     withAnimation(.smooth(duration: 0.35)) { scroll.scrollTo(x: x) }
                 }
@@ -56,7 +67,7 @@ struct TimelineView: View {
                 pps = min(200, max(2, (zoomStart ?? pps) * v.magnification))
             }
             .onEnded { _ in zoomStart = nil })
-        .frame(height: Self.height)
+        .frame(height: height)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { viewport = $0; if Debug.followTrace { trace("timeline width \(Int($0)) window \(Int(NSApp.windows.first?.frame.width ?? 0))") }; fitIfNew() }
         .onChange(of: store.plan?.total) { _, _ in fitIfNew() }
         .onChange(of: store.planVersion) { _, _ in trim = nil; move = nil }     // the new layout has landed
@@ -101,10 +112,12 @@ struct TimelineView: View {
         guard let total = store.plan?.total, total > 0, viewport > 100 else { return }
         // refit for a new project / cut, or when the film's length changed a lot (e.g. 5 min → 45 s)
         let fits = (total * pps) / max(1, viewport - Self.lead * 2)
-        guard key != fittedFor || (fittedTotal > 0 && abs(total - fittedTotal) / fittedTotal > 0.25 && (fits < 0.5 || fits > 4)) else { return }
+        guard key != fittedFor || fittedZoom == pps || (fittedTotal > 0 && abs(total - fittedTotal) / fittedTotal > 0.25 && (fits < 0.5 || fits > 4)) else { return }
         fittedFor = key
         fittedTotal = total
-        pps = min(80, max(3, (viewport - Self.lead * 2 - 20) / total))
+        let fit = min(80, max(2, (viewport - Self.lead * 2 - 20) / total))
+        fittedZoom = fit
+        pps = fit
     }
 
     // MARK: tracks
@@ -115,14 +128,15 @@ struct TimelineView: View {
         ZStack(alignment: .topLeading) {
             ForEach(ranges) { r in
                 ForEach(Array(r.subs.enumerated()), id: \.offset) { k, s in
-                    let w = max(6, (s.t1 - s.t0) * pps)
-                    Text(s.zh.isEmpty ? s.en : s.zh)
+                    let w = max(3, (s.t1 - s.t0) * pps)
+                    Text(w < 30 ? "" : (s.zh.isEmpty ? s.en : s.zh))
                         .font(.caption2).lineLimit(1).truncationMode(.tail)
                         .padding(.horizontal, 5)
-                        .frame(width: w, height: Self.subH, alignment: .leading)
-                        .background(Color.yellow.opacity(0.22), in: .rect(cornerRadius: 5))
-                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.yellow.opacity(0.5)))
+                        .frame(width: w, height: w < 30 ? 12 : Self.subH, alignment: .leading)
+                        .background(Color.orange.opacity(w < 30 ? 0.4 : 0.18), in: .rect(cornerRadius: 3))
+                        .frame(height: Self.subH)
                         .contentShape(Rectangle())
+                        .accessibilityLabel(s.zh.isEmpty ? s.en : s.zh)
                         .help("\(s.zh)\n\(s.en)\nDouble-click to edit")
                         .onTapGesture(count: 2) { editingSub = SubEdit(segment: r.i, line: k, zh: s.zh, en: s.en) }
                         .onTapGesture { engine.seek(s.t0 + 0.01) }
@@ -307,7 +321,7 @@ struct ClipProperties: View {
         Menu("Speed") {
             ForEach([0.5, 1.0, 1.5, 2.0, 4.0, 8.0], id: \.self) { v in
                 Button { Task { await store.setProperty(segment: r.i, "speed", v == 1 ? nil : .number(v)) } } label: {
-                    Text("\(v.formatted())×") + Text(abs(r.speed - v) < 0.01 ? "  ✓" : "")
+                    Text(verbatim: "\(v.formatted())×" + (abs(r.speed - v) < 0.01 ? "  ✓" : ""))
                 }
             }
         }
@@ -316,14 +330,14 @@ struct ClipProperties: View {
             Divider()
             ForEach([-12.0, -6.0, 0.0, 6.0, 12.0], id: \.self) { db in
                 Button { Task { await store.setProperty(segment: r.i, "gain_db", db == 0 ? nil : .number(db)) } } label: {
-                    Text(db == 0 ? "Original volume" : "\(db > 0 ? "+" : "")\(Int(db)) dB") + Text(abs(r.gain_db - db) < 0.1 ? "  ✓" : "")
+                    Text(verbatim: (db == 0 ? "Original volume" : "\(db > 0 ? "+" : "")\(Int(db)) dB") + (abs(r.gain_db - db) < 0.1 ? "  ✓" : ""))
                 }
             }
         }
         Menu("Framing") {
             ForEach([("Fill", "crop"), ("Blurred background", "blur"), ("Black bars", "black")], id: \.1) { name, key in
                 Button { Task { await store.setProperty(segment: r.i, "fit", .string(key)) } } label: {
-                    Text(name) + Text(r.fit == key ? "  ✓" : "")
+                    Text(verbatim: name + (r.fit == key ? "  ✓" : ""))
                 }
             }
             Button("Automatic") { Task { await store.setProperty(segment: r.i, "fit", nil) } }
@@ -341,22 +355,26 @@ struct ClipBlock: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Filmstrip(r: r, width: width)
-            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
-            HStack(spacing: 4) {
-                if let change { Image(systemName: ChangeStyle.icon(change.kind)) }
-                Text(r.label.isEmpty ? r.source : r.label).lineLimit(1)
-                if abs(r.speed - 1) > 0.01 { Text("\(r.speed.formatted())×").fontWeight(.bold) }
+            if width >= 54 || change != nil {
+                LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
+                HStack(spacing: 4) {
+                    if let change { Image(systemName: ChangeStyle.icon(change.kind)) }
+                    Text(r.label.isEmpty ? r.source : r.label).lineLimit(1)
+                    if abs(r.speed - 1) > 0.01 { Text("\(r.speed.formatted())×").fontWeight(.bold) }
+                }
+                .font(.caption2.weight(.medium)).foregroundStyle(.white)
+                .padding(.horizontal, 5).padding(.top, 3)
+                .frame(width: width, alignment: .leading)
+                .clipped()
             }
-            .font(.caption2.weight(.medium)).foregroundStyle(.white)
-            .padding(.horizontal, 5).padding(.top, 3)
-            .frame(width: width, alignment: .leading)
-            .clipped()
         }
         .frame(width: width, height: TimelineView.videoH, alignment: .leading)
-        .clipShape(.rect(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6)
+        .clipShape(.rect(cornerRadius: min(5, width / 5)))
+        .overlay(RoundedRectangle(cornerRadius: min(5, width / 5))
             .strokeBorder(borderColor, style: StrokeStyle(lineWidth: selected || change != nil ? 2 : 1, dash: rejected ? [4, 3] : [])))
-        .contentShape(.rect(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .help(r.label.isEmpty ? r.source : r.label)
+        .accessibilityLabel(r.label.isEmpty ? r.source : r.label)
     }
 
     var borderColor: Color {
@@ -403,7 +421,9 @@ struct Ruler: View {
             while t <= total + 0.01 {
                 let x = TimelineView.lead + t * pps
                 ctx.fill(Path(CGRect(x: x, y: size.height - 7, width: 1, height: 7)), with: .color(.secondary.opacity(0.6)))
-                ctx.draw(Text(timecode(t)).font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: x + 3, y: 7), anchor: .leading)
+                let atEnd = x + 40 > size.width
+                ctx.draw(Text(timecode(t)).font(.caption2).foregroundStyle(.secondary),
+                         at: CGPoint(x: x + (atEnd ? -3 : 3), y: 7), anchor: atEnd ? .trailing : .leading)
                 let minor = step / 5
                 for k in 1..<5 {
                     let mx = x + Double(k) * minor * pps
@@ -562,40 +582,49 @@ struct TransportBar: View {
     let engine: PreviewEngine
     @Binding var pps: Double
 
+    @State private var compact = false
+    @State private var showZoom = false
+
+    var zoom: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "minus.magnifyingglass")
+            Slider(value: Binding(get: { log(pps) }, set: { pps = exp($0) }), in: log(2)...log(200))
+                .frame(width: 100).accessibilityLabel("Timeline zoom")
+            Image(systemName: "plus.magnifyingglass")
+        }.font(.caption).foregroundStyle(.secondary).help("Zoom (⌘+ / ⌘−, or pinch)")
+    }
+
     var body: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Button { engine.step(-2) } label: { Image(systemName: "gobackward.5") }.help("Back (J / ⌘←)")
-                Button { engine.toggle() } label: { PlayPauseIcon(engine: engine) }
-                    .help("Play / Pause (Space · hold Space for 2×)")
-                Button { engine.step(2) } label: { Image(systemName: "goforward.5") }.help("Forward (L / ⌘→)")
-            }
-            .buttonStyle(.borderless).font(.title3)
-            TimecodeLabel(engine: engine, total: store.plan?.total ?? 0)
-            Spacer(minLength: 8)
+        HStack(spacing: compact ? 9 : 14) {
+            Button { engine.step(-2) } label: { Image(systemName: "gobackward") }
+                .help("Back 2 seconds (J / ⌘←)").accessibilityLabel("Back 2 seconds")
+            Button { engine.toggle() } label: { PlayPauseIcon(engine: engine) }
+                .help("Play / Pause (Space · hold Space for 2×)").accessibilityLabel("Play or pause")
+            Button { engine.step(2) } label: { Image(systemName: "goforward") }
+                .help("Forward 2 seconds (L / ⌘→)").accessibilityLabel("Forward 2 seconds")
+            TimecodeLabel(engine: engine, total: store.plan?.total ?? 0).fixedSize()
+            Spacer(minLength: 0)
             if let i = store.selection, let r = store.plan?.ranges.first(where: { $0.i == i }), !store.reviewing {
-                HStack(spacing: 8) {
-                    Text(r.label.isEmpty ? r.source : r.label).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 160)
-                    Menu { ClipProperties(r: r) } label: { Image(systemName: "slider.horizontal.3") }
-                        .menuStyle(.borderlessButton).fixedSize().help("Speed, sound, framing")
-                    Button { Task { await store.delete(r.i) } } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless).help("Delete shot (⌫)")
-                }
+                Menu {
+                    Text(r.label.isEmpty ? r.source : r.label)
+                    ClipProperties(r: r)
+                    Divider()
+                    Button("Delete Shot", role: .destructive) { Task { await store.delete(r.i) } }
+                } label: {
+                    Label("Shot \(i + 1)", systemImage: "slider.horizontal.3")
+                        .labelStyle(.titleAndIcon).font(.callout)
+                }.menuStyle(.borderlessButton).fixedSize().help("Speed, sound, framing and delete")
             }
             Button { Task { await store.splitAtPlayhead() } } label: { Image(systemName: "scissors") }
-                .buttonStyle(.borderless).help("Split at playhead (⌘B)").disabled(store.reviewing)
-            HStack(spacing: 4) {
-                Image(systemName: "minus.magnifyingglass").font(.caption).foregroundStyle(.secondary)
-                Slider(value: Binding(get: { log(pps) }, set: { pps = exp($0) }), in: log(2)...log(200)).frame(width: 110)
-                Image(systemName: "plus.magnifyingglass").font(.caption).foregroundStyle(.secondary)
-            }
-            .help("Zoom (⌘+ / ⌘−, or pinch)")
-            Button { store.showShortcuts = true } label: { Image(systemName: "keyboard") }
-                .buttonStyle(.borderless).font(.title3).help("Keyboard shortcuts (⌘/ or ?)")
-            Button { store.setTheater(true) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                .buttonStyle(.borderless).font(.title3).help("Full-screen preview (⇧⌘F)")
+                .help("Split at playhead (⌘B)").accessibilityLabel("Split at playhead").disabled(store.reviewing)
+            if compact {
+                Button { showZoom.toggle() } label: { Image(systemName: "magnifyingglass") }
+                    .help("Timeline zoom").accessibilityLabel("Timeline zoom")
+                    .popover(isPresented: $showZoom) { zoom.padding() }
+            } else { zoom }
         }
-        .padding(.horizontal, 4)
+        .font(.title3).buttonStyle(.borderless).padding(.horizontal, 4)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 550 } action: { compact = $0 }
     }
 }
 

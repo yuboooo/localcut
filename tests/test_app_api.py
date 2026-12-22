@@ -182,6 +182,28 @@ class AppApi(unittest.TestCase):
         self.assertIn('name = "weekend-trip"', (edit / "project.toml").read_text())
         self.assertFalse(app_api.state(Layout(edit), "main")["review"]["pending"])   # the assembly is the baseline
 
+    def test_display_name_independent_of_export_and_content(self):
+        before = self.L.cut_file().read_bytes()
+        prefix = self.L.project_name
+        for name in ('Trip #1 "Arrival"', 'A Film #2'):
+            result = app_api.set_settings(self.L, "main", {"display_name": name})
+            self.assertEqual(result["settings"]["display_name"], name)
+            self.assertEqual(result["state"]["project"]["title"], name)
+            self.assertEqual(self.L.project_name, prefix)
+        self.assertEqual(self.L.cut_file().read_bytes(), before)
+        self.assertEqual(app_api.set_settings(self.L, "main", {"display_name": ""})["settings"]["display_name"], "trip")
+        self.assertEqual(app_api.folder_title("2025-03-winter_road"), "Winter Road")
+        with self.assertRaises(ValueError):
+            app_api.set_settings(self.L, "main", {"display_name": "Bad\nName"})
+
+    def test_reopen_only_uses_available_versions(self):
+        self.L.cut_file("variant").write_bytes(self.L.cut_file().read_bytes())
+        args = dict(edit_dir=str(self.edit), preferred_cut="variant")
+        self.assertEqual(app_api._dispatch("state", args)["cut"], "variant")
+        self.assertEqual(app_api._dispatch("state", dict(args, cut="main"))["cut"], "main")
+        self.L.cut_file("variant").unlink()
+        self.assertEqual(app_api._dispatch("state", args)["cut"], "main")
+
     def test_settings_roundtrip_keeps_comments(self):
         (self.edit / "project.toml").write_text('# my notes\n[project]\nvideos_dir = ".."  # footage\n'
                                                 '[output]\nfps = "30000/1001"\norientation = "landscape"\n'

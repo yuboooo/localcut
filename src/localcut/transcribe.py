@@ -460,10 +460,18 @@ def transcript_path(edit_dir: Path, video: Path, audio_track: int = 0) -> Path:
     return edit_dir / "transcripts" / f"{video.stem}{suffix}.json"
 
 
+def _save_transcript(out_path: Path, payload: dict) -> None:
+    """Publish complete JSON only. A stopped transcription can be retried."""
+    with tempfile.TemporaryDirectory(dir=out_path.parent) as tmp:
+        staged = Path(tmp) / out_path.name
+        staged.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        staged.replace(out_path)
+
+
 def _write_empty(out_path: Path, note: str) -> None:
     payload = {"language_code": None, "text": "", "words": [],
                "_local": {"note": note, "model": ASR_MODEL}}
-    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
+    _save_transcript(out_path, payload)
 
 
 def transcribe_one(
@@ -525,7 +533,7 @@ def transcribe_one(
         "transcribe_seconds": round(dt, 2),
         "model_load_seconds": round(load_s, 2),
     })
-    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
+    _save_transcript(out_path, payload)
 
     if verbose:
         n_words = sum(1 for w in payload["words"] if w["type"] == "word")

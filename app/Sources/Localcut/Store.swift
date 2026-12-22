@@ -8,7 +8,7 @@ import Combine
 struct SubRef: Equatable { var segment: Int; var line: Int }
 
 /// Menu-bar commands routed to the editor view.
-enum UICommand: Equatable { case hideClaude, theater, export, draw, playPause, back, forward, toggleClaude, showClaude, split, zoomIn, zoomOut }
+enum UICommand: Equatable { case hideClaude, theater, export, draw, playPause, back, forward, toggleScript, toggleClaude, showClaude, split, zoomIn, zoomOut }
 
 @MainActor
 final class Store: ObservableObject {
@@ -16,7 +16,7 @@ final class Store: ObservableObject {
     @Published var state: AppState? { didSet { planVersion &+= 1; watchedInputs = inputsStamp() } }
     @Published var cut: String = "main"
     @Published var error: String?
-    @Published var saving = false
+    @Published var saving = false { didSet { if saving { maintenance.changed() } } }
     @Published var recent: [ProjectEntry] = []
     @Published var renders: [RenderItem] = []
     @Published var delivered: [ExportedVideo] = []
@@ -31,6 +31,7 @@ final class Store: ObservableObject {
     @Published var askDraft = ""                   // the "Tell the agent…" field (shared so the demo driver can type)
     @Published var prep: PrepProgress?
     @Published var prepRunning = false
+    @Published var stoppingPrep = false
     @Published var prepWarnings: [String] = []
     @Published var prepFinishedAt: Date?
     @Published var needsPrep = false
@@ -38,11 +39,15 @@ final class Store: ObservableObject {
     @Published var opening: String?
     @Published var settings: ProjectSettings?
     @Published var showSettings = false
+    @Published var showNotebook = false
+    let maintenance = Maintenance()
+    @Published var reviewStatus: String?
     private var prepTask: Task<Void, Never>?
     private var prepStarted = Date()
+    private var prepRun: String?
 
     // export
-    @Published var exporting = false
+    @Published var exporting = false { didSet { maintenance.changed() } }
     @Published var exportLog: [String] = []
     @Published var exportDone: Bool? = nil
 
@@ -109,7 +114,7 @@ final class Store: ObservableObject {
     }
 
     /// Open a project — or, for a folder of videos that isn't one yet, offer to create it.
-    func open(_ dir: String) async {
+    func open(_ dir: String, newlyCreated: Bool = false) async {
         var d = dir
         if FileManager.default.fileExists(atPath: d + "/edit/project.toml") { d += "/edit" }
         guard FileManager.default.fileExists(atPath: d + "/project.toml") else {
@@ -129,10 +134,15 @@ final class Store: ObservableObject {
             } catch { self.error = error.localizedDescription }
             return
         }
-        opening = (URL(fileURLWithPath: d).deletingLastPathComponent().lastPathComponent)
+        maintenance.stop()
+        opening = recent.first(where: { $0.edit_dir == d })?.title ?? ""
         defer { opening = nil }
         trace("open \(d)")
         if d != editDir {
+            prepTask?.cancel()
+            askDraft = ""
+            lastDrawing = nil
+            showNotebook = false
             agent.stop()
             delivered = []; nextVersion = nil; renders = []
             if !exporting { exportDone = nil; exportLog = []; exportFailures = [] }
@@ -143,135 +153,167 @@ final class Store: ObservableObject {
         }
         undoStack = []; redoStack = []
         await reload(cut: nil)
+        guard editDir == d else { return }
         await refreshRenders()
+        guard editDir == d else { return }
         startWatching()
         Task { await loadRecent() }
         prepTask?.cancel(); prepRunning = false; prep = nil; prepFinishedAt = nil
+        prepWarnings = []
+        stoppingPrep = false
+        needsPrep = !FileManager.default.fileExists(atPath: d + "/work/takes_packed.md")
         attachToRunningPreparation(d)
-        needsPrep = !prepRunning && !FileManager.default.fileExists(atPath: d + "/work/takes_packed.md")
+        maintenance.begin(self, new: newlyCreated)
     }
 
     /// Make the folder a project (instant), open it, and start preparing the footage in the background.
-    func createProject(_ info: FolderInfo, name: String, orientation: String, style: String) async {
+    func createProject(_ info: FolderInfo, name: String, displayName: String = "", orientation: String, style: String, prepare: Bool = true) async {
         do {
             let r = try await server.json(EditDirReply.self, "create", ["body": .object([
-                "folder": .string(info.folder), "name": .string(name), "orientation": .string(orientation),
-                "style": .string(style)])])
+                "folder": .string(info.folder), "name": .string(name), "display_name": .string(displayName), "orientation": .string(orientation),
+                "style": .string(style), "prepare": .bool(prepare)])])
             newProject = nil
-            await open(r.edit_dir)
-            startPreparing()
-            greetOnce(r.edit_dir)
+            await open(r.edit_dir, newlyCreated: true)
+            if prepare, editDir == r.edit_dir { startPreparing() }
         } catch { self.error = error.localizedDescription }
     }
 
-    /// For a brand-new project, have Claude introduce itself once: where things stand and what the user can decide
-    /// (style, music, what kind of film). Sent as a clearly marked message from the app.
-    func greetOnce(_ dir: String) {
-        let flag = dir + "/work/app/greeted"
-        guard !Demo.active, !FileManager.default.fileExists(atPath: flag) else { return }
-        Task {
-            for _ in 0..<60 where !agent.running { try? await Task.sleep(for: .milliseconds(500)) }
-            try? await Task.sleep(for: .seconds(5))                          // let Claude Code finish starting
-            guard agent.running, editDir == dir else { return }
-            try? FileManager.default.createDirectory(atPath: dir + "/work/app", withIntermediateDirectories: true)
-            FileManager.default.createFile(atPath: flag, contents: Data())
-            agent.say("(from the localcut app) I just created this project. Welcome me in a few short lines, in my language: "
-                       + "what is ready now and what is still being prepared, then the choices I can make — what kind of film, "
-                       + "a style, music — and ask what I'd like. Don't change anything yet.")
-        }
-    }
-
-    /// Speech → text and shot detection, in the background, with progress. The work runs as its own process
-    /// (it keeps going if the app quits) and reports through work/app/prep.json, which the app follows — so
-    /// re-opening a project picks a running preparation back up. Safe to re-run: cached work is skipped.
-    func startPreparing() {
-        guard let editDir, !prepRunning else { return }
-        let dir = editDir
+    /// One local worker, independent of the editor. Pass filenames as arguments, never shell source.
+    func startPreparing(automatic: Bool = false) {
+        guard let dir = editDir, !prepRunning else { return }
         let log = dir + "/work/app/prep.log"
-        try? FileManager.default.createDirectory(atPath: dir + "/work/app", withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: log, contents: nil)
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        // detached (own session via nohup), output to a log — not tied to the app's lifetime
-        // optional (off by default, the user's choice): keep the Mac from idle-sleeping while it works
-        let awake = UserDefaults.standard.bool(forKey: "keepAwakeWhilePreparing") ? "caffeinate -i " : ""
-        p.arguments = ["-c", "nohup \(awake)'\(Backend.executable)' app ingest --edit-dir '\(dir)' > '\(log)' 2>&1 &"]
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
+        let awake = UserDefaults.standard.bool(forKey: "keepAwakeWhilePreparing")
+        process.arguments = (awake ? ["/usr/bin/caffeinate", "-i"] : []) +
+            [Backend.executable, "app", "ingest", "--edit-dir", dir] + (automatic ? ["--auto"] : [])
         var env = Backend.environment.filter { !$0.key.hasPrefix("LOCALCUT_SNAPSHOT") }
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil { env["LOCALCUT_NOTIFY"] = "1" }
-        p.environment = env
-        try? p.run()
-        p.waitUntilExit()
+        process.environment = env
+        process.standardInput = FileHandle.nullDevice
+        prepStarted = Date()
+        prepRun = nil
+        do {
+            try FileManager.default.createDirectory(atPath: dir + "/work/app", withIntermediateDirectories: true)
+            let fd = Darwin.open(log, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600)
+            guard fd >= 0 else { throw POSIXError(.EACCES) }
+            let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+        } catch {
+            prepWarnings = ["Could not start preparation. " + error.localizedDescription]
+            needsPrep = true
+            return
+        }
         prepWarnings = []
         prepFinishedAt = nil
-        prepStarted = Date()
         prep = PrepProgress(stage: "start", file: nil, done: 0, total: 0, fraction: 0, eta_s: 0, note: nil)
-        followPreparation(dir)
+        followPreparation(dir, since: prepStarted.timeIntervalSince1970)
     }
 
-    /// Follow a preparation through work/app/prep.json (started here or found running when the project opened).
-    func followPreparation(_ dir: String) {
+    private func readPreparation(_ dir: String) -> PrepProgress? {
+        guard let data = FileManager.default.contents(atPath: dir + "/work/app/prep.json") else { return nil }
+        return try? JSONDecoder().decode(PrepProgress.self, from: data)
+    }
+
+    /// Only the current watcher may publish progress. A previous run's terminal record can still be on disk.
+    func followPreparation(_ dir: String, since: Double = 0) {
         prepTask?.cancel()
         prepRunning = true
+        stoppingPrep = false
         needsPrep = false
         prepTask = Task {
-            let file = dir + "/work/app/prep.json"
             var lastStage = ""
             var sawProcess = false
-            var missing = 0
-            while !Task.isCancelled, editDir == dir {
-                try? await Task.sleep(for: .milliseconds(700))
-                guard let data = FileManager.default.contents(atPath: file),
-                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let p = try? JSONDecoder().decode(PrepProgress.self, from: data) else {
-                    missing += 1
-                    if missing > 30 { break }                                 // never started
+            while editDir == dir {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard editDir == dir, !Task.isCancelled else { return }
+                guard let p = readPreparation(dir),
+                      (p.updated ?? 0) >= since || (p.state == "running" && p.alive) else {
+                    if Date().timeIntervalSince(prepStarted) > 30 { break }
                     continue
                 }
-                let pid = (obj["pid"] as? Int).map { Int32($0) } ?? 0
-                let alive = pid > 0 && kill(pid, 0) == 0
-                if alive { sawProcess = true }
+                prepRun = p.run
                 if p != prep { prep = p }
-                if p.stage != lastStage, lastStage == "speech" { await reloadKeepingPlace() }   // subtitles appear
+                if p.stage != lastStage, lastStage == "speech" {
+                    await reloadKeepingPlace(fromPreparation: true)
+                    guard editDir == dir, !Task.isCancelled else { return }
+                }
                 lastStage = p.stage
-                if p.stage == "done" {
+                if ["done", "incomplete", "cancelled"].contains(p.stage) {
                     prepRunning = false
-                    prepFinishedAt = Date()
-                    await reloadKeepingPlace()                                // waveforms, thumbnails, script
-                    try? await Task.sleep(for: .seconds(6))
-                    if prepFinishedAt != nil { prep = nil }
+                    stoppingPrep = false
+                    prepWarnings = p.warnings ?? []
+                    needsPrep = p.stage != "done" || !prepWarnings.isEmpty
+                    prepFinishedAt = p.stage == "done" ? Date() : nil
+                    if p.stage != "done", let note = p.note { prepWarnings.append(note) }
+                    await reloadKeepingPlace(fromPreparation: true)
+                    guard !Task.isCancelled, editDir == dir else { return }
+                    if !needsPrep {
+                        do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                    }
+                    if editDir == dir && !Task.isCancelled { prep = nil }
                     return
                 }
-                if !alive && (sawProcess || Date().timeIntervalSince(prepStarted) > 15) {
-                    prepWarnings.append("Preparation stopped before finishing — click Prepare Footage to continue where it left off.")
-                    break
-                }
+                if p.alive { sawProcess = true }
+                else if sawProcess || Date().timeIntervalSince(prepStarted) > 15 { break }
             }
+            guard editDir == dir, !Task.isCancelled else { return }
             prepRunning = false
-            if editDir == dir { needsPrep = true; prep = nil }
+            stoppingPrep = false
+            prepWarnings = ["Preparation stopped. Choose Prepare Footage to resume from cached work."]
+            needsPrep = true
+            prep = nil
         }
     }
 
-    /// If this project's preparation is already running (e.g. the app was restarted), follow it.
     func attachToRunningPreparation(_ dir: String) {
-        guard let data = FileManager.default.contents(atPath: dir + "/work/app/prep.json"),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (obj["state"] as? String) == "running", let pid = obj["pid"] as? Int, kill(Int32(pid), 0) == 0 else { return }
-        prepStarted = Date()
-        followPreparation(dir)
+        guard let p = readPreparation(dir) else { return }
+        if p.state == "running", p.alive {
+            prepStarted = Date()
+            prep = p
+            prepRun = p.run
+            followPreparation(dir)
+        } else if p.state != "done" || !(p.warnings ?? []).isEmpty {
+            needsPrep = true
+            prepWarnings = p.warnings ?? []
+            if p.state != "done", let note = p.note { prepWarnings.append(note) }
+            if p.state == "done" { prepFinishedAt = Date() }
+        }
     }
 
     func stopPreparing() {
-        guard let dir = editDir, let data = FileManager.default.contents(atPath: dir + "/work/app/prep.json"),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let pid = obj["pid"] as? Int else {
-            prepTask?.cancel(); return
+        guard let dir = editDir, prepRunning, !stoppingPrep else { return }
+        stoppingPrep = true
+        let run = prepStarted
+        Task {
+            struct Reply: Decodable { let requested: Bool }
+            do {
+                // Stop may be pressed before the worker has acquired the project lock.
+                for _ in 0..<12 {
+                    guard editDir == dir, prepRunning, prepStarted == run else { return }
+                    if let token = prepRun {
+                        let result = try await Backend.json(Reply.self, ["app", "ingest", "--edit-dir", dir, "--cancel", "--run", token])
+                        if result.requested { return }
+                    }
+                    try await Task.sleep(for: .milliseconds(250))
+                }
+                throw Backend.Failure(message: "Could not request a stop. Try again.")
+            } catch {
+                guard editDir == dir, prepRunning, prepStarted == run else { return }
+                stoppingPrep = false
+                self.error = error.localizedDescription
+            }
         }
-        kill(Int32(pid), SIGTERM)
     }
-
-
 
     /// Back to the project gallery.
     func closeProject() {
+        maintenance.stop()
+        prepTask?.cancel()
+        prepRunning = false
+        stoppingPrep = false
         watchTimer?.invalidate()
         agent.stop()
         engine.pause()
@@ -281,11 +323,24 @@ final class Store: ObservableObject {
         Task { await loadRecent() }
     }
 
+    private var cutPreferences: UserDefaults? {
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] != nil || Demo.active { return nil }
+        return .standard
+    }
+
     func reload(cut c: String?) async {
         do {
+            guard let dir = editDir else { return }
+            let key = "lastCut:" + URL(fileURLWithPath: dir).resolvingSymlinksInPath().path
+            let preference = cutPreferences
             var args = baseArgs()
-            if let c { args["cut"] = .string(c) } else { args["cut"] = nil }
+            args["cut"] = c.map(JSON.string)
+            if c == nil, let saved = preference?.string(forKey: key) {
+                args["preferred_cut"] = .string(saved)
+            }
             let s = try await server.json(AppState.self, "state", args)
+            guard editDir == dir else { return }
+            preference?.set(s.cut, forKey: key)
             state = s
             cut = s.cut
             error = nil
@@ -314,7 +369,11 @@ final class Store: ObservableObject {
     private func startWatching() {
         watchTimer?.invalidate()
         watchTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in await self?.checkForOutsideChange() }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.maintenance.tick(self)
+                await self.checkForOutsideChange()
+            }
         }
     }
 
@@ -341,12 +400,20 @@ final class Store: ObservableObject {
     }
 
     /// Re-read state without moving the playhead (outside change, or after a review).
-    func reloadKeepingPlace() async {
+    func reloadKeepingPlace(fromPreparation: Bool = false) async {
+        guard !fromPreparation || !saving else { return }
+        let project = editDir, name = cut
         do {
             let s = try await server.json(AppState.self, "state", baseArgs())
+            guard project == editDir, name == cut, !Task.isCancelled else { return }
+            guard !fromPreparation || !saving else { return }
+            // Background preparation changes thumbnails and subtitles, not the user's review choices.
+            let sameReview = reviewing && s.review?.pending == true && state?.segments == s.segments &&
+                review?.base_segments == s.review?.base_segments
             state = s
             watchedMTime = cutMTime()
-            await prepareReview()
+            if !sameReview { await prepareReview() }
+            guard project == editDir, name == cut, !Task.isCancelled else { return }
             await engine.load(plan: plan)
             await refreshRenders()
         } catch { self.error = error.localizedDescription }
@@ -386,7 +453,7 @@ final class Store: ObservableObject {
     }
 
     func setBefore(_ before: Bool) async {
-        guard before != showBefore, let s = state else { return }
+        guard before != showBefore, state != nil else { return }
         showBefore = before
         await engine.load(plan: plan)
     }
@@ -403,7 +470,10 @@ final class Store: ObservableObject {
         saving = true
         defer { saving = false }
         do {
-            let s = try await server.json(AppState.self, "resolve", baseArgs(body: .object(["rejected": .array(ids.map { .string($0) })])))
+            let s = try await server.json(AppState.self, "resolve", baseArgs(body: .object([
+                "rejected": .array(ids.map { .string($0) }),
+                "kept": .array(kept.map { .string($0) })
+            ])))
             if s.segments != old { undoStack.append(old); redoStack = [] }
             state = s
             watchedMTime = cutMTime()
@@ -481,19 +551,20 @@ final class Store: ObservableObject {
     // MARK: context for Claude (work/app/context.json)
     private var lastContextWrite = Date.distantPast
     func writeContext(drawing: String? = nil, force: Bool = false) {
-        guard let editDir, let plan = state?.plan else { return }
+        guard ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_DESIGN"] == nil else { return }
+        guard let editDir, state != nil else { return }
         if !force, Date().timeIntervalSince(lastContextWrite) < 1.0 { return }
         lastContextWrite = Date()
         let t = engine.time
         var shot: [String: Any]? = nil
-        if let r = plan.ranges.first(where: { t >= $0.t && t < $0.t + $0.dur }) {
+        if let r = state?.plan?.ranges.first(where: { t >= $0.t && t < $0.t + $0.dur }) {
             shot = ["index": r.i, "number": r.i + 1, "label": r.label, "source": r.source,
                     "source_time": ((r.start + (t - r.t) * r.speed) * 1000).rounded() / 1000,
                     "in": r.start, "out": r.end,
                     "subtitles": r.subs.map { ["zh": $0.zh, "en": $0.en] }]
         }
         var ctx: [String: Any] = ["cut": cut, "cut_list": "cuts/\(cut).yaml", "edit_dir": editDir,
-                                  "playhead": (t * 100).rounded() / 100, "film_length": plan.total,
+                                  "playhead": (t * 100).rounded() / 100, "film_length": state?.plan?.total ?? 0,
                                   "updated": ISO8601DateFormatter().string(from: Date()),
                                   "review_pending": reviewing]
         if let shot { ctx["shot"] = shot }
@@ -512,10 +583,11 @@ final class Store: ObservableObject {
         writeContext(drawing: drawing, force: true)
         let t = engine.time
         var where_ = "[at \(timecode(t))"
-        if let i = segmentIndex(at: t), let r = state?.plan?.ranges[i] { where_ += ", shot \(i + 1) “\(r.label)”" }
+        if let i = segmentIndex(at: t) { where_ += ", shot \(i + 1)" }
         where_ += "]"
         var msg = "\(where_) \(text)"
         if let drawing { msg += " [I drew on this frame: \(drawing)]" }
+        if !Demo.active { command = .showClaude }
         agent.say(msg)
     }
 
@@ -603,7 +675,7 @@ final class Store: ObservableObject {
     let server = BackendServer.shared
     /// Bumped whenever a new plan is applied (lets views drop drag previews exactly when the result lands).
     @Published private(set) var planVersion = 0
-    private var latestRequested: [JSON]?
+    private var latestRequested: (segments: [JSON], origin: String)?
     /// The segment list including edits whose save hasn't come back yet.
     private var working: [JSON]?
     var currentSegments: [JSON]? { working ?? state?.segments }
@@ -623,18 +695,19 @@ final class Store: ObservableObject {
 
     /// Every edit: record undo, show it, save in the background. Rapid edits coalesce: while a save is running,
     /// only the newest list is kept and sent next. An edit that changes nothing is ignored (no undo step).
-    private func commit(_ segments: [JSON], recordUndo: Bool = true) async {
+    private func commit(_ segments: [JSON], recordUndo: Bool = true, origin: String = "edit") async {
         guard let old = currentSegments, !reviewing, segments != old else { return }
         if recordUndo { undoStack.append(old); redoStack = [] }
         working = segments                                 // later edits build on this one immediately
-        latestRequested = segments
+        latestRequested = (segments, latestRequested == nil ? origin : "save")
         guard !saving else { return }
         saving = true
         defer { saving = false }
-        while let segs = latestRequested {
+        while let request = latestRequested {
             latestRequested = nil
             do {
-                let s = try await server.json(AppState.self, "save", baseArgs(body: .object(["segments": .array(segs)])))
+                let s = try await server.json(AppState.self, "save", baseArgs(body: .object([
+                    "segments": .array(request.segments), "origin": .string(request.origin)])))
                 if latestRequested == nil { working = nil; await apply(s) }
             } catch {
                 self.error = error.localizedDescription
@@ -647,12 +720,12 @@ final class Store: ObservableObject {
     func undo() async {
         guard let prev = undoStack.popLast(), let cur = currentSegments else { return }
         redoStack.append(cur)
-        await commit(prev, recordUndo: false)
+        await commit(prev, recordUndo: false, origin: "undo")
     }
     func redo() async {
         guard let next = redoStack.popLast(), let cur = currentSegments else { return }
         undoStack.append(cur)
-        await commit(next, recordUndo: false)
+        await commit(next, recordUndo: false, origin: "redo")
     }
 
     func move(from: IndexSet, to: Int) async {

@@ -3,21 +3,35 @@
 Contributions welcome — pick an item, open an issue to discuss, then a PR. Items are grouped by theme and
 roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P3** = later / ideas.
 
+- [x] Separate project names from exports, restore the last version and scope story outlines.
+- [x] Keep preview and transport visible in narrow windows and reveal review details on demand.
+- [x] Reuse existing project analysis, resume interrupted preparation and preserve explicit pauses.
+- [x] Show the last completed idle review in Preferences, including evidence and no-suggestion outcomes.
+- [x] Reuse feedback and notebook review for historical cuts, deliveries and optional idle analysis.
+- [x] A single request can drive a reviewable cut, with proactive observations, story outlines and
+      evidence-backed suggestions. Context includes confirmed preferences and a compact notebook index.
+- [x] Background sound analysis, opt-out, cancellation and recovery during new-project preparation.
 - [x] Delivered version history, playback, Finder actions and project export defaults.
 - [x] Export sheet with per-export resolution and bitrate selection and estimated file size. Bitrate help shows the current estimate per minute.
 
-## Hearing: audio understanding (the agent cannot listen)
+- [x] Selective inspection of missing frames and sound changes, time-stamped sheets and WAV excerpts.
+- [x] Record project-local review and save evidence, with inspection, opt-out and clearing.
+- [ ] Compare draft quality with and without evidence on held-out projects. Measure corrections, missed
+      moments, runtime and context cost. Add a local semantic index only if it improves retrieval.
+- [x] Editing Notebook for grounded observations, source playback, versioned story alternatives and
+      contextual preference review with project recording controls.
 
-The agent only perceives audio indirectly: transcripts, waveform / spectrogram images, and measurements.
-It cannot tell a laugh from a cheer from an unrecognised word, judge music fit, or notice a clipped syllable
+## Hearing: audio understanding
+
+Agents without audio input rely on transcripts, waveform / spectrogram images, and measurements.
+Such an agent cannot tell a laugh from a cheer from an unrecognised word, judge music fit, or notice a clipped syllable
 unless it shows up in those proxies. Goal: *machines screen, human ears confirm.*
 
 - [ ] **P1 · Audio event tagging at ingest.** Run a local AudioSet-class tagger (e.g. PANNs / AST / BEATs) over
       every source; write `edit/audio_events/<stem>.json` (laughter, cheering, applause, animal calls, wind, rain,
       crackle, music, speech…) with start/end and confidence; show them in `takes_packed.md`
       (e.g. `[laughter 215.1–215.7]`). Pick a model whose license allows redistribution and commercial use.
-- [ ] **P1 · Use events in planning and verify.** Planner: never end a dialogue segment inside a tagged
-      laugh / cheer. Verify: name the sound at a suspicious cut ("cut inside laughter") instead of "loud sound".
+- [ ] **P1 · Use events in planning and verify.** Offer optional listening cues near a proposed dialogue boundary. Verify: name the sound at a suspicious cut ("cut inside laughter") instead of "loud sound".
 - [ ] **P2 · Text → sound search.** CLAP-style embeddings so the agent can find "dog barking" or
       "door knock" across all footage.
 - [ ] **P2 · Audio captions for key spans.** Evaluate local audio-language models (e.g. the Qwen Omni family)

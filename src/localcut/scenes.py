@@ -28,6 +28,7 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -97,12 +98,16 @@ def make_scan_proxy(video: Path, proxies_dir: Path, hdr: bool) -> Path:
     if out.exists():
         return out
     vf = (TONEMAP_CHAIN + "," if hdr and TONEMAP_CHAIN else "") + f"scale={FRAME_WIDTH}:-2"
-    base = ["ffmpeg", "-y", "-v", "error"]
-    enc = ["-vf", vf, "-an", "-pix_fmt", "yuv420p", "-c:v", "h264_videotoolbox", "-q:v", "65", str(out)]
-    r = subprocess.run(base + ["-hwaccel", "videotoolbox", "-i", str(video)] + enc)
-    if r.returncode != 0:  # software fallback
-        subprocess.run(base + ["-i", str(video), "-vf", vf, "-an", "-pix_fmt", "yuv420p",
-                               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", str(out)], check=True)
+    # A cancelled encode must not become a "cached" proxy on the next run.
+    with tempfile.TemporaryDirectory(dir=proxies_dir) as tmp:
+        staged = Path(tmp) / out.name
+        base = ["ffmpeg", "-y", "-v", "error"]
+        enc = ["-vf", vf, "-an", "-pix_fmt", "yuv420p", "-c:v", "h264_videotoolbox", "-q:v", "65", str(staged)]
+        r = subprocess.run(base + ["-hwaccel", "videotoolbox", "-i", str(video)] + enc)
+        if r.returncode != 0:  # software fallback
+            subprocess.run(base + ["-i", str(video), "-vf", vf, "-an", "-pix_fmt", "yuv420p",
+                                   "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", str(staged)], check=True)
+        staged.replace(out)
     return out
 
 
@@ -212,11 +217,15 @@ def process_video(video: Path, edit_dir: Path, detector: str, threshold: float |
                       "duration": round(dur, 3), "frames": frames, "frame_times": times})
 
     contact_sheet(video, shots, scenes_dir / f"{video.stem}_sheet.jpg")
-    out_json.write_text(json.dumps({
+    data = json.dumps({
         "source": str(video), "detector": detector,
         "threshold": threshold, "min_shot_s": min_shot,
         "duration": probe_duration(video), "shots": shots,
-    }, indent=2, ensure_ascii=False))
+    }, indent=2, ensure_ascii=False)
+    with tempfile.TemporaryDirectory(dir=scenes_dir) as tmp:
+        staged = Path(tmp) / out_json.name
+        staged.write_text(data, encoding="utf-8")
+        staged.replace(out_json)
     print(f"  saved: {out_json.name}  ({len(shots)} shots)  sheet: {video.stem}_sheet.jpg")
     return out_json
 

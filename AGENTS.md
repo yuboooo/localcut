@@ -14,6 +14,23 @@
 - `skill/` — the agent skill (`SKILL.md`, `sops/`), linked into `~/.claude/skills` and `~/.codex/skills`.
 - `styles/` — built-in platform styles (generic, sourced). `tests/` — `pytest`.
 
+- `moments.py` and `evidence.py` expose source evidence on demand. `feedback.py` keeps bounded local
+  decisions. Keep creative interpretation in the agent and confirmed preferences separate from observations.
+
+- Project identity: Layout.display_name is the user-facing title. Layout.project_name is the export
+  prefix. Never infer a cut link from an outline title. Missing links are project-wide.
+- Notebook contracts: `insights.py` owns immutable observation IDs, `story.py` expands references,
+  `taste.py` handles review and scope. Keep `EditingNotebook.swift`, app dispatch and CLI schemas aligned.
+  Never mirror notebook decisions into handwritten preferences.
+
+- `creative_context.py` provides a compact data-only snapshot. Keep tool choice with the agent. A new
+  project has no automatic model prompt. Preserve skip, cancel and incomplete states when changing prep.
+
+- `maintenance.py` reconciles work under the ingest lock. Reopening must preserve manual pauses,
+  approved cuts and valid caches. `history.py` shares one fingerprint between the brief and both review
+  routes. `reflection.py` is metered and opt-in. Test it with fixtures only. Keep provider input free
+  of project text and media. Rebuild notebook evidence only when the packet digest matches. A model response must never approve a preference or touch a cut.
+
 ## Rules
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) ground rules. The ones agents most often miss:
 - **Docs ship with the change.** Every change updates everything that describes it, in the same commit / PR:
@@ -54,5 +71,10 @@ and ask: *could a new user — and their agent — do this from the docs alone?*
 .venv/bin/python scripts/check_docs.py
 app/build.sh --install                     # if app/ changed
 ```
+For layout checks with existing footage, add `LOCALCUT_SELFTEST_DESIGN=1` to the app self-test
+environment below. Inspect the wide and narrow snapshots with each sidebar visible.
+Use `settings` or `export` instead of `1` to inspect a sheet. Design mode skips agent launch
+and automatic maintenance. Use a disposable copy for staging pending changes.
+
 For app changes, also try them in the real app without clicking: `LOCALCUT_SELFTEST=1 LOCALCUT_SNAPSHOT=<dir>`
 on a throwaway project copy (modes in CONTRIBUTING.md → "Checking app changes").

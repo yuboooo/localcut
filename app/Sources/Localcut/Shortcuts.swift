@@ -23,6 +23,7 @@ enum Shortcuts {
             Item(keys: ["Esc", "F"], what: "Leave full screen"),
         ]),
         Group(title: "Editing", items: [
+            Item(keys: ["⇧⌘J"], what: "Editing Notebook"),
             Item(keys: ["⌘B"], what: "Split at the playhead"),
             Item(keys: ["⌫"], what: "Delete the selected shot"),
             Item(keys: ["⌘Z", "⇧⌘Z"], what: "Undo / redo"),
@@ -40,6 +41,7 @@ enum Shortcuts {
             Item(keys: ["⌘↩"], what: "Apply"),
         ]),
         Group(title: "Windows", items: [
+            Item(keys: ["⌃⌘S"], what: "Show / hide the script"),
             Item(keys: ["⌥⌘I"], what: "Show / hide the agent"),
             Item(keys: ["⌘,"], what: "Project settings"),
             Item(keys: ["⇧⌘L"], what: "Style library"),

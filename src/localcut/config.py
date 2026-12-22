@@ -52,6 +52,7 @@ DEFAULTS: dict = {
     },
     # ---- project-level (usually set in project.toml / style toml) ----
     "project": {
+        "display_name": "",          # user-owned project title, defaults to the folder label
         "name": "",                  # ASCII name for exported files (default: the footage folder name)
         "style": "",
         "videos_dir": "..",          # relative to the edit dir

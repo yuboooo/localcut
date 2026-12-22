@@ -86,6 +86,7 @@ say "film engine (draws the Mac app's preview and every render)"
 if ((APP)); then
   say "Mac app"
   "$REPO/app/build.sh" --install
+  echo "Existing projects check local analysis on open. Optional idle agent review is off by default."
 fi
 
 say "verify"
