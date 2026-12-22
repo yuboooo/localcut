@@ -26,11 +26,21 @@ enum Backend {
         let home = NSHomeDirectory()
         env["PATH"] = [env["PATH"] ?? "", "\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
             .filter { !$0.isEmpty }.joined(separator: ":")
+        #if LOCALCUT_DMG
+        env["PATH"] = packagedBin + ":" + (env["PATH"] ?? "")
+        #endif
         env["PYTHONUNBUFFERED"] = "1"
         return env
     }()
 
+    #if LOCALCUT_DMG
+    static let packagedBin = Bundle.main.resourceURL!.appendingPathComponent("bin").path
+    #endif
+
     static var executable: String {
+        #if LOCALCUT_DMG
+        return packagedBin + "/localcut"
+        #else
         if let e = ProcessInfo.processInfo.environment["LOCALCUT_BIN"], FileManager.default.isExecutableFile(atPath: e) { return e }
         let home = NSHomeDirectory()
         for c in ["\(home)/.local/bin/localcut", "/opt/homebrew/bin/localcut", "/usr/local/bin/localcut"]
@@ -40,6 +50,7 @@ enum Backend {
             if FileManager.default.isExecutableFile(atPath: c) { return c }
         }
         return "localcut"
+        #endif
     }
 
     /// Holds the running process so task cancellation can stop it.

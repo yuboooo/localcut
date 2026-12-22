@@ -1,0 +1,21 @@
+# Apple Silicon distribution
+
+The Mac distribution workflow runs a disposable preview on pull requests and main. It builds the Swift app and engine, embeds Sparkle 2.11.0, CPython 3.12.12, pinned dependencies, presets and the agent skill, then moves a copy to a path with spaces, tests it and verifies a DMG and signed RSS feed. Preview keys are ephemeral. Never distribute these images. To reproduce on a clean Apple Silicon checkout with macOS 26, Xcode and uv 0.11.8, run `packaging/build.sh && packaging/package.sh preview`. Use a fresh checkout each time. Refresh the arm64 Python lock after dependency edits with:
+
+```sh
+uv pip compile pyproject.toml --python-version 3.12.12 --python-platform aarch64-apple-darwin --generate-hashes --no-annotate --no-header -o packaging/requirements.lock
+```
+
+## One-time production setup
+
+Restrict the GitHub Actions **release** environment to protected main. Store these as environment secrets. Use single-line base64 for binary files (`base64 -i FILE | tr -d '\n'`). Do not commit keys, put them in logs or share them in issues.
+
+- `APPLE_P12_BASE64` contains a Developer ID Application identity exported with its private key. Set `APPLE_P12_PASSWORD` to its export password.
+- `APPLE_AUTH_KEY_BASE64` contains an App Store Connect team API .p8 key for notarization. Set `APPLE_KEY_ID` and `APPLE_ISSUER_ID` for that key.
+- `SPARKLE_PRIVATE_KEY` is the base64 Ed25519 seed exported by Sparkle 2.11's generate_keys. Back it up offline. Set the environment **variable** `SPARKLE_PUBLIC_KEY` to the matching public key. Never regenerate these on each release. See [Sparkle's guide](https://sparkle-project.org/documentation/) before rotating keys.
+
+## Release
+
+Review the dependency licenses, verify a clean Mac installation and exercise upgrade from the previous packaged build before broad rollout. Update pyproject.toml and app/Resources/WhatsNew.txt together. After main CI passes, run `gh workflow run package.yml --ref main -f publish=true`. Only the publish job receives credentials. It checks the main SHA and version, signs nested binaries and the app, notarizes and staples the app and DMG, then signs the final image and feed. Verify the published tag, both assets, Gatekeeper and the in-app update on a clean Mac. If interrupted, inspect drafts and existing tags before retrying. Never move a published tag.
+
+Keep appcast.xml at every Latest release. Clients use GitHub's latest/download redirect, then download the versioned full DMG. Older source clients continue to consume the same Git tag. Do not publish a source-only Latest or replace signed assets in place. A failed production run must leave the previous Latest available.

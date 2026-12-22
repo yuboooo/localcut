@@ -1,6 +1,6 @@
 """localcut — local-first, conversation-driven video editing toolkit.
 
-    localcut update [--status | --check [--json] | --install SHA | --rollback | --downgrade X.Y.Z]   manage GitHub releases
+    localcut update [--status | --check [--json] | --install SHA | --rollback | --downgrade X.Y.Z]   manage source releases (DMG: use Software Update)
     localcut doctor                      check ffmpeg / models / fonts / GPU
     localcut init <videos_dir>           create <videos_dir>/edit (project.toml, project.md, cuts/main.yaml, README.md)
     localcut ingest [--edit-dir DIR]     transcribe + shots + sound maps + pack (cached)
@@ -46,6 +46,7 @@ Most commands take --edit-dir (default: current directory).
 from __future__ import annotations
 
 import argparse
+import os
 import importlib
 import warnings
 
@@ -300,7 +301,10 @@ def export(argv: list[str]) -> None:
 def open_app(argv: list[str]) -> None:
     """Open the Mac app on a project (default: the current one)."""
     target = Path(argv[0]).expanduser().resolve() if argv and not argv[0].startswith("-") else _edit_dir_from(argv)
-    for app in (Path.home() / "Applications/localcut.app", C.REPO_ROOT / "app/build/localcut.app"):
+    apps = (Path.home() / "Applications/localcut.app", C.REPO_ROOT / "app/build/localcut.app")
+    if os.environ.get("LOCALCUT_PACKAGED") == "1":
+        apps = (C.REPO_ROOT.parents[1],)
+    for app in apps:
         if app.exists():
             subprocess.run(["open", str(app), "--args", str(target)], check=False)
             print(f"opening {target} in {app}")

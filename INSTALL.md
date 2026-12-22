@@ -1,5 +1,15 @@
 # INSTALL — instructions for an AI agent (and for humans)
 
+## Prebuilt Mac app (when a signed DMG is available)
+
+Use Apple Silicon and macOS 26 or later. Install FFmpeg with `brew install ffmpeg-full` and sign in to Claude Code or Codex CLI. Allow space for speech models (about 6 GB downloaded on first use). Full Xcode, uv and a separate Python installation are unnecessary for this app.
+
+Download the arm64 DMG from [Latest](https://github.com/yuboooo/localcut/releases/latest), open it and drag localcut into Applications. Eject the image and launch the installed copy. Use Software Update for Sparkle checks and installs. The built-in agent panel gets the bundled command and skill. External terminal installations remain separate.
+
+**Switching from source** is a one-time manual choice. Finish all jobs and quit. Replace the old app in its existing folder (often ~/Applications) instead of adding a second copy. Keep projects, preferences and any development checkout. Existing terminal links still target source. Do not run a source installer or source upgrade over the DMG. If the release has no DMG, follow the source instructions below.
+
+## Source installation
+
 If you are an AI coding agent (Claude Code, Codex, …) and the user asked you to install localcut, follow this
 file top to bottom. Humans can do the same steps by hand.
 

@@ -1,0 +1,94 @@
+#!/bin/bash
+# Run in a fresh checkout after build.sh. Only a disposable runner may import credentials.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="$PWD/app/build"
+app="$out/localcut.app"
+tools="$out/tools"
+sign="$tools/bin/sign_update"
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+dmg="$out/LocalCut-$version-arm64.dmg"
+feed="$out/appcast.xml"
+tmp=$(mktemp -d)
+keychain="$tmp/build.keychain-db"
+cleanup() {
+    if [[ -e "$keychain" ]]; then security delete-keychain "$keychain"; fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+notarize() {
+    local file="$1"
+    xcrun notarytool submit "$file" --key "$tmp/AuthKey.p8" --key-id "$APPLE_KEY_ID" \
+        --issuer "$APPLE_ISSUER_ID" --wait --output-format json > "$tmp/result.json"
+    cat "$tmp/result.json"
+    [[ $(plutil -extract status raw "$tmp/result.json") == Accepted ]]
+}
+seal() {
+    codesign --force --timestamp --options runtime --sign "$identity" "$@"
+}
+
+case "${1:-preview}" in
+release)
+    [[ "$GITHUB_ACTIONS" == true && "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+    [[ ! -f "$tools/test-key" ]]
+    (umask 077
+     printf %s "${SPARKLE_PRIVATE_KEY:?}" > "$tmp/key"
+     printf %s "${APPLE_P12_BASE64:?}" | base64 -D > "$tmp/cert.p12"
+     printf %s "${APPLE_AUTH_KEY_BASE64:?}" | base64 -D > "$tmp/AuthKey.p8")
+    unset SPARKLE_PRIVATE_KEY APPLE_P12_BASE64 APPLE_AUTH_KEY_BASE64
+    password=$(openssl rand -hex 24)
+    security create-keychain -p "$password" "$keychain"
+    security set-keychain-settings -lut 3600 "$keychain"
+    security unlock-keychain -p "$password" "$keychain"
+    security import "$tmp/cert.p12" -k "$keychain" -P "${APPLE_P12_PASSWORD:?}" -T /usr/bin/codesign
+    unset APPLE_P12_PASSWORD
+    security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+    security list-keychains -d user -s "$keychain"
+    identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/{print $2}')
+    [[ "$identity" =~ ^[A-F0-9]{40}$ ]]
+    # Sign native extensions even when a wheel omits the executable bit.
+    runtime="$app/Contents/Resources/python"
+    find "$runtime" -type f -exec file -N -F '|' {} + > "$tmp/types"
+    while IFS='|' read -r path kind; do
+        if [[ "$kind" == *Mach-O* && "$kind" != *object* ]]; then seal "$path"; fi
+    done < "$tmp/types"
+    seal "$app/Contents/MacOS/localcut-engine"
+    framework="$app/Contents/Frameworks/Sparkle.framework"
+    nested="$framework/Versions/B"
+    for helper in "$nested"/XPCServices/*.xpc "$nested/Updater.app" "$nested/Autoupdate"; do
+        seal --preserve-metadata=entitlements "$helper"
+    done
+    seal "$framework"
+    seal "$app"
+    ditto -c -k --keepParent "$app" "$tmp/app.zip"
+    notarize "$tmp/app.zip"
+    xcrun stapler staple "$app"
+    spctl --assess --type execute --verbose "$app"
+    ;;
+preview)
+    cp "$tools/test-key" "$tmp/key"
+    codesign --force --sign - "$app"
+    ;;
+*) exit 2 ;;
+esac
+[[ $(swift packaging/public.swift "$tmp/key") == "$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")" ]]
+stage="$tmp/Disk Image"
+mkdir "$stage"
+ditto "$app" "$stage/localcut.app"
+ln -s /Applications "$stage/Applications"
+packaging/smoke.sh "$stage/localcut.app" "$tmp/home"
+hdiutil create -fs HFS+ -srcfolder "$stage" -volname LocalCut -format UDZO "$dmg"
+if [[ "${1:-preview}" == release ]]; then
+    codesign --timestamp --sign "$identity" "$dmg"
+    notarize "$dmg"
+    xcrun stapler staple "$dmg"
+    xcrun stapler validate "$dmg"
+    spctl --assess --type open --context context:primary-signature "$dmg"
+fi
+hdiutil verify "$dmg"
+sig=$("$sign" -p -f "$tmp/key" "$dmg")
+"$sign" --verify -f "$tmp/key" "$dmg" "$sig"
+python3 packaging/feed.py "$dmg" "$sig" "$version"
+"$sign" -f "$tmp/key" "$feed"
+"$sign" --verify -f "$tmp/key" "$feed"

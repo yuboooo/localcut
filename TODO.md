@@ -7,7 +7,8 @@ roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P
 - [x] Live update stages, offline version and last check, What’s New on relaunch and managed build cleanup.
 - [x] Check each launch in parallel with opening a project, keep offline status and defer installs during use.
 - [x] Keep one managed version after installed launch verification. Rebuild older releases on demand.
-- [ ] Ship a signed, notarized app with a Sparkle provider for packaged updates.
+- [x] Build and verify a standalone arm64 DMG and Sparkle feed on macOS CI.
+- [ ] Sign and notarize the first production DMG and validate a live Sparkle upgrade.
 - [x] Separate project names from exports, restore the last version and scope story outlines.
 - [x] Keep preview and transport visible in narrow windows and reveal review details on demand.
 - [x] Reuse existing project analysis, resume interrupted preparation and preserve explicit pauses.

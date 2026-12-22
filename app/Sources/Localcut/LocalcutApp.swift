@@ -78,7 +78,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow?
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        if CommandLine.arguments.contains("--update-probe") { exit(0) }
+        if CommandLine.arguments.contains("--update-probe") {
+            #if LOCALCUT_DMG
+            SoftwareUpdates.shared.probe()
+            #endif
+            exit(0)
+        }
         AppDelegate.shared = self
         Debug.store = store
         SpaceKey.install(store)
@@ -129,6 +134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quitting while footage is being prepared: say that it keeps going (and that a notice comes when it's done).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if LOCALCUT_DMG
+        if store.saving || store.exporting { return .terminateCancel }
+        #endif
         if SoftwareUpdates.shared.installing { return .terminateCancel }
         guard store.prepRunning, ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil else { return .terminateNow }
         let a = NSAlert()
@@ -202,7 +210,7 @@ struct RootView: View {
             started = true
             let env = ProcessInfo.processInfo.environment
             if !Demo.active, env["LOCALCUT_SELFTEST"] == nil, env["LOCALCUT_SNAPSHOT"] == nil,
-               env["LOCALCUT_BIN"] == nil, SourceUpdates.installed {
+               updates.shouldLaunch {
                 Task { await updates.launch(store: store) }
             }
             let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }

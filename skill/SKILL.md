@@ -11,6 +11,8 @@ description: Local-first, conversation-driven video editing on Apple Silicon. Tr
 
 ## Software updates
 
+In a packaged Mac app, use Software Update (Sparkle) exclusively. Leave the bundled CLI and skill inside the app. Do not run the source installer or updater. The following command instructions apply to source installations only.
+
 Inside the Mac app, leave launch checks and installation to the app. It checks in the background on every
 launch unless set to manual. Let active edits finish before restarting. Use **Check for Updates…** to
 schedule an approved release for next launch. The Software Update menu shows the installed version,

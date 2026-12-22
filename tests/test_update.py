@@ -400,3 +400,20 @@ def test_failed_release_removed_only_after_restoring_app(install, monkeypatch):
         u.apply({"sha": receipt["sha"]})
     assert u.owner(u.APP) == root and not new.exists()
     assert u.CLI.resolve() == root / u.COMMAND and skill.resolve() == root / "skill"
+
+
+def test_packaged_update_cannot_switch_source(monkeypatch, capsys):
+    monkeypatch.setenv("LOCALCUT_PACKAGED", "1")
+    with pytest.raises(SystemExit) as exc:
+        u.main(["--install", SHA])
+    assert exc.value.code == 2
+    assert "packaged Mac app" in capsys.readouterr().err
+
+
+def test_source_update_rejects_packaged_bundle(tmp_path):
+    import plistlib
+    contents = tmp_path / "Contents"
+    contents.mkdir()
+    (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "dev.localcut.app"}))
+    with pytest.raises(RuntimeError, match="Software Update"):
+        u.owner(tmp_path)

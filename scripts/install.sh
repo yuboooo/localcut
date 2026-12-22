@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# localcut installer — idempotent; safe to re-run.
+# localcut source installer (do not run over a packaged app) — idempotent; safe to re-run.
 #   scripts/install.sh [--yes] [--agent claude|codex|both] [--no-skill] [--no-models] [--no-link] [--app]
 #     --yes        don't prompt before `brew install` (for agents that already asked the user)
 #     --agent A    register the localcut skill for Claude Code, Codex or both
