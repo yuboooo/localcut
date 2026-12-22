@@ -16,6 +16,10 @@ struct LocalcutApp: App {
                     Button("Check for Updates…") { Task { await updates.check(startup: false) } }
                         .disabled(updates.busy)
                     Menu("Software Update") {
+                        Text("Installed: " + updates.version)
+                        Text(updates.checkLabel)
+                        Button("What’s New…") { updates.whatsNew() }
+                        Divider()
                         Picker("On Launch", selection: $updates.mode) {
                             Text("Ask Before Installing").tag("ask")
                             Text("Install Automatically").tag("automatic")
@@ -176,7 +180,17 @@ struct RootView: View {
         ZStack {
             Group {
                 if !ready {
-                    ProgressView(updates.installing ? "Building and verifying localcut… This can take several minutes." : "Checking for updates…")
+                    if updates.installing {
+                        VStack(spacing: 14) {
+                            Text("Updating localcut to " + updates.target).font(.title2.bold())
+                            ProgressView().progressViewStyle(.linear).frame(width: 320)
+                            Text(updates.stage + "…").font(.headline)
+                            Text("This may take a few minutes. Your project will open after restart.")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        ProgressView("Checking for updates…")
+                    }
                 } else if store.state != nil { EditorView(engine: store.engine) } else { WelcomeView() }
             }
             .opacity(store.theater ? 0 : 1)
@@ -198,7 +212,7 @@ struct RootView: View {
             let env = ProcessInfo.processInfo.environment
             if !Demo.active, env["LOCALCUT_SELFTEST"] == nil, env["LOCALCUT_SNAPSHOT"] == nil,
                env["LOCALCUT_BIN"] == nil, SourceUpdates.installed {
-                await updates.check(startup: true)
+                await updates.launch()
             }
             ready = true
             let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }

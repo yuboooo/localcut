@@ -1,0 +1,5 @@
+Follow each step of your next update, from downloading the release to verifying the app and restarting.
+
+Open localcut → Software Update to see your installed version, last successful check and these notes, even offline.
+
+After a successful update, localcut keeps the current build and its rollback copy. Older managed builds are cleaned up when safe. Your original checkout stays in place.

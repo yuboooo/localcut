@@ -16,6 +16,7 @@ docs, bug reports and test footage (license-clean) are all welcome.
   (for agents working on this repo).
 
 ## Publishing source updates
+Refresh `app/Resources/WhatsNew.txt` with concise plain-text highlights for the offline release dialog.
 Set a higher numeric X.Y.Z in `pyproject.toml`. The CLI, app bundle and engine build share this source
 version. The skill link follows the same checkout. Run CI and test a clean staged build and rollback on
 Apple Silicon. For a reviewed main commit, create a matching `vX.Y.Z` tag and publish a GitHub Release
