@@ -121,6 +121,8 @@ def owner(app):
         info = plistlib.load(f)
     if info["CFBundleIdentifier"] != "dev.localcut.app" or app.is_symlink():
         raise RuntimeError("Unexpected app installation.")
+    if "LocalcutSource" not in info:
+        raise RuntimeError("Use Software Update in the packaged app.")
     source = Path(info["LocalcutSource"])
     if info["CFBundleShortVersionString"] != version(source):
         raise RuntimeError("Rebuild the app to match the source version.")
@@ -434,6 +436,8 @@ def main(argv):
     p.add_argument("--json", action="store_true", help="machine-readable check result")
     p.add_argument("--app", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    if os.environ.get("LOCALCUT_PACKAGED") == "1" and not args.status:
+        p.error("Use Check for Updates in the packaged Mac app.")
     if args.startup and not args.check:
         p.error("--startup requires --check")
     if args.status:

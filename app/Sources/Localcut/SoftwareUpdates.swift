@@ -17,7 +17,18 @@ struct UpdateStatus: Decodable {
     let needsCleanup: Bool?
 }
 
-/// Keep the startup policy independent of distribution. A packaged build can supply Sparkle here.
+#if LOCALCUT_DMG
+import Sparkle
+
+@MainActor
+private final class RestartGuard: NSObject, SPUUpdaterDelegate {
+    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
+        guard let store = AppDelegate.shared?.store else { return false }
+        return !store.saving && !store.exporting && !store.prepRunning && store.opening == nil
+    }
+}
+#else
+/// Source builds use the CLI transaction. Packaged builds use Sparkle for the whole transaction.
 @MainActor
 protocol UpdateProvider {
     func status() async throws -> UpdateStatus
@@ -79,10 +90,22 @@ struct SourceUpdates: UpdateProvider {
     }
 }
 
+#endif
+
 @MainActor
 final class SoftwareUpdates: ObservableObject {
+    #if LOCALCUT_DMG
+    static let shared = SoftwareUpdates()
+    private let restartGuard = RestartGuard()
+    private lazy var sparkle = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: restartGuard, userDriverDelegate: nil)
+    private var started = false
+    private var checkObserver: NSKeyValueObservation?
+    var shouldLaunch: Bool { true }
+    #else
     static let shared = SoftwareUpdates(provider: SourceUpdates())
     private let provider: UpdateProvider
+    var shouldLaunch: Bool { ProcessInfo.processInfo.environment["LOCALCUT_BIN"] == nil && SourceUpdates.installed }
+    #endif
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
     @Published var lastCheck: Date?
     @Published var stage = ""
@@ -93,10 +116,15 @@ final class SoftwareUpdates: ObservableObject {
         didSet {
             UserDefaults.standard.set(mode, forKey: "updateMode")
             UserDefaults.standard.removeObject(forKey: "approvedUpdate")
+            #if LOCALCUT_DMG
+            if started { configureSparkle() }
+            #endif
         }
     }
 
+    #if !LOCALCUT_DMG
     init(provider: UpdateProvider) { self.provider = provider }
+    #endif
 
     var checkLabel: String {
         guard let lastCheck else { return "Last checked: Never" }
@@ -118,6 +146,44 @@ final class SoftwareUpdates: ObservableObject {
         }
     }
 
+    #if LOCALCUT_DMG
+    func probe() {
+        guard sparkle.updater.feedURL?.scheme == "https",
+              FileManager.default.isExecutableFile(atPath: Backend.executable) else { exit(1) }
+    }
+
+    private func configureSparkle() {
+        let updater = sparkle.updater
+        updater.automaticallyChecksForUpdates = mode != "manual"
+        updater.automaticallyDownloadsUpdates = mode == "automatic"
+    }
+
+    private func startSparkle() {
+        guard !started else { return }
+        started = true
+        configureSparkle()
+        sparkle.startUpdater()
+        checkObserver = sparkle.updater.observe(\.lastUpdateCheckDate, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in self?.lastCheck = self?.sparkle.updater.lastUpdateCheckDate }
+        }
+    }
+
+    func launch(store: Store) async {
+        startSparkle()
+        let defaults = UserDefaults.standard
+        let previous = defaults.string(forKey: "lastPackagedVersion")
+        defaults.set(version, forKey: "lastPackagedVersion")
+        if mode != "manual", sparkle.updater.canCheckForUpdates {
+            sparkle.updater.checkForUpdatesInBackground()
+        }
+        if let previous, previous != version { whatsNew() }
+    }
+
+    func check(startup: Bool) async {
+        startSparkle()
+        sparkle.checkForUpdates(nil)
+    }
+    #else
     private var interacted = false
 
     func launch(store: Store) async {
@@ -211,6 +277,7 @@ final class SoftwareUpdates: ObservableObject {
         alert.informativeText = message
         alert.runModal()
     }
+    #endif
 }
 
 struct UpdateProgress: View {

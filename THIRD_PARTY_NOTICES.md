@@ -64,3 +64,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+## Packaged Mac builds
+
+[Sparkle](https://sparkle-project.org/) 2.11.0 provides automatic updates. Its full license and acknowledgements are in Contents/Resources/Sparkle-LICENSE.txt. The app includes CPython 3.12.12 and its standard library under the Python Software Foundation license (see Contents/Resources/python). Third-party Python distributions are listed with versions and hashes in packaging/requirements.lock. Their supplied license files and metadata live alongside them under python/lib/python3.12/site-packages. FFmpeg, agents and model weights are installed separately.

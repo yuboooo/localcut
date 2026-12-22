@@ -1,0 +1,65 @@
+name: Mac distribution
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Sign, notarize and publish the current tested main version
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.11.8"
+          enable-cache: false
+      - run: packaging/build.sh
+      - run: packaging/package.sh preview
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'yuboooo/localcut'
+    needs: package
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: release
+    concurrency: localcut-release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check main and CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/publish.sh check
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.11.8"
+          enable-cache: false
+      - run: |
+          test -n "$SPARKLE_PUBLIC_KEY"
+          packaging/build.sh
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+      - run: packaging/package.sh release
+        env:
+          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          APPLE_AUTH_KEY_BASE64: ${{ secrets.APPLE_AUTH_KEY_BASE64 }}
+          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+      - run: packaging/publish.sh publish
+        env:
+          GH_TOKEN: ${{ github.token }}

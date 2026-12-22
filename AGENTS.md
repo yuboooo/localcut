@@ -31,6 +31,9 @@
   routes. `reflection.py` is metered and opt-in. Test it with fixtures only. Keep provider input free
   of project text and media. Rebuild notebook evidence only when the packet digest matches. A model response must never approve a preference or touch a cut.
 
+## Distribution
+Packaged builds use LOCALCUT_DMG and Sparkle. Keep source checkout detection and updates out of that path. Read packaging/README.md before changing signing or releasing. Keep private keys out of builds and tests.
+
 ## Source releases
 Keep update policy in SoftwareUpdates and distribution behind UpdateProvider. The source provider calls
 `localcut update` outside any project. Keep `--status` offline and launch checks fresh with a single three-second network deadline. Refresh app/Resources/WhatsNew.txt

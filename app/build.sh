@@ -5,7 +5,13 @@
 #   app/build.sh --open [folder]    build and open (optionally a project folder)
 set -e
 cd "$(dirname "$0")"
-swift build -c release
+if [[ -n "${LOCALCUT_SPARKLE_DIR:-}" ]]; then
+  swift build -c release --disable-automatic-resolution \
+    -Xswiftc -DLOCALCUT_DMG -Xswiftc "-F$LOCALCUT_SPARKLE_DIR" \
+    -Xlinker "-F$LOCALCUT_SPARKLE_DIR" -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+else
+  swift build -c release
+fi
 APP=build/localcut.app
 mkdir -p build && touch build/.metadata_never_index      # keep the build copy out of Spotlight / Launchpad
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -38,17 +44,35 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
-plutil -insert LocalcutSource -string "$(cd .. && pwd -P)" "$APP/Contents/Info.plist"
+if [[ -n "${LOCALCUT_SPARKLE_DIR:-}" ]]; then
+  [[ -z "$1" ]] || exit 1
+  mkdir -p "$APP/Contents/Frameworks"
+  ditto "$LOCALCUT_SPARKLE_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+  cp "$LOCALCUT_SPARKLE_DIR/LICENSE" "$APP/Contents/Resources/Sparkle-LICENSE.txt"
+  plist="$APP/Contents/Info.plist"
+  plutil -insert SUFeedURL -string https://github.com/yuboooo/localcut/releases/latest/download/appcast.xml "$plist"
+  plutil -insert SUPublicEDKey -string "${SPARKLE_PUBLIC_KEY:?}" "$plist"
+  plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
+  plutil -insert SUAllowsAutomaticUpdates -bool YES "$plist"
+  plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"
+  plutil -insert SURequireSignedFeed -bool YES "$plist"
+else
+  plutil -insert LocalcutSource -string "$(cd .. && pwd -P)" "$APP/Contents/Info.plist"
+fi
 codesign --force --sign - "$APP"
 codesign --verify "$APP"
 echo "built $PWD/$APP"
 if [[ "$1" == "--install" ]]; then
+  if plutil -extract SUFeedURL raw ~/Applications/localcut.app/Contents/Info.plist > /dev/null 2>&1; then
+    echo "Move the packaged app aside before installing a source build." >&2
+    exit 1
+  fi
   mkdir -p ~/Applications && rm -rf ~/Applications/localcut.app && mv "$APP" ~/Applications/
   echo "installed ~/Applications/localcut.app"
 fi

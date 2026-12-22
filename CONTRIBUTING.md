@@ -15,7 +15,9 @@ docs, bug reports and test footage (license-clean) are all welcome.
 - **Improve docs** — README, INSTALL (written for agents), SKILL.md (the agent's operating manual), AGENTS.md
   (for agents working on this repo).
 
-## Publishing source updates
+## Publishing updates
+
+Use [Mac distribution](packaging/README.md) for stable releases with both the signed disk image and Sparkle feed. Source clients use the same tag.
 Refresh `app/Resources/WhatsNew.txt` with concise plain-text highlights for the offline release dialog.
 Set a higher numeric X.Y.Z in `pyproject.toml`. The CLI, app bundle and engine build share this source
 version. The skill link follows the same checkout. Run CI and test an installed launch probe, failed switch recovery and an online downgrade on

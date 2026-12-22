@@ -13,10 +13,10 @@ Two ways to use it:
 | | **Mac app** (recommended) | **Agent in a terminal** |
 |---|---|---|
 | What | A native editor: instant preview, script, timeline — and your agent in a side panel. Every change it makes is shown shot by shot for you to keep or undo. | Talk to your agent anywhere; it drives the `localcut` commands and renders drafts. Watch them in any player and tell the agent what to change. |
-| Needs | macOS 26 + Xcode | macOS 26 + Xcode |
+| Needs | macOS 26 (DMG) | macOS 26 + Xcode |
 | Start | [Mac app](#mac-app) | [Start your own project](#start-your-own-project) |
 
-Both need the same install (below) and an agent: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or
+Both need an agent: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or
 [Codex](https://developers.openai.com/codex/cli). Projects are plain folders, so you can switch between the two
 at any time.
 
@@ -34,7 +34,7 @@ at any time.
   deliverables, and `localcut status` to see which version is current, verified and delivered.
 - **Remembers taste** — preferences and styles live in a per-user area; projects record their own decisions.
 
-**Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
+**Source install:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
 or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
 
 > Status: 0.6.3, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
@@ -82,7 +82,9 @@ editing. In the app, the live preview is the draft. An edit request alone never 
 
 ## Install
 
-Requirements:
+For the prebuilt Mac app, look for the arm64 DMG on [Releases](https://github.com/yuboooo/localcut/releases/latest). It includes Python and the film engine. Install FFmpeg and your agent separately. See [installation and migration](INSTALL.md) before switching from source. Until a signed DMG is available, use the source instructions below.
+
+### Source requirements
 - Apple Silicon Mac (M1 or later) with **macOS 26** or later — the film engine is built on the macOS 26 SDK.
 - **Xcode** (from the App Store, free) to build the film engine and the Mac app: `swift` must work in Terminal.
 - ~10 GB free disk (speech models ~6 GB), [Homebrew](https://brew.sh), [uv](https://docs.astral.sh/uv/).
@@ -381,6 +383,10 @@ Naming rules:
 
 ## Mac app
 
+The DMG uses [Sparkle](https://sparkle-project.org/) to check at launch and verify signed updates. In **Software Update**, choose whether to approve installs (default), install automatically or check manually. Automatic updates can finish on quit. Save your work before restarting. The packaged app downloads a full disk image without rebuilding locally.
+
+### Source app updates
+
 Each launch checks GitHub in the background while the project opens, unless you select **Check Manually**.
 The release and commit requests share a three-second deadline. If the check fails, the editor stays usable
 offline. If you start working or the editor is busy, startup installation waits until a later launch. **Update & Restart** builds the release locally,
@@ -615,6 +621,8 @@ Step-by-step checklists per job type live in `skill/sops/`.
 
 ### Open-source projects and assets we build on
 
+Packaged builds include [Sparkle](https://sparkle-project.org/), CPython and the [locked Python dependencies](packaging/requirements.lock). See [third-party notices](THIRD_PARTY_NOTICES.md).
+
 | Project | License | How it is used |
 |---|---|---|
 | [browser-use/video-use](https://github.com/browser-use/video-use) @ `43cfc56` | MIT | **Origin of this codebase.** Several modules and the skill text were copied and then modified (see below). Copyright notice kept in `docs/LICENSE.video-use.txt`. |
@@ -674,7 +682,7 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 ## Roadmap
 
 See [TODO.md](TODO.md) — audio understanding, transcription timing, pipeline
-speed-ups, more platform styles, CI and packaging (a signed Mac app). Contributions welcome.
+speed-ups, more platform styles, smaller Mac downloads. Contributions welcome.
 
 ## Contributing
 

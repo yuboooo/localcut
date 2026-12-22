@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+bin=$(realpath "$0")
+res=$(cd "$(dirname "$bin")/.." && pwd -P)
+unset PYTHONHOME PYTHONUSERBASE
+export LOCALCUT_PACKAGED=1 LOCALCUT_REPO="$res" LOCALCUT_ENGINE="$res/../MacOS/localcut-engine"
+export PYTHONPATH="$res/src" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONSAFEPATH=1
+export NUMBA_CACHE_DIR="$HOME/Library/Caches/dev.localcut.app/numba"
+exec "$res/python/bin/python3.12" -B -s -P -m localcut.cli "$@"

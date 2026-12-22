@@ -46,12 +46,16 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
 
     /// Share the existing installation with either agent.
     static var skillPath: String? {
+        #if LOCALCUT_DMG
+        return Bundle.main.resourceURL?.appendingPathComponent("skill/SKILL.md").path
+        #else
         let home = ProcessInfo.processInfo.environment["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex"
         for d in [home + "/skills/localcut", NSHomeDirectory() + "/.claude/skills/localcut"] {
             let f = URL(fileURLWithPath: d).resolvingSymlinksInPath().appendingPathComponent("SKILL.md").path
             if FileManager.default.fileExists(atPath: f) { return f }
         }
         return nil
+        #endif
     }
 
     override init() {
@@ -130,7 +134,13 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
             cmd = resume ? "codex resume --last \(flags) || exec codex \(flags)" : "exec codex \(flags)"
         }
         trace("agent start \(kind.rawValue) fresh=\(fresh) size=\(Int(view.frame.width))x\(Int(view.frame.height)) cmd=\(cmd.prefix(80))")
-        view.startProcess(executable: "/bin/zsh", args: ["-l", "-c", cmd],
+        #if LOCALCUT_DMG
+        // A login shell may reorder PATH and select an unrelated source installation.
+        let launch = "export PATH=" + shq(Backend.packagedBin) + ":\"$PATH\"; " + cmd
+        #else
+        let launch = cmd
+        #endif
+        view.startProcess(executable: "/bin/zsh", args: ["-l", "-c", launch],
                           environment: env.map { "\($0.key)=\($0.value)" }, execName: "zsh", currentDirectory: editDir)
         running = true
     }
