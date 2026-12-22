@@ -3,6 +3,7 @@
 Contributions welcome — pick an item, open an issue to discuss, then a PR. Items are grouped by theme and
 roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P3** = later / ideas.
 
+- [x] Keep preview and transport visible in narrow windows and reveal review details on demand.
 - [x] Reuse existing project analysis, resume interrupted preparation and preserve explicit pauses.
 - [x] Show the last completed idle review in Preferences, including evidence and no-suggestion outcomes.
 - [x] Reuse feedback and notebook review for historical cuts, deliveries and optional idle analysis.

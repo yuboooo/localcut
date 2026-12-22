@@ -403,7 +403,7 @@ The normal agent sees a compact indication of new history. During creative work 
 evidence, watch relevant footage and update existing observations, stories and proposed preferences.
 There is no additional model call by default. A review can legitimately yield no suggestion.
 
-**Optional idle review.** In **Editing Notebook → Preferences**, turn on idle review once for this
+**Optional idle review.** In **Editing Notebook → Preferences → Review Settings**, turn on idle review once for this
 project and agent on this Mac. After about 90 quiet seconds, a separate instance of that CLI can review
 pending changes using its default model. The app cancels on foreground input, editing or project
 switch. Turning recording off pauses review. A request already sent may still count against your quota.
@@ -494,17 +494,11 @@ app/build.sh --install            # → ~/Applications/localcut.app   (Xcode)
 localcut open                     # open the current project in it (or drop a folder on the window)
 ```
 
-```
- ┌── Script ──────┐ ┌──────────── preview (instant) ────────────┐ ┌── Claude Code / Codex ──┐
- │ [thumb] shot   │ │   subtitles, titles, graphics drawn live  │ │ your own agent, in this │
- │  “subtitle”    │ │                                      [⤢]  │ │ project's folder        │
- │ [thumb] shot … │ └───────────────────────────────────────────┘ │                         │
- │                │  ▶ ⏪ ⏩  ✂   zoom ─────○          ⤢             │                         │
- │                │  [subs][picture][sound][music]  timeline       │                         │
- │                │  ✨ 2 of 5 · Shorter by 1.2 s  ‹ ›  Undo  Keep   Apply 4 of 5           │
- │                │  ✎ [ Tell Claude what to change here …   ] ⬆   │                         │
- └────────────────┘                                                └─────────────────────────┘
-```
+Use the cut menu to switch versions. Toggle Script with ⌃⌘S and the agent with ⌥⌘I.
+In a narrow window the two panels share space, so you can keep watching the film.
+Start typing below the film to reveal the conversation. Open the book for Editing Notebook,
+or choose **More** for history, rendered videos, styles, shortcuts and project settings.
+Project Settings (⌘,) groups controls under Film, Music, Export and Agent. Find covers under Export.
 
 - **New project** — drop a footage folder on the window. It opens at once with every clip on the timeline in
   shooting order. Speech, shots and sound levels are prepared locally in the background by default.
@@ -532,7 +526,7 @@ localcut open                     # open the current project in it (or drop a fo
   them the keys, also away from the agent panel),
   J / L and ⌘← / ⌘→ skip 2 s. **Full screen** with ⇧⌘F or the ⤢ button; there, K / J / L and ← / → (5 s), Esc or F
   to leave.
-- **Keyboard shortcuts**: ⌘/ (or ?, or the ⌨ button next to the timeline, or Help → Keyboard Shortcuts) shows them
+- **Keyboard shortcuts**: ⌘/ (or ?, or More → Keyboard Shortcuts, or Help → Keyboard Shortcuts) shows them
   all; every button's tooltip names its key.
 - **Draw** (⌘D) on the frame to show the agent what you mean; **⌥⌘I** shows / hides the agent panel.
 - **Script** — the film as a list of shots with their words. Click a subtitle to edit it; after you change a
@@ -566,7 +560,7 @@ Your agent provider can receive this context. Review shared preference wording b
 Claude Code gets a session hook. Without the optional Codex hook, the editor attaches the snapshot directly
 to its Codex request. The optional `$CODEX_HOME/hooks.json` hook (default `~/.codex/hooks.json`) also runs for
 terminal prompts when trusted via `/hooks`. Its quiet mode checks the project registry, notes and cuts directory.
-If no fresh snapshot arrives, the agent is instructed to query it. No hook is installed automatically.
+If no fresh snapshot arrives, the agent is instructed to query it. No hook is installed automatically. In the Codex panel, choose **Context → Add Hook** to add it.
 
 The app holds no editing logic: it talks to a resident `localcut app serve` process — see `src/localcut/app_api.py`.
 

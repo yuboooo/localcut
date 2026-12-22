@@ -27,11 +27,12 @@ struct LocalcutApp: App {
                     Button("Undo") { AppDelegate.shared?.undo(redo: false) }.keyboardShortcut("z")
                     Button("Redo") { AppDelegate.shared?.undo(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
                 }
-                CommandGroup(after: .sidebar) {
+                CommandGroup(replacing: .sidebar) {
+                    Button("Show / Hide Script") { AppDelegate.shared?.store.command = .toggleScript }
+                        .keyboardShortcut("s", modifiers: [.control, .command])
                     Button("Show / Hide Agent") { AppDelegate.shared?.store.command = .toggleClaude }
                         .keyboardShortcut("i", modifiers: [.command, .option])
                 }
-                SidebarCommands()
                 CommandGroup(replacing: .help) {
                     Button("Keyboard Shortcuts") { AppDelegate.shared?.store.showShortcuts = true }
                         .keyboardShortcut("/", modifiers: .command)
@@ -200,6 +201,45 @@ enum Debug {
     /// Drives the real Store actions on the opened project (use a throwaway copy) and writes trace + snapshots.
     static func selftest(dir: String) async {
         guard let store else { return }
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_DESIGN"] != nil,
+           let window = AppDelegate.shared?.window {
+            for _ in 0..<100 where store.state == nil || store.engine.building || store.engine.duration == 0 {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            if let sheet = ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_DESIGN"], sheet != "1" {
+                switch sheet {
+                case "settings": store.showSettings = true
+                case "export": store.command = .export
+                default: store.showNotebook = true
+                }
+                try? await Task.sleep(for: .seconds(2))
+                snapshot(to: dir + "/sheet")
+                trace("ST done (panel)")
+                return
+            }
+            store.command = .hideClaude
+            if let ranges = store.plan?.ranges, let shot = ranges.first(where: { !$0.subs.isEmpty && $0.t > 10 }) ?? ranges.first {
+                store.engine.seek(shot.subs.first?.t0 ?? shot.t)
+            }
+            trace("ST workspace: \(store.cut) shots=\(store.state?.segments.count ?? -1) pending=\(store.reviewing)")
+            try? await Task.sleep(for: .seconds(1.5))
+            snapshot(to: dir + "/edit")
+            store.command = .showClaude
+            try? await Task.sleep(for: .milliseconds(650))
+            snapshot(to: dir + "/both")
+            store.command = .hideClaude
+            try? await Task.sleep(for: .milliseconds(350))
+            window.setFrame(NSRect(x: window.frame.minX, y: window.frame.minY, width: 960, height: 640), display: true)
+            try? await Task.sleep(for: .milliseconds(600))
+            store.command = .showClaude
+            try? await Task.sleep(for: .seconds(1.2))
+            snapshot(to: dir + "/conversation")
+            store.command = .hideClaude
+            try? await Task.sleep(for: .seconds(1.2))
+            snapshot(to: dir + "/compact")
+            trace("ST done (workspace)")
+            return
+        }
         if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_MAINTENANCE"] != nil {
             for _ in 0..<120 where store.state == nil || store.opening != nil {
                 try? await Task.sleep(for: .milliseconds(250))

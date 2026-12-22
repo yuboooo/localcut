@@ -69,5 +69,10 @@ and ask: *could a new user — and their agent — do this from the docs alone?*
 .venv/bin/python scripts/check_docs.py
 app/build.sh --install                     # if app/ changed
 ```
+For layout checks with existing footage, add `LOCALCUT_SELFTEST_DESIGN=1` to the app self-test
+environment below. Inspect the wide and narrow snapshots with each sidebar visible.
+Use `settings` or `export` instead of `1` to inspect a sheet. Design mode skips agent launch
+and automatic maintenance. Use a disposable copy for staging pending changes.
+
 For app changes, also try them in the real app without clicking: `LOCALCUT_SELFTEST=1 LOCALCUT_SNAPSHOT=<dir>`
 on a throwaway project copy (modes in CONTRIBUTING.md → "Checking app changes").

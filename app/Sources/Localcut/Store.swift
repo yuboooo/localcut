@@ -8,7 +8,7 @@ import Combine
 struct SubRef: Equatable { var segment: Int; var line: Int }
 
 /// Menu-bar commands routed to the editor view.
-enum UICommand: Equatable { case hideClaude, theater, export, draw, playPause, back, forward, toggleClaude, showClaude, split, zoomIn, zoomOut }
+enum UICommand: Equatable { case hideClaude, theater, export, draw, playPause, back, forward, toggleScript, toggleClaude, showClaude, split, zoomIn, zoomOut }
 
 @MainActor
 final class Store: ObservableObject {
@@ -440,7 +440,7 @@ final class Store: ObservableObject {
     }
 
     func setBefore(_ before: Bool) async {
-        guard before != showBefore, let s = state else { return }
+        guard before != showBefore, state != nil else { return }
         showBefore = before
         await engine.load(plan: plan)
     }
@@ -538,6 +538,7 @@ final class Store: ObservableObject {
     // MARK: context for Claude (work/app/context.json)
     private var lastContextWrite = Date.distantPast
     func writeContext(drawing: String? = nil, force: Bool = false) {
+        guard ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_DESIGN"] == nil else { return }
         guard let editDir, state != nil else { return }
         if !force, Date().timeIntervalSince(lastContextWrite) < 1.0 { return }
         lastContextWrite = Date()
@@ -573,6 +574,7 @@ final class Store: ObservableObject {
         where_ += "]"
         var msg = "\(where_) \(text)"
         if let drawing { msg += " [I drew on this frame: \(drawing)]" }
+        if !Demo.active { command = .showClaude }
         agent.say(msg)
     }
 

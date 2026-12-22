@@ -33,6 +33,11 @@ executes the script's steps (`app/Sources/Localcut/Demo.swift` lists them), writ
 hidden while any of those words is on its screen. Use a throwaway `LOCALCUT_HOME` / `LOCALCUT_SCAN_ROOT` so no
 personal projects or styles appear, and `LOCALCUT_REPO=<symlink>` so the repository's path shows under a neutral name.
 
+For layout checks with existing footage, add `LOCALCUT_SELFTEST_DESIGN=1` to the app self-test
+environment below. Inspect the wide and narrow snapshots with each sidebar visible.
+Use `settings` or `export` instead of `1` to inspect a sheet. Design mode skips agent launch
+and automatic maintenance. Use a disposable copy for staging pending changes.
+
 Checking app changes without clicking by hand: `LOCALCUT_SELFTEST=1 LOCALCUT_SNAPSHOT=<dir>` opens the app on a
 project (use a **throwaway copy** — most modes edit it), drives the real Store actions and writes `trace.txt` plus
 window snapshots into `<dir>`. Add one mode: `LOCALCUT_SELFTEST_READONLY` (never edits), `_EXPORT` (opens the export sheet, add `LOCALCUT_SELFTEST_BITRATE=1` to show bitrate help), `_STYLES`, `_SETTINGS`,

@@ -3,42 +3,49 @@ import AppKit
 import LocalcutEngine
 
 /// The editing window (macOS 26): script as the sidebar, the film in the middle, the agent as the inspector.
-/// Sidebar, inspector and toolbar get Liquid Glass from the system; the only custom glass is the floating
+/// The toolbar gets Liquid Glass from the system. Custom glass is reserved for the floating
 /// control layer over the content (review + "tell the agent").
 struct EditorView: View {
     @EnvironmentObject var store: Store
     let engine: PreviewEngine
     @State private var drawing = DrawingState()
     @State private var showExport = false
-    @AppStorage("showClaude") private var showClaude = true
-    @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var showClaude = UserDefaults.standard.bool(forKey: "showClaude")
+    @State private var narrow = false
+    @State private var showScript = true
     @State private var pps: Double = 14                  // timeline zoom (pixels per second)
     @FocusState private var playerFocused: Bool
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            // Every column's content gets a fixed minimum width (frame(minWidth:) overrides what's inside):
-            // when content changed its own minimum (e.g. the review bar appearing as an edit lands), the split
-            // view re-measured, re-laid out, and AppKit aborted on the constraint-update loop.
-            ScriptView(engine: engine)
-                .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
-                .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 420)
-        } detail: {
+        // Native splitters keep both panels resizable without adding their widths to the window.
+        HSplitView {
+            if showScript && !(narrow && showClaude) {
+                ScriptView(engine: engine)
+                    .frame(minWidth: 270, idealWidth: 288, maxWidth: narrow ? 316 : 360, maxHeight: .infinity)
+            }
             detail
-                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                .inspector(isPresented: $showClaude) {
-                    AgentPanel(session: store.agent, agents: store.agents)
-                        .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
-                        .inspectorColumnWidth(min: 300, ideal: 380, max: 600)
-                }
+                .layoutPriority(1)
+            if showClaude {
+                AgentPanel(session: store.agent, agents: store.agents)
+                    .frame(minWidth: 300, idealWidth: 352, maxWidth: narrow ? 352 : 460, maxHeight: .infinity)
+            }
         }
         .toolbar { toolbar }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
             if store.theater { store.setTheater(false) }                     // left full screen with the green button / ⌃⌘F
         }
         .navigationTitle(store.state?.project.title ?? "localcut")
-        .navigationSubtitle(subtitle)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 1180 } action: { narrow = $0 }
+        // The composer works even with the inspector collapsed.
+        .task(id: store.editDir) {
+            if !store.agents.checked { await store.agents.detect() }
+            guard !Task.isCancelled else { return }
+            connectAgent()
+        }
+        .onChange(of: store.agents.agent(for: store.editDir)) { _, _ in connectAgent() }
+        .onChange(of: store.agent.exitNote) { _, note in if note != nil { showClaude = true } }
         .sheet(isPresented: $showExport) { ExportSheet().environmentObject(store) }
         .sheet(isPresented: $store.showSettings) { SettingsSheet().environmentObject(store) }
         .sheet(isPresented: $store.showNotebook) { EditingNotebook().environmentObject(store) }
@@ -58,7 +65,8 @@ struct EditorView: View {
             case .playPause: engine.toggle()
             case .back: engine.step(-2)
             case .forward: engine.step(2)
-            case .toggleClaude: showClaude.toggle()
+            case .toggleClaude: toggleAgent()
+            case .toggleScript: toggleScript()
             case .showClaude: showClaude = true
             case .split: Task { await store.splitAtPlayhead() }
             case .zoomIn: pps = min(200, pps * 1.4)
@@ -67,10 +75,26 @@ struct EditorView: View {
         }
     }
 
-    var subtitle: String {
-        guard let p = store.plan else { return "" }
-        let cuts = store.state?.project.cuts ?? []
-        return (cuts.count > 1 ? "\(store.cut.capitalized) · " : "") + "\(timecode(p.total)) · \(p.ranges.count) shots"
+    private func connectAgent() {
+        guard let dir = store.editDir, store.agents.checked else { return }
+        guard let kind = store.agents.agent(for: dir) else { showClaude = true; return }
+        store.agent.start(kind, in: dir)
+    }
+
+    private func toggleAgent() {
+        showClaude.toggle()
+        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] == nil && !Demo.active {
+            UserDefaults.standard.set(showClaude, forKey: "showClaude")
+        }
+    }
+
+    private func toggleScript() {
+        if narrow && showClaude {
+            showClaude = false
+            showScript = true
+        } else {
+            showScript.toggle()
+        }
     }
 
     var detail: some View {
@@ -106,7 +130,7 @@ struct EditorView: View {
                             return .handled
                         }
                         .overlay { if let tp = store.trimPreview { TrimTwoUp(preview: tp).clipShape(.rect(cornerRadius: 14)) } }
-                                                .overlay(alignment: .topLeading) {
+                        .overlay(alignment: .topLeading) {
                             if store.reviewing {
                                 Text(store.showBefore ? "Before" : "After")
                                     .font(.callout.weight(.semibold))
@@ -123,11 +147,14 @@ struct EditorView: View {
                         .onTapGesture { store.error = nil }
                 }
             }
-            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
+            .padding(.horizontal, 16).padding(.vertical, 10)
 
             Divider()
             VStack(spacing: 6) {
                 TransportBar(engine: engine, pps: $pps)
+                    .onGeometryChange(for: Int.self) { Int($0.size.width) } action: { width in
+                        if ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_DESIGN"] != nil { trace("workspace transport width=\(width) agent=\(showClaude) narrow=\(narrow)") }
+                    }
                 TimelineView(engine: engine, pps: $pps)
             }
             .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 10)
@@ -151,15 +178,23 @@ struct EditorView: View {
     }
 
     @ToolbarContentBuilder var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) { ProjectMenu() }
+        ToolbarItemGroup(placement: .navigation) {
+            Button { toggleScript() } label: { Label("Script", systemImage: "sidebar.leading") }
+                .help("Show or hide script (⌃⌘S)")
+            ProjectMenu()
+        }
         ToolbarItem(placement: .status) { PrepStatus() }
         if let cuts = store.state?.project.cuts, cuts.count > 1 {
             ToolbarItem(placement: .principal) {
-                Picker("Version", selection: Binding(get: { store.cut }, set: { c in Task { await store.switchCut(c) } })) {
-                    ForEach(cuts, id: \.self) { Text($0.capitalized).tag($0) }
+                Menu {
+                    Picker("Version", selection: Binding(get: { store.cut }, set: { c in Task { await store.switchCut(c) } })) {
+                        ForEach(cuts, id: \.self) { Text(verbatim: $0).tag($0) }
+                    }.pickerStyle(.inline)
+                } label: {
+                    Label(store.cut, systemImage: "square.stack").labelStyle(.titleAndIcon)
+                        .lineLimit(1).frame(maxWidth: 146)
                 }
-                .pickerStyle(.segmented)
-                .help("Versions of this film")
+                .help("Switch version · \(store.cut)")
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
@@ -169,16 +204,19 @@ struct EditorView: View {
             Button { Task { await store.redo() } } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
                 .disabled(!store.canRedo || store.reviewing).help("Redo (⇧⌘Z)")
         }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItemGroup(placement: .primaryAction) {
+        ToolbarItem(placement: .primaryAction) {
             Menu {
-                Section("Go back to an earlier save") {
+                Button("Project Settings…") { store.showSettings = true }
+                Button("Style Library…") { store.showStyleLibrary = true }
+                Button("Keyboard Shortcuts") { store.showShortcuts = true }
+                Divider()
+                Menu("Earlier Saves") {
                     if store.history.isEmpty { Text("No earlier saves yet") }
                     ForEach(store.history.prefix(15)) { v in
                         Button("\(v.when) — \(v.shots) shots · \(timecode(v.length))") { Task { await store.restore(v) } }
                     }
                 }
-                Section("Rendered videos") {
+                Menu("Rendered Videos") {
                     let mine = store.renders.filter { $0.cut == store.cut }.sorted { $0.mtime > $1.mtime }
                     if mine.isEmpty { Text("Nothing rendered yet") }
                     ForEach(mine) { r in
@@ -186,23 +224,23 @@ struct EditorView: View {
                     }
                     Button("Open Exports Folder") { store.revealExports() }
                 }
-            } label: { Label("History", systemImage: "clock.arrow.circlepath") }
-            .help("Earlier saves of this cut, and rendered videos")
-            .onChange(of: store.planVersion) { _, _ in Task { await store.loadHistory() } }
-            Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
+            } label: { Label("More", systemImage: "ellipsis.circle") }
+            .help("Project settings, styles, earlier saves and rendered videos")
+            .task(id: store.planVersion) { await store.loadHistory() }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { store.showNotebook = true } label: { Label("Editing Notebook", systemImage: "book.pages") }
+                .help("Editing Notebook (⇧⌘J)")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up").labelStyle(.titleAndIcon) }
                 .buttonStyle(.glassProminent)
                 .disabled(store.reviewing)
                 .help("Export (⌘E)")
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            Button { store.showNotebook = true } label: { Label("Editing Notebook", systemImage: "book.pages") }
-                .help("Editing Notebook (⇧⌘J) — observations, stories and preferences")
-            Button { store.showSettings = true } label: { Label("Project Settings", systemImage: "slider.horizontal.3") }
-                .help("Project Settings (⌘,) — name, shape, export, style, music")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button { showClaude.toggle() } label: { Label(store.agentName, systemImage: "sidebar.trailing") }
+            Button { toggleAgent() } label: { Label(store.agentName, systemImage: "sidebar.trailing") }
                 .help(showClaude ? "Hide \(store.agentName) (⌥⌘I)" : "Show \(store.agentName) (⌥⌘I)")
         }
     }
@@ -217,7 +255,7 @@ struct ProjectMenu: View {
                 Button {
                     Task { await store.open(p.edit_dir) }
                 } label: {
-                    Text(p.title ?? p.name) + Text(p.length.map { "  \(timecode($0))" } ?? "").foregroundStyle(.secondary)
+                    Text(verbatim: (p.title ?? p.name) + (p.length.map { "  ·  \(timecode($0))" } ?? ""))
                 }
                 .disabled(p.edit_dir == store.editDir)
             }
@@ -240,74 +278,77 @@ struct FloatingControls: View {
     let engine: PreviewEngine
     @Binding var drawing: DrawingState
     let canvas: CanvasSize
+    @State private var compact = false
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
             VStack(spacing: 10) {
-                if store.reviewing { ReviewCapsule() }
+                if store.reviewing { ReviewCapsule(compact: compact) }
                 AskCapsule(engine: engine, drawing: $drawing, canvas: canvas)
             }
         }
-        .frame(maxWidth: 760)
+        .frame(maxWidth: 780)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 680 } action: { compact = $0 }
         .animation(.smooth(duration: 0.25), value: store.reviewing)
     }
 }
 
 struct ReviewCapsule: View {
     @EnvironmentObject var store: Store
+    let compact: Bool
+
     var body: some View {
-        let all = store.review?.changes ?? []
-        let n = all.count
-        let k = min(store.reviewIndex, max(0, n - 1))
-        let c = n > 0 ? all[k] : nil
+        let changes = store.review?.changes ?? []
+        let n = changes.count
+        let index = min(store.reviewIndex, max(0, n - 1))
         let kept = n - store.rejected.count
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(.tint)
-            HStack(spacing: 2) {
-                Button { store.stepReview(-1) } label: { Image(systemName: "chevron.left") }
-                    .keyboardShortcut("[", modifiers: .command).help("Previous change (⌘[)")
-                Text("\(k + 1) of \(n)").font(.callout.weight(.semibold)).monospacedDigit().frame(minWidth: 44)
-                Button { store.stepReview(1) } label: { Image(systemName: "chevron.right") }
-                    .keyboardShortcut("]", modifiers: .command).help("Next change (⌘])")
+        let layout = compact ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            HStack(spacing: 8) {
+                Group {
+                    Button { store.stepReview(-1) } label: { Label("Previous change", systemImage: "chevron.left").labelStyle(.iconOnly) }
+                        .keyboardShortcut("[", modifiers: .command).help("Previous change (⌘[)")
+                    Text("\(n == 0 ? 0 : index + 1)/\(n)").font(.callout.weight(.medium)).monospacedDigit()
+                    Button { store.stepReview(1) } label: { Label("Next change", systemImage: "chevron.right").labelStyle(.iconOnly) }
+                        .keyboardShortcut("]", modifiers: .command).help("Next change (⌘])")
+                }.buttonStyle(.borderless).disabled(n < 2).fixedSize()
+                if n > 0 {
+                    let c = changes[index]
+                    Button { store.jump(to: c) } label: {
+                        Label(c.detail.isEmpty ? c.label : c.detail, systemImage: ChangeStyle.icon(c.kind))
+                            .font(.callout).foregroundStyle(ChangeStyle.color(c.kind))
+                            .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    }.buttonStyle(.plain).help("\(c.label) · \(c.detail) — Play change")
+                } else { Spacer() }
+                Picker("Compare", selection: Binding(get: { store.showBefore }, set: { v in Task { await store.setBefore(v) } })) {
+                    Text("Before").tag(true)
+                    Text("After").tag(false)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                .help("Compare with the previous edit")
             }
-            .buttonStyle(.borderless).disabled(n < 2)
-            if let c {
-                Label(c.detail.isEmpty ? c.label : "\(c.label) · \(c.detail)", systemImage: ChangeStyle.icon(c.kind))
-                    .font(.callout).foregroundStyle(ChangeStyle.color(c.kind))
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { store.jump(to: c) }
-                    .help("Play this change")
-                let rejected = store.rejected.contains(c.id), keptThis = store.kept.contains(c.id)
-                Button { store.decide(c, keep: false) } label: { Label("Undo", systemImage: rejected ? "xmark.circle.fill" : "xmark") }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
-                    .tint(rejected ? .red : nil)
-                    .keyboardShortcut(.delete, modifiers: .command).help("Undo this change (⌘⌫)")
-                Button { store.decide(c, keep: true) } label: { Label("Keep", systemImage: keptThis ? "checkmark.circle.fill" : "checkmark") }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
-                    .tint(keptThis ? .green : nil)
-                    .keyboardShortcut("y", modifiers: .command).help("Keep this change (⌘Y)")
-            }
-            Divider().frame(height: 18)
-            Picker("", selection: Binding(get: { store.showBefore }, set: { v in Task { await store.setBefore(v) } })) {
-                Text("Before").tag(true)
-                Text("After").tag(false)
-            }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .help("Compare with the film before these changes")
-            Menu {
-                Button("Reject All", role: .destructive) { Task { await store.finishReview(rejectAll: true) } }
-            } label: { Image(systemName: "ellipsis") }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            Button(kept == n ? "Apply All" : "Apply \(kept) of \(n)") { Task { await store.finishReview() } }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .keyboardShortcut(.return, modifiers: .command)
-                .help("Apply what's kept (⌘↩). Changes you haven't decided on are kept.")
+            HStack(spacing: 8) {
+                if n > 0 {
+                    let c = changes[index]
+                    let rejected = store.rejected.contains(c.id), approved = store.kept.contains(c.id)
+                    Button { store.decide(c, keep: false) } label: {
+                        Label("Undo", systemImage: rejected ? "xmark.circle.fill" : "xmark")
+                    }.tint(rejected ? .red : nil).keyboardShortcut(.delete, modifiers: .command).help("Undo this change (⌘⌫)")
+                    Button { store.decide(c, keep: true) } label: {
+                        Label("Keep", systemImage: approved ? "checkmark.circle.fill" : "checkmark")
+                    }.tint(approved ? .green : nil).keyboardShortcut("y", modifiers: .command).help("Keep this change (⌘Y)")
+                }
+                if compact { Spacer(minLength: 0) }
+                Menu {
+                    Button("Reject All", role: .destructive) { Task { await store.finishReview(rejectAll: true) } }
+                } label: { Label("More review actions", systemImage: "ellipsis").labelStyle(.iconOnly) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                Button(kept == n ? "Apply All" : "Apply \(kept) of \(n)") { Task { await store.finishReview() } }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+                    .help("Apply changes (⌘↩). Undecided changes are kept.")
+            }.buttonStyle(.bordered).buttonBorderShape(.capsule).layoutPriority(1)
         }
-        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 7)
-        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
     }
 }
 
@@ -317,6 +358,7 @@ struct AskCapsule: View {
     let engine: PreviewEngine
     @Binding var drawing: DrawingState
     let canvas: CanvasSize
+    @FocusState private var composing: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -332,14 +374,15 @@ struct AskCapsule: View {
                 ColorDots(selection: $drawing.color)
                 Button("Clear") { drawing.strokes = [] }.buttonStyle(.borderless).disabled(drawing.strokes.isEmpty)
             }
-            if drawing.active { Text(timecode(drawing.time)).monospacedDigit().foregroundStyle(.secondary) }
-            else { PlayheadLabel(engine: engine) }
-            TextField(drawing.active ? "What should this become? e.g. “a thin white frame”"
-                                     : (store.prepRunning ? "Describe your film while footage is being prepared…" : "Tell \(store.agentName) what to make or change…"),
+            TextField(drawing.active ? "Describe the drawing…" : "Ask \(store.agentName) to edit…",
                       text: $store.askDraft)
                 .textFieldStyle(.plain)
+                .focused($composing)
+                .onChange(of: composing) { _, active in
+                    if active && !Demo.active { store.command = .showClaude }
+                }
                 .onSubmit(send)
-                .disabled(!store.agent.running)
+                .accessibilityLabel("Ask \(store.agentName) to edit")
             Button(action: send) { Image(systemName: "arrow.up").font(.body.weight(.semibold)) }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.circle)
@@ -379,22 +422,17 @@ struct AskCapsule: View {
     }
 }
 
-/// The playhead time — a leaf view, so only it redraws 30×/s.
-struct PlayheadLabel: View {
-    let engine: PreviewEngine
-    var body: some View { Text(timecode(engine.time)).monospacedDigit().foregroundStyle(.secondary) }
-}
-
 struct ColorDots: View {
     @Binding var selection: Color
     let colors: [Color] = [.red, .white, .yellow, .blue]
+    let names = ["Red", "White", "Yellow", "Blue"]
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(colors, id: \.self) { c in
-                Circle().fill(c).frame(width: 16, height: 16)
+            ForEach(colors.indices, id: \.self) { i in
+                let c = colors[i]
+                Button { selection = c } label: { Circle().fill(c).frame(width: 16, height: 16)
                     .overlay(Circle().strokeBorder(selection == c ? Color.accentColor : Color.primary.opacity(0.2), lineWidth: selection == c ? 2.5 : 1))
-                    .onTapGesture { selection = c }
-                    .accessibilityLabel("Pen color")
+                }.buttonStyle(.plain).accessibilityLabel(names[i] + " pen").accessibilityAddTraits(selection == c ? .isSelected : [])
             }
         }
     }
@@ -586,8 +624,6 @@ struct ExportSheet: View {
                 }
             }
             .font(.callout)
-            Text("Auto is recommended for most videos. Actual size varies with the footage.")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -603,61 +639,68 @@ struct ExportSheet: View {
                 Button { store.revealExports() } label: { Label("Open Folder", systemImage: "folder") }
                     .help("Open the exports folder in Finder")
             }
-            ExportHistory()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ExportHistory()
+                    Divider()
+                    if store.exportDone == true {
+                        Label("Your video is ready in the exports folder, with a DaVinci Resolve timeline.", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else if store.exportDone == false && !store.exportFailures.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("The video is made, but its self-check found \(store.exportFailures.count == 1 ? "a problem" : "\(store.exportFailures.count) problems"):",
+                                  systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            ForEach(store.exportFailures, id: \.self) { Text("• " + $0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                            if store.exportFailures.contains(where: { $0.hasPrefix("repeated shot") }) {
+                                Text("If the repetition is intentional, choose Export Anyway.")
+                                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Text("Ask your agent to fix it, or export it as it is.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else if store.exportDone == false {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("Export stopped.", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                            Text(store.exportReason).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Text("Ask your agent to fix it, or try again.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else if store.exporting {
+                        HStack { ProgressView().controlSize(.small); Text("Exporting in the background. You can keep editing.") }
+                    } else {
+                        HStack {
+                            Text("New export").font(.headline)
+                            if let next = store.nextVersion {
+                                Text(String(format: "v%03d", next)).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("MP4 + Resolve timeline").font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !store.exporting && store.exportDone == nil && !repeats.isEmpty { beforeExport }
+                    if !store.exporting && store.exportDone != true {
+                        exportOptions
+                        CoverPicker().environmentObject(store)
+                    }
+                    if store.exporting {
+                        Text(store.exportLog.last(where: { $0.hasPrefix("▸") })?.dropFirst(2).description ?? "")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    if !store.exportLog.isEmpty {
+                        DisclosureGroup("Details") {
+                            ScrollView {
+                                Text(store.exportLog.suffix(40).joined(separator: "\n"))
+                                    .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                            }
+                            .frame(height: 160)
+                            .padding(8).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .font(.callout)
+                    }
+                }.padding(.horizontal, 4).padding(.vertical, 2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 440)
             Divider()
-            if store.exportDone == true {
-                Label("Your video is ready in the exports folder, with a DaVinci Resolve timeline.", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-            } else if store.exportDone == false && !store.exportFailures.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("The video is made, but its self-check found \(store.exportFailures.count == 1 ? "a problem" : "\(store.exportFailures.count) problems"):",
-                          systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    ForEach(store.exportFailures, id: \.self) { Text("• " + $0).font(.callout).fixedSize(horizontal: false, vertical: true) }
-                    if store.exportFailures.contains(where: { $0.hasPrefix("repeated shot") }) {
-                        Text("Reusing a shot on purpose? Set `no_repeat_shots = false` under [rules] in project.toml and this check stops.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text("Ask your agent to fix it, or export it as it is.").font(.caption).foregroundStyle(.secondary)
-                }
-            } else if store.exportDone == false {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Export stopped.", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
-                    Text(store.exportReason).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    Text("Ask your agent to fix it, or try again.").font(.caption).foregroundStyle(.secondary)
-                }
-            } else if store.exporting {
-                HStack { ProgressView().controlSize(.small); Text("Making the full-quality video. This can take 10–30 minutes — you can keep editing other things.") }
-            } else {
-                HStack {
-                    Text("New export").font(.headline)
-                    if let next = store.nextVersion {
-                        Text(String(format: "v%03d", next)).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text("MP4 + Resolve timeline").font(.callout).foregroundStyle(.secondary)
-                }
-            }
-            if !store.exporting && store.exportDone == nil && !repeats.isEmpty { beforeExport }
-            if !store.exporting && store.exportDone != true {
-                exportOptions
-                CoverPicker().environmentObject(store)
-            }
-            if store.exporting {
-                Text(store.exportLog.last(where: { $0.hasPrefix("▸") })?.dropFirst(2).description ?? "")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            if !store.exportLog.isEmpty {
-                DisclosureGroup("Details") {
-                    ScrollView {
-                        Text(store.exportLog.suffix(40).joined(separator: "\n"))
-                            .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                    }
-                    .frame(height: 160)
-                    .padding(8).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-                }
-                .font(.callout)
-            }
             HStack {
                 Spacer()
                 if store.exportDone == true {

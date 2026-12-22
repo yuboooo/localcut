@@ -68,7 +68,7 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
     private var pending: (AgentKind, String, Bool)?
 
     func start(_ kind: AgentKind, in editDir: String, fresh: Bool = false) {
-        guard !["LOCALCUT_SELFTEST_NOTEBOOK", "LOCALCUT_SELFTEST_NEWPROJECT", "LOCALCUT_SELFTEST_PREP_REVIEW", "LOCALCUT_SELFTEST_MAINTENANCE"].contains(where: { ProcessInfo.processInfo.environment[$0] != nil }) else { return }
+        guard !["LOCALCUT_SELFTEST_DESIGN", "LOCALCUT_SELFTEST_NOTEBOOK", "LOCALCUT_SELFTEST_NEWPROJECT", "LOCALCUT_SELFTEST_PREP_REVIEW", "LOCALCUT_SELFTEST_MAINTENANCE"].contains(where: { ProcessInfo.processInfo.environment[$0] != nil }) else { return }
         guard fresh || startedFor != editDir || self.kind != kind || !running else { return }
         resetOutbound()
         // replacing a running session: wait until it has really exited — starting the new one on the same
@@ -224,7 +224,7 @@ struct AgentPanel: View {
     @EnvironmentObject var store: Store
     @ObservedObject var session: AgentSession
     @ObservedObject var agents: Agents
-    @AppStorage("codexHookDeclined") private var hookDeclined = false
+    @State private var showContext = false
     @State private var hookNote: String?
 
     var current: AgentKind? { agents.agent(for: store.editDir) }
@@ -239,51 +239,61 @@ struct AgentPanel: View {
             } else if current == nil {
                 ChooseAgent(agents: agents)
             } else {
-                if current == .codex, !CodexHook.installed, !hookDeclined { hookCard }
-                if let hookNote { noteRow(hookNote) }
                 terminal
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .task { if !agents.checked { await agents.detect() }; startIfReady() }
-        .onChange(of: store.editDir) { _, _ in startIfReady() }
-        .onChange(of: current) { _, _ in startIfReady() }
-    }
-
-    func startIfReady() {
-        guard let d = store.editDir, let a = current else { return }
-        session.start(a, in: d)
+        .onChange(of: current) { _, _ in showContext = false; hookNote = nil }
     }
 
     var header: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "sparkles").foregroundStyle(Color.accentColor)
-            if agents.installed.count > 1, let a = current, let d = store.editDir {
-                Menu {
-                    ForEach(AgentKind.allCases) { k in
-                        Button { agents.setProjectChoice(k == agents.defaultAgent ? nil : k, for: d) } label: {
-                            if k == a { Label(k.name, systemImage: "checkmark") } else { Text(k.name) }
+        HStack(spacing: 8) {
+            if agents.checked, let a = current, !agents.installed.isEmpty {
+                let active = session.running && session.kind == a
+                let status = active ? "Session running" : (session.exitNote == nil ? "Starting session" : "Session ended")
+                Image(systemName: active ? "circle.fill" : "circle")
+                    .font(.system(size: 8, weight: .medium))
+                    .foregroundStyle(active ? Color.green : Color.secondary)
+                    .accessibilityLabel(status)
+                    .help(status)
+                if agents.installed.count > 1, let d = store.editDir {
+                    Menu {
+                        Section("Agent for this project") {
+                            ForEach(AgentKind.allCases) { k in
+                                Button { agents.setProjectChoice(k == agents.defaultAgent ? nil : k, for: d) } label: {
+                                    if k == a { Label(k.name, systemImage: "checkmark") } else { Text(k.name) }
+                                }
+                                .disabled(!agents.installed.contains(k))
+                            }
                         }
-                        .disabled(!agents.installed.contains(k))
-                    }
-                    Divider()
-                    Text("Default for new projects: \(agents.defaultAgent?.name ?? "—") · change in Settings")
-                } label: { Text(a.short).font(.headline) }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help("Which agent edits this project")
-            } else {
-                Text(current?.short ?? "Agent").font(.headline)
-            }
-            Spacer()
-            if let a = current {
+                        if let agent = agents.defaultAgent {
+                            Text("Default in Settings · \(agent.name)")
+                        }
+                    } label: { Text(a.short).font(.headline) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help("Switch the agent for this project")
+                } else {
+                    Text(a.short).font(.headline)
+                }
+                Spacer(minLength: 4)
+                Button { showContext.toggle() } label: {
+                    Label("Context", systemImage: "info.circle").font(.callout)
+                }
+                .help("Project context and terminal setup")
+                .popover(isPresented: $showContext, arrowEdge: .bottom) { contextDetails(a) }
                 Button { if let d = store.editDir { session.start(a, in: d, fresh: true) } } label: {
                     Label("New conversation", systemImage: "square.and.pencil")
+                        .labelStyle(.iconOnly).frame(width: 24, height: 24)
                 }
-                .labelStyle(.iconOnly).buttonStyle(.borderless)
                 .help("Start a new conversation")
+            } else {
+                Text("Agent").font(.headline)
+                Spacer()
             }
         }
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 6)
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 14).frame(height: 40)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     var terminal: some View {
@@ -301,39 +311,45 @@ struct AgentPanel: View {
         }
     }
 
-    var hookCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Include project status when typing in the terminal", systemImage: "info.circle").font(.callout.weight(.semibold))
-            Text("The editor already supplies status. This optional hook also gives Codex project details and confirmed preferences in registered projects. "
-                 + "Codex asks you to trust it via /hooks.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Not Now") { hookDeclined = true }.buttonStyle(.borderless)
-                Button("Add Hook") {
-                    do {
-                        try CodexHook.install()
-                        hookNote = "Hook added. In Codex, type /hooks and trust “localcut project status”."
-                        if let d = store.editDir { session.start(.codex, in: d, fresh: false) }
-                        session.objectWillChange.send()
-                    } catch { hookNote = error.localizedDescription }
+    /// Keep optional terminal setup out of the conversation until requested.
+    private func contextDetails(_ agent: AgentKind) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Project context", systemImage: "film").font(.headline)
+            LabeledContent("Current cut") {
+                Text(verbatim: store.cut).lineLimit(1).truncationMode(.middle)
+            }
+            Text("The editor gives \(agent.short) the current cut, preparation status, notebook index and confirmed preferences. Refer to “here” for the playhead or selection.")
+                .foregroundStyle(.secondary)
+            if agent == .codex {
+                Divider()
+                Text("Typing directly in Codex").font(.headline)
+                if CodexHook.installed {
+                    Text("Hook installed. Use /hooks in Codex to check trust for “localcut project status”.")
+                        .textSelection(.enabled)
+                } else {
+                    Text("An optional hook adds project context to terminal prompts in all registered localcut projects. Codex will ask you to trust it via /hooks.")
+                        .foregroundStyle(.secondary)
+                    if let hookNote { Text(verbatim: hookNote).foregroundStyle(.red).textSelection(.enabled) }
+                    HStack {
+                        Spacer()
+                        Button("Not Now") { showContext = false }
+                        Button("Add Hook") {
+                            do {
+                                try CodexHook.install()
+                                hookNote = nil
+                                session.objectWillChange.send()
+                            } catch { hookNote = error.localizedDescription }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.glassProminent)
             }
         }
-        .padding(12)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 12).padding(.bottom, 8)
+        .font(.callout).fixedSize(horizontal: false, vertical: true)
+        .padding(16).frame(width: 310)
     }
 
-    func noteRow(_ s: String) -> some View {
-        HStack(alignment: .top) {
-            Text(s).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            Button { hookNote = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).font(.caption)
-        }
-        .padding(.horizontal, 14).padding(.bottom, 6)
-    }
 }
 
 /// Two agents on this Mac and no default yet: pick one (it becomes the default; Settings can change it).
@@ -342,22 +358,22 @@ struct ChooseAgent: View {
     var body: some View {
         VStack(spacing: 16) {
             Text("Who should edit with you?").font(.title3.weight(.semibold))
-            Text("Both are on this Mac. Your choice becomes the default — change it any time in Settings, or per project.")
+            Text("Choose a default. You can switch agents for each project.")
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 ForEach(AgentKind.allCases) { k in
                     Button { agents.defaultAgent = k } label: {
                         VStack(spacing: 6) {
                             Image(systemName: k == .claude ? "sparkles" : "chevron.left.forwardslash.chevron.right").font(.title2)
                             Text(k.name).font(.headline)
                         }
-                        .frame(width: 130, height: 90)
+                        .frame(maxWidth: .infinity, minHeight: 68)
                     }
                     .buttonStyle(.glass)
                 }
             }
         }
-        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -369,8 +385,7 @@ struct InstallGuide: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Edit by asking").font(.title3.weight(.semibold))
-                Text("localcut works with an AI agent on your Mac — Claude Code or Codex. It reads your footage, "
-                     + "changes the cut when you ask, and you review every change. Everything else in localcut works without one.")
+                Text("Install either agent to edit by conversation. You can already edit by hand.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(AgentKind.allCases) { k in
                     VStack(alignment: .leading, spacing: 6) {
@@ -385,12 +400,12 @@ struct InstallGuide: View {
                             Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(k.install, forType: .string) } label: {
                                 Image(systemName: "doc.on.doc")
                             }
-                            .buttonStyle(.borderless).help("Copy")
+                            .buttonStyle(.borderless).help("Copy install command").accessibilityLabel("Copy install command for \(k.name)")
                         }
                         .padding(8).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
-                Text("Run it in Terminal, sign in once, then come back.").font(.caption).foregroundStyle(.secondary)
+                Text("Run the command in Terminal, sign in, then check again.").font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Spacer()
                     Button { Task { checking = true; await agents.detect(); checking = false } } label: {

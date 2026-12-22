@@ -41,6 +41,7 @@ enum Shortcuts {
             Item(keys: ["⌘↩"], what: "Apply"),
         ]),
         Group(title: "Windows", items: [
+            Item(keys: ["⌃⌘S"], what: "Show / hide the script"),
             Item(keys: ["⌥⌘I"], what: "Show / hide the agent"),
             Item(keys: ["⌘,"], what: "Project settings"),
             Item(keys: ["⇧⌘L"], what: "Style library"),

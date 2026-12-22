@@ -116,7 +116,7 @@ Use the current project brief if supplied. For an existing project without a fre
   Report partial coverage accurately. READY only describes preparation.
   Preserve pending review changes and flag conflicts with the requested edit before overwriting them.
 - Export (⌘E) offers one-time resolution and bitrate overrides (open **?** for the per-minute estimate) with an estimated file size. Project Settings → Export sets persistent
-  resolution, codec and bitrate defaults. Use All versions for delivered files in exports/ and History for renders.
+  resolution, codec and bitrate defaults. Use All versions for delivered files in exports/ and More → Rendered Videos for renders.
   Drafts share the numbering, and existing deliveries reserve their version even after the render is removed.
 - **Inside the Mac app** (`LOCALCUT_APP=1`, Claude Code or Codex), check `work/app/context.json` for
   the active cut and for references like "here", "this shot" or a drawing. Use the playhead, selected shot,
@@ -135,7 +135,7 @@ Use the current project brief if supplied. For an existing project without a fre
     --title "…" --size 1920x1080 -o covers/cover-1.jpg` for a titled frame, or design one with PIL
     (`<repo>/.venv/bin/python`) at the canvas size — title readable at thumbnail size, from the film's best frames.
     Add a 3:4 version (`--size 1080x1440`) if the film goes to Xiaohongshu.
-  - The user picks one in the app (Export / Project Settings → Cover); new files in `covers/` show up there by
+  - The user picks one in the app (Export / Project Settings → Export → Cover); new files in `covers/` show up there by
     themselves. Don't choose for them — unless they ask ("use cover 2"): then set it in `edit/project.toml`:
     `[output] cover = "covers/cover-2.jpg"` (`""` = no cover).
   - `[output] cover_intro = true` also opens the film on the cover (0.5 s, then a 0.3 s dissolve; drawn by the film

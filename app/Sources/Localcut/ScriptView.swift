@@ -48,7 +48,7 @@ struct ScriptView: View {
                     HStack {
                         Text("Script")
                         Spacer()
-                        if let total = store.plan?.total { Text(timecode(total)).monospacedDigit() }
+                        Text("\(ranges.count) \(ranges.count == 1 ? "shot" : "shots")").monospacedDigit()
                     }
                 }
             }
@@ -130,11 +130,15 @@ struct TrimControls: View {
     @EnvironmentObject var store: Store
     let r: PlanRange
     var body: some View {
-        HStack(spacing: 10) {
-            edge("Start", "in", r.start)
-            edge("End", "out", r.end)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { edges }.fixedSize()
+            VStack(alignment: .leading, spacing: 4) { edges }
         }
         .font(.caption)
+    }
+    @ViewBuilder private var edges: some View {
+        edge("Start", "in", r.start)
+        edge("End", "out", r.end)
     }
     func edge(_ title: String, _ key: String, _ value: Double) -> some View {
         HStack(spacing: 3) {
@@ -159,44 +163,70 @@ struct ShotRow: View {
     let editable: Bool
     var change: Change? = nil
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+    @State private var expanded = false
+    @State private var showingHints = false
 
-            Thumb(path: r.thumb)
-                .frame(width: 80, height: 45)
-                .clipShape(.rect(cornerRadius: 6))
-                .overlay(alignment: .bottomTrailing) {
-                    Text(String(format: r.dur < 10 ? "%.1fs" : "%.0fs", r.dur))
-                        .font(.caption2.weight(.semibold)).monospacedDigit()
-                        .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white).padding(3)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 9) {
+                Thumb(path: r.thumb)
+                    .frame(width: 68, height: 40)
+                    .clipShape(.rect(cornerRadius: 5))
+                    .overlay(alignment: .bottomTrailing) {
+                        Text(String(format: r.dur < 10 ? "%.1fs" : "%.0fs", r.dur))
+                            .font(.caption2.weight(.semibold)).monospacedDigit()
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(.black.opacity(0.65), in: Capsule()).foregroundStyle(.white).padding(3)
+                    }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        if isCurrent { Image(systemName: "play.fill").font(.caption2).foregroundStyle(.tint).accessibilityLabel("Playhead") }
+                        Text(timecode(r.t)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        if abs(r.speed - 1) > 0.01 { Tag(text: "\(r.speed.formatted())×") }
+                        if !hints.isEmpty {
+                            Button { showingHints.toggle() } label: {
+                                Image(systemName: "ear").foregroundStyle(.orange)
+                            }.buttonStyle(.borderless).accessibilityLabel("Check audio").help("Check subtitle timing and audio")
+                             .popover(isPresented: $showingHints) {
+                                 ScrollView {
+                                     VStack(alignment: .leading, spacing: 8) {
+                                         Text("Check audio").font(.headline)
+                                         ForEach(hints, id: \.self) { h in Text(verbatim: h.text).fixedSize(horizontal: false, vertical: true) }
+                                     }.padding()
+                                 }.frame(width: 310, height: 180)
+                             }
+                        }
+                    }
+                    Text(r.label.isEmpty ? r.source : r.label)
+                        .font(.callout.weight(isCurrent ? .semibold : .medium)).lineLimit(2)
+                        .help(r.label.isEmpty ? r.source : r.label)
                 }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    if isCurrent { Image(systemName: "play.fill").font(.caption2).foregroundStyle(.tint) }
-                    Text(r.label.isEmpty ? r.source : r.label).font(.callout.weight(.medium)).lineLimit(1)
-                    if abs(r.speed - 1) > 0.01 { Tag(text: "\(r.speed.formatted())×") }
-                    Spacer(minLength: 0)
-                    if let change { Decision(change: change) }
-                }
-                if let change {
+            }
+            if let change {
+                HStack {
                     Label(change.detail, systemImage: ChangeStyle.icon(change.kind))
                         .font(.caption.weight(.medium)).foregroundStyle(ChangeStyle.color(change.kind))
                         .opacity(store.rejected.contains(change.id) ? 0.5 : 1)
+                    Spacer(minLength: 0)
+                    Decision(change: change)
                 }
-                if r.subs.isEmpty {
-                    Text(r.heard.isEmpty ? "No talking" : "“\(r.heard)”")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                } else {
-                    ForEach(Array(r.subs.enumerated()), id: \.offset) { k, s in
-                        SubLine(segment: r.i, line: k, sub: s, editable: editable)
-                    }
-                }
-                ForEach(hints, id: \.self) { h in
-                    Label(h.text, systemImage: "ear").font(.caption).foregroundStyle(.orange).lineLimit(3)
-                }
-                if editable && store.selection == r.i { TrimControls(r: r).padding(.top, 2) }
             }
+            if r.subs.isEmpty && !r.heard.isEmpty {
+                Text("“\(r.heard)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            // Keep long conversations from pushing the rest of the film out of view.
+            let limit = expanded ? r.subs.count : min(2, r.subs.count)
+            ForEach(0..<limit, id: \.self) { k in
+                SubLine(segment: r.i, line: k, sub: r.subs[k], editable: editable)
+            }
+            if r.subs.count > 2 {
+                Button { expanded.toggle() } label: {
+                    Label(expanded ? "Show less" : "\(r.subs.count - 2) more \(r.subs.count == 3 ? "subtitle" : "subtitles")",
+                          systemImage: expanded ? "chevron.up" : "chevron.down").font(.caption)
+                }.buttonStyle(.borderless)
+            }
+            if editable && store.selection == r.i { TrimControls(r: r).padding(.top, 2) }
         }
         .padding(.vertical, 4).padding(.leading, 6)
         .overlay(alignment: .leading) {

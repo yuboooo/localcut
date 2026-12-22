@@ -157,12 +157,13 @@ struct EditingNotebook: View {
     @State private var page: Page = {
         guard ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST"] != nil,
               let tab = ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NOTEBOOK"] else { return .observations }
-        return tab == "Review" ? .preferences : (Page(rawValue: tab) ?? .observations)
+        return ["Review", "ReviewSettings"].contains(tab) ? .preferences : (Page(rawValue: tab) ?? .observations)
     }()
     @State private var notes: Observations?
     @State private var catalog: [StoryCatalog.Entry] = []
     @State private var outline: Outline?
     @State private var preferences: Preferences?
+    @State private var showReviewSettings = ProcessInfo.processInfo.environment["LOCALCUT_SELFTEST_NOTEBOOK"] == "ReviewSettings"
     @State private var query = ""
     @State private var search = ""
     @State private var offset = 0
@@ -184,7 +185,8 @@ struct EditingNotebook: View {
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
                 Spacer()
                 Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
-                    .help("Refresh notebook").disabled(busy)
+                    .accessibilityLabel("Refresh notebook").help("Refresh notebook (⌘R)")
+                    .keyboardShortcut("r").disabled(busy)
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }.padding(18)
             Divider()
@@ -199,7 +201,9 @@ struct EditingNotebook: View {
             Divider()
             HStack {
                 if busy { ProgressView().controlSize(.small) }
-                Text("Review the draft in the editor before sending it.").foregroundStyle(.secondary)
+                Text(store.drawingActive ? "Finish drawing to draft a request." :
+                     store.askDraft.isEmpty ? "You can edit the draft before sending." : "Finish your current draft first.")
+                    .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Draft a request for \(store.agentName)") {
                     store.askDraft = page.prompt
@@ -209,7 +213,7 @@ struct EditingNotebook: View {
                     .help(store.askDraft.isEmpty ? "Prepare an editable request" : "Finish the existing draft first")
             }.padding(16)
         }
-        .frame(width: 830, height: 556)
+        .frame(minWidth: 710, idealWidth: 830, maxWidth: 1080, minHeight: 450, idealHeight: 556, maxHeight: 820)
         .onChange(of: store.editDir) { _, _ in dismiss() }
         .task(id: page) { store.engine.pause(); await load() }
         .sheet(item: $playing) { ClipPlayer(note: $0) }
@@ -291,15 +295,17 @@ struct EditingNotebook: View {
     private var observations: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("Search descriptions, evidence or source names", text: $query)
+                TextField("Search notes, evidence or sources", text: $query)
                     .textFieldStyle(.roundedBorder).onSubmit(runSearch)
                 Button("Search", action: runSearch)
                 if let notes {
-                    Text("\(notes.total) notes").foregroundStyle(.secondary)
-                    Button { offset = max(0, offset - 40); Task { await load() } } label: { Image(systemName: "chevron.left") }
-                        .disabled(offset == 0).help("Previous page")
-                    Button { offset += 40; Task { await load() } } label: { Image(systemName: "chevron.right") }
-                        .disabled(offset + 40 >= notes.total).help("Next page")
+                    Text(notes.total == 1 ? "1 note" : "\(notes.total) notes").foregroundStyle(.secondary)
+                    if offset > 0 || notes.total > 40 {
+                        Button { offset = max(0, offset - 40); Task { await load() } } label: { Image(systemName: "chevron.left") }
+                            .disabled(offset == 0).accessibilityLabel("Previous page").help("Previous page")
+                        Button { offset += 40; Task { await load() } } label: { Image(systemName: "chevron.right") }
+                            .disabled(offset + 40 >= notes.total).accessibilityLabel("Next page").help("Next page")
+                    }
                 }
             }.padding().disabled(busy)
             if let notes, !notes.items.isEmpty {
@@ -330,15 +336,18 @@ struct EditingNotebook: View {
                 }
             } label: { Image(systemName: "play.circle.fill").font(.title) }
                 .buttonStyle(.borderless).disabled(busy || note.stale || note.path == nil).help("Play this source interval")
+                .accessibilityLabel("Play excerpt from \(note.source)")
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(note.source).font(.caption.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                    Text(note.source).font(.caption.weight(.medium)).lineLimit(1).truncationMode(.middle).help(note.source)
                     Text(String(format: "%.3f – %.3f s", note.start, note.end)).font(.caption.monospacedDigit())
                     if note.stale { Label("Source changed or missing", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }
                 Text(verbatim: note.observation).font(.headline)
                 if !note.interpretation.isEmpty { Text(verbatim: "Interpretation · " + note.interpretation) }
-                Text(verbatim: "Evidence · " + note.evidence).font(.callout).foregroundStyle(.secondary)
+                if !note.evidence.isEmpty {
+                    EvidenceDisclosure(text: note.evidence)
+                }
             }.textSelection(.enabled)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -348,9 +357,15 @@ struct EditingNotebook: View {
             if !busy { ContentUnavailableView("No outlines yet", systemImage: "list.number", description: Text("Ask your agent to group observations into a story. Outlines leave the timeline unchanged.")) }
         } else {
             VStack(alignment: .leading) {
-                Picker("Outline", selection: Binding(get: { selected }, set: { selected = $0; Task { await load() } })) {
-                    ForEach(catalog, id: \.name) { Text("\($0.title) (\($0.name))").tag($0.name) }
-                }.padding(.horizontal).padding(.top).disabled(busy)
+                Group {
+                    if catalog.count == 1, let entry = catalog.first {
+                        Text(verbatim: entry.title).font(.title2.bold()).lineLimit(2).help("\(entry.title) (\(entry.name))")
+                    } else {
+                        Picker("Outline", selection: Binding(get: { selected }, set: { selected = $0; Task { await load() } })) {
+                            ForEach(catalog, id: \.name) { Text("\($0.title) (\($0.name))").tag($0.name) }
+                        }.disabled(busy)
+                    }
+                }.padding(.horizontal).padding(.top)
                 if let outline {
                     List {
                         if !outline.warnings.isEmpty {
@@ -374,51 +389,74 @@ struct EditingNotebook: View {
         }
     }
 
+    private func reviewControls(_ preferences: Preferences) -> some View {
+        let kind = store.agents.agent(for: store.editDir)
+        let enabled = store.maintenance.enabled(store)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                if preferences.recording {
+                    Label("Edit feedback on", systemImage: "checkmark.circle")
+                    Text("·")
+                    Text(kind == nil ? "No agent selected" : enabled ? "Background review on" : "Background review off")
+                } else {
+                    Label("Edit feedback off · Reviews paused", systemImage: "pause.circle")
+                }
+                Spacer()
+                Button { showReviewSettings.toggle() } label: {
+                    Label("Review Settings", systemImage: showReviewSettings ? "chevron.up" : "slider.horizontal.3")
+                }.accessibilityValue(showReviewSettings ? "Expanded" : "Collapsed")
+            }.foregroundStyle(.secondary)
+            if showReviewSettings {
+                Toggle("Record edit feedback for this project", isOn: Binding(get: { preferences.recording }, set: { value in
+                    Task { await change { try await update(action: "recording", changes: ["enabled": .bool(value)]) } }
+                })).toggleStyle(.switch).disabled(busy)
+                Text("Turning this off keeps past decisions and pauses background review.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let kind {
+                    Divider()
+                    Text("When idle, this project can send anonymized edit statistics to \(kind.name). Up to 3 attempts per 24 hours across projects may use paid quota. Footage and transcripts stay local. Suggestions require your approval.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Toggle("Review edits with \(kind.name) while idle", isOn: Binding(
+                        get: { store.maintenance.enabled(store) },
+                        set: { store.maintenance.setEnabled($0, store: store) }
+                    )).toggleStyle(.switch).disabled(busy || (!preferences.recording && !enabled))
+                }
+            }
+            if preferences.recording, enabled, let status = store.reviewStatus {
+                Text(status).font(.callout).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical, 6)
+    }
+
     @ViewBuilder private var taste: some View {
         if let preferences {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Toggle("Record edit feedback for this project", isOn: Binding(get: { preferences.recording }, set: { value in
-                        Task { await change { try await update(action: "recording", changes: ["enabled": .bool(value)]) } }
-                    })).toggleStyle(.switch).disabled(busy)
-                    Spacer()
-                    Text("Turning this off keeps past decisions.").foregroundStyle(.secondary)
-                }.padding()
-                if let kind = store.agents.agent(for: store.editDir) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Toggle("Review edits with \(kind.name) while idle on this project", isOn: Binding(
-                            get: { store.maintenance.enabled(store) },
-                            set: { store.maintenance.setEnabled($0, store: store) }
-                        )).toggleStyle(.switch).disabled(busy || !preferences.recording)
-                        Text("Optional. Sends anonymized edit statistics to \(kind.name), up to 3 attempts per 24 hours across projects. May use paid quota. No footage or transcripts. Suggestions require your approval.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        if !preferences.recording { Text("Review paused while recording is off.").font(.caption) }
-                        else if let status = store.reviewStatus { Text(status).font(.caption) }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .bottom])
+            let pending = preferences.items.filter { $0.pending }
+            List {
+                reviewControls(preferences)
+                if !pending.isEmpty {
+                    Section("Awaiting review · \(pending.count)") {
+                        ForEach(pending) { item in preferenceRow(item) }
+                    }
                 }
-                List {
-                    if preferences.recording {
-                        Section("Latest background review") {
-                            if let review = preferences.review {
-                                IdleReviewRow(review: review)
-                            } else {
-                                Text("No background review has completed for this project yet.").foregroundStyle(.secondary)
-                            }
+                if preferences.recording, let review = preferences.review {
+                    Section("Latest background review") {
+                        IdleReviewRow(review: review)
+                    }
+                } else if preferences.recording && store.maintenance.enabled(store) {
+                    Text("No background review has completed yet.").foregroundStyle(.secondary)
+                }
+                if preferences.items.isEmpty {
+                    Text("No preferences yet. You decide which suggestions to keep.").foregroundStyle(.secondary)
+                }
+                ForEach(["project", "global"], id: \.self) { group in
+                    let items = preferences.items.filter { !$0.pending && $0.scope == group }
+                    if !items.isEmpty {
+                        Section(group == "project" ? "This project" : "All projects") {
+                            ForEach(items) { item in preferenceRow(item) }
                         }
                     }
-                    if preferences.items.isEmpty {
-                        Text("No preferences yet. You decide which suggestions to keep.").foregroundStyle(.secondary)
-                    }
-                    ForEach(["pending", "project", "global"], id: \.self) { group in
-                        let items = preferences.items.filter { $0.pending ? group == "pending" : $0.scope == group }
-                        if !items.isEmpty {
-                            Section(group == "pending" ? "Awaiting review" : group == "project" ? "This project" : "All projects") {
-                                ForEach(items) { item in preferenceRow(item) }
-                            }
-                        }
-                    }
-                }.disabled(busy)
-            }
+                }
+            }.disabled(busy)
         }
     }
 
@@ -426,12 +464,19 @@ struct EditingNotebook: View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
                 Text(verbatim: item.text).font(.headline)
-                Text(verbatim: item.context).foregroundStyle(.secondary)
-                if !item.reason.isEmpty { Text(verbatim: item.reason).font(.callout) }
+                Text(verbatim: item.context).foregroundStyle(.secondary).lineLimit(2)
+                if item.pending && item.expired == true {
+                    Label("Evidence expired", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+                if !item.reason.isEmpty && (item.evidence_summary ?? []).isEmpty {
+                    Text(verbatim: item.reason).font(.callout)
+                }
             }
             Spacer()
-            Button(item.pending ? "Review…" : "Edit…") { editing = item }
-            Button(item.pending ? "Reject" : "Forget", role: .destructive) { removing = item }
+            Button(item.pending ? "Review…" : "Edit…") { editing = item }.fixedSize()
+                .accessibilityHint(item.text)
+            Button(item.pending ? "Reject" : "Forget", role: .destructive) { removing = item }.fixedSize()
+                .accessibilityHint(item.text)
         }.buttonStyle(.bordered).padding(.vertical, 6)
     }
 }
@@ -536,5 +581,24 @@ private struct ClipPlayer: View {
                 trace("Notebook seek at \(player.currentTime().seconds)")
             } else { player.play() }
         } else { failed = true }
+    }
+}
+
+private struct EvidenceDisclosure: View {
+    let text: String
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Button { expanded.toggle() } label: {
+                Label("Evidence", systemImage: expanded ? "chevron.down" : "chevron.right")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.accentColor)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded {
+                Text(verbatim: text).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.font(.callout)
     }
 }
