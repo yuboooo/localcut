@@ -238,7 +238,8 @@ note, use `localcut insights remove ID --yes`. Linked stories keep a warning. Re
 The user owns `[project] display_name` and the independent export prefix `[project] name`. Preserve
 both unless asked to rename them. Neither is inferred from a film title or outline. Confirm the active
 cut from current app context. For a version-specific outline use `localcut story put NAME --cut C`.
-Keep its version in metadata. Shared ideas need no cut. Revisions preserve the link by default,
+Use a concise outline title describing the story. Omit the project name, film title and version label.
+Keep the version in metadata. Shared ideas need no cut. Revisions preserve the link by default,
 and `--shared` clears it. Prefer current and shared stories while considering other versions when useful.
 
 **Organize.** Use `localcut story list` and `localcut story show NAME` to check earlier work. Reason about

@@ -182,7 +182,14 @@ struct EditingNotebook: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Editing Notebook").font(.title2.bold())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Editing Notebook").font(.callout).foregroundStyle(.secondary)
+                    if let title = store.state?.project.title {
+                        Text(verbatim: title).font(.title2.bold())
+                            .lineLimit(1).truncationMode(.middle).help(title)
+                            .accessibilityLabel("Project: \(title)")
+                    }
+                }
                 Spacer()
                 Picker("Section", selection: $page) {
                     ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -212,7 +219,7 @@ struct EditingNotebook: View {
                 Button("Draft a request for \(store.agentName)") {
                     store.askDraft = page.prompt
                     if page == .stories {
-                        store.askDraft += " For this version use localcut story put NAME --cut \(store.cut). Keep the version label out of the story title."
+                        store.askDraft += " For this version use localcut story put NAME --cut \(store.cut). Give the outline a concise title describing the story. Leave out the project name, film title and version label."
                     }
                     store.command = .showClaude
                     dismiss()
@@ -368,7 +375,7 @@ struct EditingNotebook: View {
             VStack(alignment: .leading) {
                 HStack {
                     if visibleStories.count == 1, let entry = visibleStories.first {
-                        Text(verbatim: entry.title).font(.title2.bold()).lineLimit(2).help(entry.name)
+                        Text(verbatim: entry.title).font(.headline).lineLimit(2).help(entry.name)
                     } else if !visibleStories.isEmpty {
                         Picker("Outline", selection: Binding(get: { selected }, set: { selected = $0; Task { await load() } })) {
                             ForEach(visibleStories, id: \.name) { entry in

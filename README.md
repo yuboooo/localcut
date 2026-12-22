@@ -498,6 +498,7 @@ localcut open                     # open the current project in it (or drop a fo
 Set **Project name** in Project Settings → Film. This name appears in the gallery, menus and editor.
 Changing it leaves the folder, on-screen film titles and export prefix alone. The app remembers the
 last opened version per project on this Mac. If it disappears, main or the first available version opens.
+The Editing Notebook header shows the project name on every tab. Story titles describe individual outlines.
 Stories shows the current version and shared outlines. Choose **All versions** for other cuts.
 Existing unlinked outlines stay shared. A story title never sets the project name.
 
