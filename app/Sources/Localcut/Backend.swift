@@ -72,6 +72,8 @@ enum Backend {
                         cont.resume(throwing: Failure(message: "Could not start localcut (\(executable)). Is it installed? \(error.localizedDescription)"))
                         return
                     }
+                    // Cancellation between registration and launch can miss a process that did not exist yet.
+                    if !box.set(p), p.isRunning { p.terminate() }
                     if let stdin {
                         inp.fileHandleForWriting.write(stdin)
                         try? inp.fileHandleForWriting.close()

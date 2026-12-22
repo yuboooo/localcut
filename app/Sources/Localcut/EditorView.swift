@@ -41,6 +41,7 @@ struct EditorView: View {
         .navigationSubtitle(subtitle)
         .sheet(isPresented: $showExport) { ExportSheet().environmentObject(store) }
         .sheet(isPresented: $store.showSettings) { SettingsSheet().environmentObject(store) }
+        .sheet(isPresented: $store.showNotebook) { EditingNotebook().environmentObject(store) }
         .sheet(isPresented: $store.showStyleLibrary) { StyleLibrary().environmentObject(store) }
         .onAppear { playerFocused = true; store.writeContext(force: true) }
         .onChange(of: drawing.active) { _, on in store.drawingActive = on }
@@ -195,6 +196,8 @@ struct EditorView: View {
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
+            Button { store.showNotebook = true } label: { Label("Editing Notebook", systemImage: "book.pages") }
+                .help("Editing Notebook (⇧⌘J) — observations, stories and preferences")
             Button { store.showSettings = true } label: { Label("Project Settings", systemImage: "slider.horizontal.3") }
                 .help("Project Settings (⌘,) — name, shape, export, style, music")
         }
@@ -332,7 +335,7 @@ struct AskCapsule: View {
             if drawing.active { Text(timecode(drawing.time)).monospacedDigit().foregroundStyle(.secondary) }
             else { PlayheadLabel(engine: engine) }
             TextField(drawing.active ? "What should this become? e.g. “a thin white frame”"
-                                     : (store.prepRunning ? "Tell \(store.agentName) what to change (footage still being prepared)" : "Tell \(store.agentName) what to change here"),
+                                     : (store.prepRunning ? "Describe your film while footage is being prepared…" : "Tell \(store.agentName) what to make or change…"),
                       text: $store.askDraft)
                 .textFieldStyle(.plain)
                 .onSubmit(send)
@@ -360,10 +363,11 @@ struct AskCapsule: View {
         guard canSend else { return }
         let words = store.askDraft.trimmingCharacters(in: .whitespaces)
         if drawing.active {
-            let strokes = drawing.strokes, t = drawing.time
+            let strokes = drawing.strokes, t = drawing.time, project = store.editDir
             let size = CGSize(width: canvas.width, height: canvas.height)
             Task {
                 let frame = await engine.snapshot(at: t)
+                guard store.editDir == project else { return }
                 let path = DrawingExport.write(frame: frame, strokes: strokes, size: size, editDir: store.editDir)
                 store.tellClaude(words.isEmpty ? "Turn what I drew into a graphic on this shot." : words, drawing: path)
             }

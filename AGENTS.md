@@ -14,6 +14,21 @@
 - `skill/` — the agent skill (`SKILL.md`, `sops/`), linked into `~/.claude/skills` and `~/.codex/skills`.
 - `styles/` — built-in platform styles (generic, sourced). `tests/` — `pytest`.
 
+- `moments.py` and `evidence.py` expose source evidence on demand. `feedback.py` keeps bounded local
+  decisions. Keep creative interpretation in the agent and confirmed preferences separate from observations.
+
+- Notebook contracts: `insights.py` owns immutable observation IDs, `story.py` expands references,
+  `taste.py` handles review and scope. Keep `EditingNotebook.swift`, app dispatch and CLI schemas aligned.
+  Never mirror notebook decisions into handwritten preferences.
+
+- `creative_context.py` provides a compact data-only snapshot. Keep tool choice with the agent. A new
+  project has no automatic model prompt. Preserve skip, cancel and incomplete states when changing prep.
+
+- `maintenance.py` reconciles work under the ingest lock. Reopening must preserve manual pauses,
+  approved cuts and valid caches. `history.py` shares one fingerprint between the brief and both review
+  routes. `reflection.py` is metered and opt-in. Test it with fixtures only. Keep provider input free
+  of project text and media. Rebuild notebook evidence only when the packet digest matches. A model response must never approve a preference or touch a cut.
+
 ## Rules
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) ground rules. The ones agents most often miss:
 - **Docs ship with the change.** Every change updates everything that describes it, in the same commit / PR:

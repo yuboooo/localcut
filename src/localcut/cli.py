@@ -2,7 +2,7 @@
 
     localcut doctor                      check ffmpeg / models / fonts / GPU
     localcut init <videos_dir>           create <videos_dir>/edit (project.toml, project.md, cuts/main.yaml, README.md)
-    localcut ingest [--edit-dir DIR]     transcribe + shots + pack (cached)
+    localcut ingest [--edit-dir DIR]     transcribe + shots + sound maps + pack (cached)
     localcut transcribe <video>          one file (local Qwen3-ASR, zh/en/mixed)
     localcut scenes <video|dir>          shot detection + frames + contact sheets
     localcut pack                        transcripts → work/takes_packed.md
@@ -16,10 +16,19 @@
     localcut sheet [--cut C]             plan → cut sheet (markdown)
     localcut export fcpxml [--cut C]     plan → DaVinci Resolve / FCP timeline
     localcut status                      cuts, renders (current / outdated / verified / exported), comments, disk use
-    localcut status --brief              a few lines for an agent: footage ready?, pending review, next steps
+    localcut status --brief              a compact project map for the agent, including confirmed preferences
     localcut deliver [--cut C]           newest verified final (or --render NAME) → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
     localcut clean [--renders] [--yes]   free disk (regenerable clips, proxies, temp; superseded drafts)
     localcut cover <video> --at T ...    a cover option → covers/ (pick it in the app; deliver embeds it)
+    localcut moments [--cut C | --audio]  find visual coverage gaps or inspect sound changes
+    localcut evidence SOURCE --start T --end T   sample a source window as frames + WAV
+    localcut insights list|inspect|put|search|remove   source observations with evidence and interpretation
+    localcut story list|show|put|remove        named outlines linked to source observations
+    localcut taste active|list|propose|confirm|edit|reject|forget   review contextual preferences
+    localcut feedback [--cut C]          recent review decisions and edit history (JSON)
+    localcut feedback --history          version comparisons and decisions awaiting review
+    localcut feedback --reviewed ID      acknowledge a reviewed history fingerprint
+    localcut reflect --show              read current background analysis (optional, untrusted)
     localcut timeline <video> <t0> <t1>  filmstrip + waveform for a range
     localcut config show [--explain]     merged settings (and which layer set each one)
     localcut config paths                where defaults / user area / styles / project live
@@ -51,7 +60,8 @@ PASSTHROUGH = {
     "transcribe": "transcribe", "scenes": "scenes", "pack": "pack", "beats": "beats",
     "plan": "planner", "verify": "verify", "sheet": "sheet", "cover": "cover",
     "timeline": "timeline_view", "grade": "grade", 
-    "app": "app_api",
+    "insights": "insights", "story": "story", "taste": "taste",
+    "app": "app_api", "evidence": "evidence", "moments": "moments", "feedback": "feedback", "reflect": "reflection",
 }
 
 
@@ -143,18 +153,31 @@ def init(argv: list[str]) -> None:
 
 
 def ingest(argv: list[str]) -> None:
-    ap = argparse.ArgumentParser(prog="localcut ingest", description="transcribe + shots + pack (all cached)")
+    ap = argparse.ArgumentParser(prog="localcut ingest", description="transcribe + shots + sound maps + pack (cached)")
     ap.add_argument("--edit-dir", type=Path, default=None)
     ap.add_argument("--skip-scenes", action="store_true")
+    ap.add_argument("--skip-audio", action="store_true", help="skip optional sound maps, keeping speech transcription")
     args, rest = ap.parse_known_args(argv)
     edit = (args.edit_dir or _edit_dir_from(argv)).resolve()
     cfg = C.load(edit)
     vd = C.videos_dir(cfg, edit)
-    _module("transcribe").configure(cfg["asr"])
-    _module("transcribe_batch").main([str(vd), "--edit-dir", str(edit), *rest])
-    if not args.skip_scenes:
-        _module("scenes").main([str(vd), "--edit-dir", str(edit)])
-    _module("pack").main(["--edit-dir", str(edit)])
+    from .app_api import preparation_lock
+    with preparation_lock(Layout(edit)):
+        from . import planner
+        sources = planner.index_sources(vd)
+        if len({v.stem.casefold() for v in sources}) != len(sources):
+            ap.error("two clips share a base name; use distinct names in your working copy")
+        _module("transcribe").configure(cfg["asr"])
+        _module("transcribe_batch").main([str(vd), "--edit-dir", str(edit), *rest])
+        if not args.skip_scenes:
+            _module("scenes").main([str(vd), "--edit-dir", str(edit)])
+        _module("pack").main(["--edit-dir", str(edit)])
+        if not args.skip_audio:
+            from . import moments
+            for source in sources:
+                _, warning = moments.prepare_audio(Layout(edit), source)
+                if warning:
+                    print(warning, file=sys.stderr)
 
 
 # ---------------------------------------------------------------- render / subs / export
@@ -363,11 +386,14 @@ def main() -> None:
         return
     if cmd in PASSTHROUGH:
         edit = _edit_dir_from(argv)
-        cfg = C.load(edit if (edit / "project.toml").exists() else None)
-        C.activate_tools(cfg)
-        if cmd == "transcribe":
-            _module("transcribe").configure(cfg["asr"])
-        if cmd in ("plan", "verify", "sheet", "cover", "pack") and "--edit-dir" not in argv:
+        # A project cannot select the executable used by an unattended job.
+        auto = cmd == "app" and "ingest" in argv and ("--auto" in argv or "--check" in argv)
+        if cmd != "reflect":
+            cfg = C.load(edit if not auto and (edit / "project.toml").exists() else None)
+            C.activate_tools(cfg)
+            if cmd == "transcribe":
+                _module("transcribe").configure(cfg["asr"])
+        if cmd in ("plan", "verify", "sheet", "cover", "pack", "evidence", "moments", "feedback", "reflect", "insights", "story", "taste") and "--edit-dir" not in argv:
             argv = [*argv, "--edit-dir", str(edit)]
         _module(PASSTHROUGH[cmd]).main(argv)
         return

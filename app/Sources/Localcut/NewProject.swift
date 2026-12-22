@@ -10,6 +10,7 @@ struct NewProjectSheet: View {
     @State private var orientation = "landscape"
     @State private var style = ""
     @State private var creating = false
+    @State private var prepare = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -51,10 +52,13 @@ struct NewProjectSheet: View {
                 Text("Style, music and everything else can be set any time in Project Settings (⌘,).")
                     .font(.caption).foregroundStyle(.secondary)
 
+                Toggle("Prepare footage on this Mac in the background", isOn: $prepare)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What happens next").font(.subheadline.weight(.semibold))
                     step(1, "The project opens right away with all \(info.videos ?? 0) videos on the timeline, in the order you shot them.")
-                    step(2, "localcut prepares the footage in the background — about \(estimate) — so subtitles, waveforms and \(store.agentName) can use it. You can keep working.")
+                    step(2, prepare
+                         ? "Speech, shots and sound levels are analyzed locally (about \(estimate)). You can describe your film right away."
+                         : "Start analysis later with Prepare Footage in the toolbar.")
                     step(3, "Your videos stay where they are and are never changed; localcut works in an “edit” folder inside.")
                 }
                 .font(.callout).foregroundStyle(.secondary)
@@ -65,7 +69,7 @@ struct NewProjectSheet: View {
                 Button("Cancel") { store.newProject = nil }.keyboardShortcut(.cancelAction)
                 Button {
                     creating = true
-                    Task { await store.createProject(info, name: name, orientation: orientation, style: style); creating = false }
+                    Task { await store.createProject(info, name: name, orientation: orientation, style: style, prepare: prepare); creating = false }
                 } label: {
                     if creating { ProgressView().controlSize(.small).padding(.horizontal, 14) } else { Text("Create Project") }
                 }
@@ -126,8 +130,11 @@ struct PrepStatus: View {
             Button { showDetails.toggle() } label: {
                 HStack(spacing: 8) {
                     if store.prepFinishedAt != nil {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                        Text("Footage ready")
+                        if store.prepWarnings.isEmpty {
+                            Label("Footage ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else {
+                            Label("Ready with warnings", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        }
                     } else if store.prepRunning, let p = store.prep {
                         ProgressView(value: max(0.02, p.fraction)).frame(width: 70)
                         Text(PrepStatus.headline(p)).lineLimit(1)
@@ -149,6 +156,7 @@ struct PrepStatus: View {
         switch p.stage {
         case "speech": return p.total > 0 ? "Listening to speech · \(min(p.done + 1, p.total)) of \(p.total)" : "Listening to speech"
         case "shots": return p.total > 0 ? "Finding shots · \(min(p.done + 1, p.total)) of \(p.total)" : "Finding shots"
+        case "audio": return "Scanning sound · \(min(p.done + 1, p.total)) of \(p.total)"
         case "reading": return "Building the script"
         case "done": return "Footage ready"
         default: return "Getting started…"
@@ -185,16 +193,19 @@ struct PrepDetails: View {
                     stage: "speech", p: p)
                 row(2, "Finding shots", "Detects every camera cut and saves frames, so the timeline and \(store.agentName) can see the footage.",
                     stage: "shots", p: p)
-                row(3, "Building the script", "Writes the readable overview of all takes.", stage: "reading", p: p)
+                row(3, "Scanning sound", "Finds changes in sound level, including between words.", stage: "audio", p: p)
+                row(4, "Building the script", "Writes the readable overview of all takes.", stage: "reading", p: p)
             }
             if !store.prepWarnings.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(store.prepWarnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
+                    ScrollView {
+                        ForEach(store.prepWarnings.indices, id: \.self) { i in
+                            Label(store.prepWarnings[i], systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                        }
+                    }.frame(maxHeight: 84)
                 }
             }
-            Text(store.prepRunning
-                 ? "Runs on this Mac — nothing is uploaded. You can keep editing; subtitles and waveforms fill in as it goes."
-                 : "Needed for subtitles, waveforms and for \(store.agentName) to understand the footage. Runs on this Mac; nothing is uploaded.")
+            Text("Preparation runs locally. You can keep editing and talking to your agent. Missing analysis is checked when you reopen. Stopping pauses automatic work and keeps completed analysis.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Keep this Mac awake while preparing", isOn: Binding(
                 get: { UserDefaults.standard.bool(forKey: "keepAwakeWhilePreparing") },
@@ -204,8 +215,8 @@ struct PrepDetails: View {
             HStack {
                 Spacer()
                 if store.prepRunning {
-                    Button("Stop") { store.stopPreparing() }
-                } else if store.prepFinishedAt == nil {
+                    Button(store.stoppingPrep ? "Stopping…" : "Stop") { store.stopPreparing() }.disabled(store.stoppingPrep)
+                } else if store.needsPrep {
                     Button("Prepare Footage") { store.startPreparing() }.buttonStyle(.glassProminent)
                 }
             }
@@ -215,7 +226,7 @@ struct PrepDetails: View {
     }
 
     func row(_ n: Int, _ title: String, _ detail: String, stage: String, p: PrepProgress?) -> some View {
-        let order = ["start": 0, "speech": 1, "shots": 2, "reading": 3, "done": 4]
+        let order = ["start": 0, "speech": 1, "shots": 2, "audio": 3, "reading": 4, "done": 5]
         let cur = order[p?.stage ?? "start"] ?? 0
         let mine = order[stage] ?? 0
         let state: Int = store.prepFinishedAt != nil || cur > mine ? 2 : (cur == mine && store.prepRunning ? 1 : 0)

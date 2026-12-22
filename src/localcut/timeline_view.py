@@ -1,6 +1,6 @@
 """Filmstrip + waveform composite PNG for a time range of a video.
 
-The only visual drill-down tool. Given a video and a [start, end] range,
+A visual drill-down tool. Given a video and a [start, end] range,
 extracts N evenly spaced frames via ffmpeg, composites them into a
 horizontal filmstrip, and renders a waveform ribbon below with word
 labels overlaid from the transcript (if available) and silence gaps

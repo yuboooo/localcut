@@ -2,7 +2,7 @@
 
 **Local-first, conversation-driven video editing for Apple Silicon.**
 Describe the video you want; your own AI agent (Claude Code or Codex) reads your footage, cuts it, checks its own
-work, and delivers a master plus a DaVinci Resolve timeline. Nothing leaves your Mac.
+work, and delivers a master plus a DaVinci Resolve timeline. Media processing runs on your Mac. Your chosen agent may send context (including any frames, audio or text it reads) to its provider. Check its data settings before sharing project material.
 
 https://github.com/user-attachments/assets/19c863af-8da2-44d7-8091-8462407033ce
 
@@ -37,7 +37,7 @@ at any time.
 **Install in one sentence:** clone the repo and tell your AI agent *"read INSTALL.md and install localcut"* —
 or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in ~/Movies/trip into a 2-minute vlog."*
 
-> Status: 0.3, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
+> Status: 0.5.0, tested on real multi-clip 4K footage (action camera + phone, mixed zh/en dialogue)
 > and a synthetic quickstart. macOS on Apple Silicon only.
 
 ---
@@ -76,10 +76,9 @@ or run `scripts/install.sh` yourself. Then, in any folder: *"edit the footage in
                                └──► deliver        ──► exports/<project>-main-v002.mp4 + .fcpxml
 ```
 
-The agent layer (the localcut skill, for Claude Code or Codex) drives these commands in a fixed workflow:
-**inventory → plan in plain language → wait for approval → draft → self-verify → show → iterate → final**. Every
-intermediate artifact is a file a person can read and edit. In the Mac app the agent edits the cut list directly
-and the app previews it instantly; renders happen only when you export.
+Describe the film you want. Your agent chooses what to inspect and how to tell the story. A request to make
+a film is enough for a reviewable first cut. Ask for ideas first if you want to discuss the direction before
+editing. In the app, the live preview is the draft. An edit request alone never authorizes delivery.
 
 ## Install
 
@@ -147,8 +146,8 @@ terminal workflow.
    > *"Edit ~/Movies/tokyo-trip into a 2-minute Xiaohongshu vlog, landscape, bilingual subtitles, upbeat music."*
 3. The agent then:
    - creates `~/Movies/tokyo-trip/edit/` — every output goes there, **your footage is never modified**;
-   - transcribes and detects shots (it tells you how long that will take);
-   - explains its plan in plain language (clips, order, length) and **waits for your OK**;
+   - uses available footage, local analyses and confirmed preferences to shape a first cut;
+   - saves useful observations and story choices along the way, or stops at ideas if that was your request;
    - renders a 720p draft (`edit/renders/main/main-v001-draft.mp4`), checks it itself (`localcut verify`), then
      asks you to watch it.
 4. Watch the draft in any player (QuickTime: `open edit/renders/main/main-v001-draft.mp4`) and tell the agent
@@ -185,7 +184,7 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut doctor` | Check ffmpeg (libass, zscale, VideoToolbox), MLX, models, Python deps, fonts |
 | `localcut init <videos_dir> [--style S]` | Create `<videos_dir>/edit/` with `project.toml`, `project.md`, `cuts/main.yaml`, `README.md` |
 | `localcut status` | Cuts, renders (current / outdated / verified / exported), deliverables, open comments, disk use |
-| `localcut ingest [--skip-scenes]` | Transcribe all sources, detect shots, build `work/takes_packed.md` (all cached) |
+| `localcut ingest [--skip-scenes] [--skip-audio]` | Transcribe, detect shots, cache sound levels and build reading views. Skipping sound levels preserves transcription |
 | `localcut pack` | Rebuild `work/takes_packed.md` from the transcripts |
 | `localcut transcribe <video> [--language zh]` | One file |
 | `localcut scenes <video\|dir>` | Shots + frames + contact sheets (proxy-accelerated) |
@@ -198,10 +197,21 @@ localcut render --final && localcut verify && localcut deliver
 | `localcut sheet [--cut C]` | Cut sheet of the current plan (each render also keeps its own) |
 | `localcut export fcpxml [--cut C \| --render NAME]` | Working Resolve / Final Cut timeline (original media, speed, freeze, volume) |
 | `localcut cover <video> --at T --title … [--size WxH] [-o FILE]` | A cover option from a frame, with title → `covers/<project>-cover.jpg` (3:4 by default); pick it in the app, `deliver` embeds it |
+| `localcut moments --cut main` | Find cut-list spans with no cached frame inside the source interval |
+| `localcut moments --audio [--source ID] [--limit 3]` | Local sound changes and transcript overlap, in source seconds |
+| `localcut evidence SOURCE --start 4 --end 8 [--frames 12]` | Timestamped contact sheet and listening copy (up to 30 seconds, 1–24 frames) |
+| `localcut insights list` / `localcut insights inspect --source FILE --start S --end E` | Browse coverage or inspect up to 30 seconds of cached frame paths and aligned words |
+| `localcut insights put` / `localcut insights search [TEXT]` / `localcut insights remove ID --yes` | Write JSON observations from stdin, find literal text, or remove one observation |
+| `localcut story list` / `localcut story show NAME` / `localcut story put NAME` / `localcut story remove NAME --revision REV` | Manage named outlines. Supply the current revision for changes |
+| `localcut taste active` / `localcut taste list` / `localcut taste propose` / `localcut taste confirm --yes` | Review evidence-backed suggestions. Decision commands also include edit, reject and forget |
+| `localcut feedback [--cut main] [--limit 20]` | Read recent app decisions and saves as JSON |
+| `localcut feedback --history` | Inspect recent decisions, saved alternatives, deliveries and a review fingerprint |
+| `localcut feedback --reviewed FINGERPRINT` | Mark that exact evidence as considered. Leaves cuts and preferences unchanged |
+| `localcut reflect --show` | Read the current optional background note without a model call |
 | `localcut timeline <video> <t0> <t1>` | Filmstrip + waveform of a range |
 | `localcut grade <in> -o <out>` | Apply a grade to a clip |
 | `localcut clean [--renders] [--yes]` | Free disk: regenerable clips, proxies, temp; `--renders` also superseded drafts. Dry run without `--yes` |
-| `localcut status --brief [--quiet-outside]` | A few lines for an agent: is the footage ready, what is pending, what to do next (the Mac app sends it with every message; `--quiet-outside` prints nothing outside a project, for global hooks) |
+| `localcut status --brief [--quiet-outside]` | Compact project data for agents. The global hook uses `--quiet-outside` to limit output to registered localcut projects |
 | `localcut open [<folder>]` | Open a project (or a footage folder) in the Mac app |
 | `localcut app serve` | The Mac app's backend (JSON lines on stdin/stdout; see `src/localcut/app_api.py`) |
 | `localcut config show [--explain] [--json]` | Merged settings, and which layer set each one |
@@ -344,14 +354,15 @@ How planning works:
     │   └── main/
     │       ├── main-v001-draft.mp4  main-v002-draft.mp4  main-v004-final.mp4  …
     │       └── .meta/<render>/   edl.json (the exact cut), verify/ (report, images), cut_sheet.md
-    └── work/                    derived, regenerable — you never need to open it
+    └── work/                    analysis and app state (including local feedback history)
         ├── transcripts/  scenes/  takes_packed.md  scenes_packed.md  beats/
         ├── plans/<cut>/          edl.json, subs.ass
         ├── overlays/<name>/      graphics as transparent PNG frames (cut-list `overlays`)
         ├── app/                  Mac app state: context.json (playhead, shot, drawing — read by the agent),
         │                         accepted-<cut>.json (last reviewed cut list), prep.json (footage preparation),
+        │                         prep-queue.json (revision checkpoints), reflection.json (optional agent note),
         │                         agent (this project's agent choice), waveforms/, drawings/
-        └── clips/  proxies/  tmp/   ← removed by `localcut clean`
+        └── clips/  proxies/  tmp/  evidence/  sound_maps/   ← removed by `localcut clean`
 ```
 
 Naming rules:
@@ -363,6 +374,117 @@ Naming rules:
   Set `[project] name` for the name used in `exports/`; the default is the footage folder's name.
 
 ## Mac app
+
+### Start with one sentence
+
+Create a project, then tell your agent *“Make a short film about our first winter trip that we'll want
+to watch again.”* You can send the request while preparation runs. The agent can use original media
+and completed analyses, and revisit missing evidence as it becomes available. It chooses the pacing,
+tools and sequence. The app sends no introductory prompt. Independent agent review is off by default.
+
+- Ask for a film to get a reviewable edit. Ask for options first to keep your timeline unchanged.
+- Ask for a small adjustment to change only that part. You can review each change as before.
+- Significant discoveries and story outlines can be saved as part of editing. When corrections suggest
+  a lasting preference, your agent can propose it for confirmation. No regular survey or automatic approval.
+- The notebook is optional. Saving creative notes and making suggestions depend on your agent's judgment.
+
+### Returning to an existing edit
+
+Open the project as usual. The Mac app checks for missing or changed footage analysis on open, on
+return to the app and about every 90 seconds while the editor is available. Local preparation reuses
+speech, shots and sound levels independently. The first check of an older project uses file times
+where revision data is missing. Subsequent checks compare names, sizes and modification times.
+Files replaced with identical metadata may require manual cache invalidation. Superseded analysis
+is retained under `work/app/superseded-*`. A disconnected drive or incomplete import can defer work.
+Automatic catch-up uses installed tools and cached speech models. Skipping or stopping persists across
+reopens. Use **Prepare Footage** to resume. The queue never rewrites your timeline.
+
+The normal agent sees a compact indication of new history. During creative work it can follow the
+evidence, watch relevant footage and update existing observations, stories and proposed preferences.
+There is no additional model call by default. A review can legitimately yield no suggestion.
+
+**Optional idle review.** In **Editing Notebook → Preferences**, turn on idle review once for this
+project and agent on this Mac. After about 90 quiet seconds, a separate instance of that CLI can review
+pending changes using its default model. The app cancels on foreground input, editing or project
+switch. Turning recording off pauses review. A request already sent may still count against your quota.
+Only anonymized edit metadata goes in the prompt, including timings, change types, numeric settings,
+decisions and version statistics. No footage, transcripts, project paths or user prompts are included.
+This may use paid quota. Across projects, at most three starts per rolling 24 hours, one per evidence
+fingerprint in that period, with a 120-second timeout per start. Successful review suppresses further
+runs until evidence changes. The CLI equivalent `localcut reflect --enabled --agent codex` (or
+`claude`) explicitly requests one such run. The isolated agent can return a short project note and
+a pending suggestion linked to real feedback. Only you can approve or extend a preference to other projects.
+
+### Editing Notebook (⇧⌘J)
+
+**Preferences → Latest background review** shows the most recent completed idle review, including the agent,
+time, note and whether it suggested a preference. Expand **Review evidence** for the cuts, edit decisions
+and comparisons sent for that review. Opening this page makes no model request. The app rebuilds the
+evidence from existing records and hides the details when they change. Older notes may lack a timestamp
+or evidence. Turning recording off hides the review. Pending preferences are reviewed separately.
+
+
+Open the book in the toolbar or choose **localcut → Editing Notebook**. Each tab can draft a request in the
+editor. Review and send it to your agent, then reopen the notebook or click Refresh. The agent supplies
+observations, interpretations, narrative choices and suggestions during relevant work. Localcut validates references,
+plays source intervals and stores decisions. Opening a tab does not call a model.
+
+- **Observations** searches saved descriptions, interpretations, evidence and source names by literal text.
+  Play jumps to the original interval. The check uses filename, size and modification time, not a content hash.
+  Changed or missing sources require a fresh look. A saved note covers a range without proving every frame was seen.
+- **Stories** shows named alternatives. Each event links one or more observations to its purpose and any open
+  questions. Changing an outline leaves the timeline untouched. Ask your agent to apply a specific outline
+  when you are ready. Missing or changed references remain visible as warnings.
+- **Preferences** lets you review evidence, edit wording and context, confirm for this project or all projects,
+  reject, forget and switch project feedback recording off or on. The agent uses `localcut taste active`
+  for confirmed wording, context and scope without pending items or feedback history. Missing
+  batches prevent new approvals. Check the wording before sharing across projects. Shared preferences contain
+  text and context, without the project's feedback, reason or identifiers. Handwritten notes remain independent.
+
+Project databases under `work/app/` include `insights.sqlite3`, `stories/outlines.sqlite3` and `taste.sqlite3`.
+They contain private creative work. Back them up with your project. `localcut clean` keeps them. Cross-project
+decisions live in the user's `~/.config/localcut/taste.sqlite3`. See the [agent workflow](skill/SKILL.md#editing-notebook)
+for JSON examples, deletion commands and revision handling.
+
+### Inspecting uncertain edits and learning from reviews
+
+`localcut feedback --history` compares up to 12 current cuts and 12 pairs, with 20 recent changed shots.
+It uses reviewed baselines where available and skips untouched starting assemblies. Very large pairs
+(over 600 shots in either version) omit detailed comparisons. Equal segment groups represent the same
+edit for this purpose. Version ordering carries no ancestry claim. A delivery is a reference, not approval.
+A change can be explicitly kept, rejected or simply retained when review closes.
+
+
+The app backend records up to 2,000 recent shot changes per project in `work/app/feedback.sqlite3` by default.
+It stores cut names, timestamps, revision fingerprints, changed field names, numeric settings and review decisions.
+It omits source names, labels, transcript text and media. A busy log may miss changes. A save can include undo
+or several operations. `revision_returns` identifies returns to prior states within the requested window. Retention in a review does not establish a preference. The agent can discuss patterns and
+propose a preference in the notebook for you to review. Ordinary saves, undo and redo are distinguished when possible.
+
+Run these from the edit directory or pass `--edit-dir DIR`. Recording controls cover the entire project.
+Disabling recording preserves existing records. Clearing removes only the selected cut's feedback, leaving
+cut history, notes, settings and recording status intact.
+
+```sh
+localcut feedback --cut main --limit 20
+localcut feedback --recording off
+localcut feedback --recording on
+localcut feedback --cut main --clear --yes
+```
+
+`localcut moments --cut main` checks the written source ranges [in, out) against available representative
+frames. These times are approximate. A gap does not imply a bad edit. A frame inside the interval does not
+prove the action was captured. To look closer, pass the returned source path and a short window to
+`localcut evidence`. Its JSON gives actual sampled frame times, a sheet path and a mono 24 kHz WAV path
+(null without audio). The sheet, WAV and manifest are private project media under `work/evidence/`.
+
+`localcut moments --audio` works before a cut exists. It decodes the first audio stream and caches
+quarter-second mono RMS values in `work/sound_maps/`, invalidated by path, size or modification time.
+It returns a few listening points per file by local rise, level outside aligned words, and overall level.
+`word_overlap` is null without a transcript. Neither loudness nor missing words identify a sound.
+Use `--source ID` for a single file. Both media caches are disposable via `localcut clean` (preview first).
+No extra model, network access or automatic ingest pass is required.
+
 
 `app/` is a native macOS app (SwiftUI + AVFoundation, macOS 26) — the simplest way to edit. Build and install it
 once (`scripts/install.sh --app` does the same):
@@ -385,8 +507,10 @@ localcut open                     # open the current project in it (or drop a fo
 ```
 
 - **New project** — drop a footage folder on the window. It opens at once with every clip on the timeline in
-  shooting order; the footage (speech, shots) is prepared in the background with progress and time left, and keeps
-  going if you quit the app.
+  shooting order. Speech, shots and sound levels are prepared locally in the background by default.
+  Uncheck the preparation toggle to defer it. Use the progress popover to stop and resume from completed
+  files. Preparation continues after the app quits. Sound level errors are warnings. If a required step fails,
+  the toolbar offers a retry. Only one preparation process can own a project at a time.
 - **Your agent, inside the app** — Claude Code or Codex runs in the right-hand panel, in the project folder. Type in
   the bar under the film ("cut this shorter", "add a reaction here") or press the pen and draw on the frame first;
   the message carries the playhead, the shot and the drawing (`work/app/context.json`). Choose the agent in
@@ -432,11 +556,17 @@ localcut open                     # open the current project in it (or drop a fo
   is rendered, with *allow it in this project* or *ask the agent to fix it*; technical quality (true peak, sync) is the
   renderer's job, not a question for you. If an export still stops, the sheet says why in one sentence (*Details* has the log).
 
-How the agent knows where things stand: before every message the app runs `localcut status --brief` and hands the
-result to the agent (footage ready or still preparing, pending review, next steps). For Claude Code this is a hook
-the app adds to its own session only. For Codex it is a hook in `~/.codex/hooks.json` that the app offers to add
-(`$CODEX_HOME/hooks.json` if set; you agree once, Codex then asks you to trust it via `/hooks`); it prints nothing
-outside localcut projects.
+**How context travels.** `localcut status --brief` supplies a compact project snapshot. It includes preparation
+and timeline state, observation counts, up to five outline names and reference validity, confirmed preference
+wording and context, and counts from up to 20 recent changes if recording is enabled. These counts are a
+rolling window. The snapshot omits transcripts, raw feedback, pending suggestions and media. Long preference
+lists point to `localcut taste active`. The agent may read additional project material for your request.
+Your agent provider can receive this context. Review shared preference wording before confirming it.
+
+Claude Code gets a session hook. Without the optional Codex hook, the editor attaches the snapshot directly
+to its Codex request. The optional `$CODEX_HOME/hooks.json` hook (default `~/.codex/hooks.json`) also runs for
+terminal prompts when trusted via `/hooks`. Its quiet mode checks the project registry, notes and cuts directory.
+If no fresh snapshot arrives, the agent is instructed to query it. No hook is installed automatically.
 
 The app holds no editing logic: it talks to a resident `localcut app serve` process — see `src/localcut/app_api.py`.
 
@@ -445,11 +575,11 @@ The app holds no editing logic: it talks to a resident `localcut app serve` proc
 localcut works with **Claude Code** and **Codex**. `scripts/install.sh` registers the skill for each one that is
 installed: `~/.claude/skills/localcut` and `$CODEX_HOME/skills/localcut` (default `~/.codex`) → `<repo>/skill`. Then open your agent
 anywhere and describe the video you want, e.g. *"edit the footage in ~/Movies/trip into a 2-minute Xiaohongshu
-vlog, landscape, with subtitles"*. The agent inits the project, ingests, proposes a plan and waits for your OK —
+vlog, landscape, with subtitles"*. The agent can prepare a first cut from that request —
 or open the project in the Mac app, where the same agent runs next to the film.
 
-The skill (`skill/SKILL.md`) gives the agent the tool reference, the mandatory workflow (never touch sources;
-plan → approval → draft → verify → show; record preferences in the right layer), and editing craft.
+The skill (`skill/SKILL.md`) gives the agent the tool reference, creative guidance, source protection,
+review and delivery boundaries, and editing craft.
 Step-by-step checklists per job type live in `skill/sops/`.
 
 ## Credits: what we used, what we changed, what we wrote
@@ -506,7 +636,7 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 
 ## Limitations
 
-- The agent cannot hear: music taste and subtle audio are judged by measurement plus the user's ears.
+- Listening depends on agent audio input support. Without it, use measurements and ask a person to check the excerpt.
 - ASR can mishear (especially distant speech, synthetic voices); dialogue subtitles should be read by a person.
 - Platform rules in `styles/xiaohongshu-vlog.md` are from creator advice; official guidelines were not verifiable.
 - No speaker diarization by default (pyannote integration exists upstream but needs a Hugging Face token).
@@ -514,7 +644,7 @@ Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/n
 
 ## Roadmap
 
-See [TODO.md](TODO.md) — audio understanding (the agent cannot listen yet), transcription timing, pipeline
+See [TODO.md](TODO.md) — audio understanding, transcription timing, pipeline
 speed-ups, more platform styles, CI and packaging (a signed Mac app). Contributions welcome.
 
 ## Contributing

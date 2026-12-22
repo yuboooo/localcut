@@ -6,7 +6,7 @@
     localcut app save    [--cut C]   < {segments}  write cuts/<C>.yaml (previous version kept), re-plan, → state
     localcut app preview [--cut C]   < {segments}  plan without writing (live trims), → state
     localcut app renders                          renders, delivered videos for this cut and next version
-    localcut app resolve [--cut C]   < {rejected}  finish a review: undo the rejected changes, accept the rest
+    localcut app resolve [--cut C]   < {rejected, kept?}  finish a review: undo the rejected changes, accept the rest
     localcut app context [--cut C]   < {…}         write work/app/context.json (what the user is looking at)
     localcut app waveform --source FILE           audio peaks for the timeline (cached in work/app/waveforms/)
     (serve also: covers / set_cover — the cover images in covers/ and the chosen one, see covers.py)
@@ -17,7 +17,7 @@
                                                   It also answers: history, restore, settings, set_settings (including output defaults),
                                                   inspect / create (new project from a folder), styles,
                                                   style_preview / style_set / style_save_card / style_duplicate.
-    localcut app ingest  --edit-dir D             prepare the footage, progress in work/app/prep.json (the app
+    localcut app ingest [--check | --auto | --cancel] --edit-dir D             prepare the footage, progress in work/app/prep.json (the app
                                                   starts this as a detached process, so it survives quitting)
 
 Review: the app keeps the last cut list the user approved (work/app/accepted-<cut>.json). Anything that changes
@@ -27,6 +27,9 @@ the cut list outside the app — e.g. the agent (Claude Code / Codex) editing cu
 
 The app never writes cut lists itself: it sends the whole segment list and this module validates, keeps
 history, plans, and answers with the new state. All times in "plan" are on the output timeline.
+save (optional origin: edit/undo/redo), restore and resolve record best-effort project-local
+feedback. Resolve distinguishes explicitly kept changes from passive retention. A plain save carries no information about intent.
+Notebook methods: insights (query, offset or current id), stories (optional name), taste (actions in taste.handle and the latest idle review for Preferences).
 """
 
 from __future__ import annotations
@@ -47,7 +50,7 @@ from pathlib import Path
 import yaml
 
 from . import config as C
-from . import cutdiff
+from . import cutdiff, feedback
 from . import planner
 from .layout import DEFAULT_CUT, Layout, check_cut_name, find_edit_dir
 
@@ -413,10 +416,12 @@ def write_cut(L: Layout, cut: str, data: dict, note: str = "edited in the localc
 def save(L: Layout, cut: str, body: dict) -> dict:
     """The user's own edit in the app: write it and treat it as approved."""
     data = _load_cut(L, cut)
+    previous = data.get("segments") or []
     data["segments"] = _validate(body.get("segments"))
     write_cut(L, cut, data)
     if not body.get("keep_review"):
         set_baseline(L, cut, data["segments"])
+        feedback.record(L, cut, previous, data["segments"], origin=body.get("origin", "save"))
     return state(L, cut, data, write_plan=True)
 
 
@@ -424,11 +429,14 @@ def resolve(L: Layout, cut: str, body: dict) -> dict:
     """Finish a review: undo the rejected changes, accept the rest; the result becomes the new baseline."""
     data = _load_cut(L, cut)
     segs = data.get("segments") or []
-    result = cutdiff.resolve(baseline(L, cut, segs), segs, body.get("rejected") or [])
+    base = baseline(L, cut, segs)
+    rejected = body.get("rejected") or []
+    result = cutdiff.resolve(base, segs, rejected)
     data["segments"] = _validate(result)
     if result != segs:
         write_cut(L, cut, data, note="review finished in the localcut app")
     set_baseline(L, cut, data["segments"])
+    feedback.record(L, cut, base, segs, rejected=rejected, kept=body.get("kept"), result=data["segments"])
     return state(L, cut, data, write_plan=True)
 
 
@@ -455,7 +463,7 @@ def restore(L: Layout, cut: str, body: dict) -> dict:
         raise ValueError("bad version id")
     f = L.tmp / "cut-history" / name
     data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-    return save(L, cut, {"segments": data.get("segments") or []})
+    return save(L, cut, {"segments": data.get("segments") or [], "origin": "restore"})
 
 
 def write_context(L: Layout, cut: str, body: dict) -> dict:
@@ -585,85 +593,220 @@ def create_project(body: dict) -> dict:
             set_baseline(L, DEFAULT_CUT, segs)
             (L.app_state).mkdir(parents=True, exist_ok=True)       # lets `status --brief` tell "untouched assembly"
             (L.app_state / "assembly.json").write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
+    if body.get("prepare") is False and not (L.app_state / "prep.json").exists():
+        L.app_state.mkdir(parents=True, exist_ok=True)
+        _write_prep(L, dict(stage="skipped", state="skipped", done=0, total=0, fraction=0, eta_s=0))
     return {"edit_dir": str(edit)}
 
 
-def ingest_with_progress(L: Layout) -> None:
-    """Prepare footage (speech → text, shots → frames, reading views), printing one JSON progress line per step:
+@contextlib.contextmanager
+def preparation_lock(L: Layout):
+    """One active app or CLI ingest per project. The OS releases this on exit."""
+    import fcntl
+    if not L.project_toml.is_file() or L.app_state.resolve() != L.app_state:
+        raise SystemExit("expected a project with local app state")
+    L.app_state.mkdir(parents=True, exist_ok=True)
+    fd = os.open(L.app_state / "prep.lock", os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Preparation already running for this project")
+        yield
+    finally:
+        os.close(fd)
+
+
+def _write_prep(L: Layout, status: dict) -> None:
+    with tempfile.TemporaryDirectory(dir=L.app_state) as folder:
+        tmp = Path(folder) / "prep.json"
+        tmp.write_text(json.dumps({**status, "updated": time.time()}), encoding="utf-8")
+        os.replace(tmp, L.app_state / "prep.json")
+
+
+def request_cancel(L: Layout, expected_run: str | None = None) -> bool:
+    """Signal only a run-specific marker. Never send a signal to a PID from a project file."""
+    if L.app_state.resolve() != L.app_state:
+        return False
+    try:
+        status = json.loads((L.app_state / "prep.json").read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(status, dict):
+        return False
+    run = status.get("run")
+    if expected_run is not None and expected_run != run:
+        return False
+    if status.get("state") != "running" or not isinstance(run, str) or not re.fullmatch("[0-9a-f]{32}", run):
+        return False
+    with contextlib.suppress(FileExistsError):
+        (L.app_state / f"cancel-{run}").touch(exist_ok=False)
+    return True
+
+
+def check_preparation(L: Layout) -> dict:
+    """Reconcile queued local work without starting a decoder or a model."""
+    from . import maintenance
+    try:
+        with preparation_lock(L):
+            return maintenance.check_locked(L)
+    except SystemExit as exc:
+        return dict(action="running" if "already running" in str(exc) else "unavailable", pending=0)
+    except (OSError, ValueError, TypeError):
+        return dict(action="unavailable", pending=0)
+
+
+def supervise_ingest(L: Layout, *, automatic=False) -> None:
+    """Own the worker group so cancellation stops its decoders too, even during long probes."""
+    import signal
+    import uuid
+    with preparation_lock(L):
+        if automatic:
+            from . import maintenance
+            if maintenance.check_locked(L)["action"] != "prepare":
+                return
+        run = uuid.uuid4().hex
+        marker = L.app_state / f"cancel-{run}"
+        status = dict(stage="start", state="running", run=run, pid=os.getpid(), fraction=0,
+                      eta_s=0, file=None, done=0, total=0, note=None, warnings=[], audio_failed=0)
+        _write_prep(L, status)
+        cmd = [sys.executable, "-P", "-m", "localcut.cli", "app", "ingest", "--edit-dir", str(L.edit)]
+        env = {**os.environ, "LOCALCUT_PREP_RUN": run}
+        if automatic:
+            cmd.append("--auto")
+            env["HF_HUB_OFFLINE"] = "1"
+        with subprocess.Popen(cmd, start_new_session=True, env=env) as worker:
+            while True:
+                try:
+                    code = worker.wait(timeout=.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if marker.exists():
+                        # The worker is our unreaped child. Its own session excludes the GUI and caller.
+                        with contextlib.suppress(ProcessLookupError):
+                            os.killpg(worker.pid, signal.SIGTERM)
+                        try:
+                            code = worker.wait(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            os.killpg(worker.pid, signal.SIGKILL)
+                            code = worker.wait()
+                        break
+        if code:
+            state = "cancelled" if marker.exists() else "incomplete"
+            _write_prep(L, {**status, "stage": state, "state": state, "note": f"Preparation {state}"})
+        marker.unlink(missing_ok=True)
+        if code:
+            raise SystemExit(1)
+
+
+def ingest_with_progress(L: Layout, *, automatic=False) -> None:
+    """Prepare footage (speech → text, shots → frames, sound maps, reading views), printing one JSON progress line per step:
     {"stage", "file", "done", "total", "fraction", "eta_s"}. Cached work is skipped, so it can be re-run."""
-    from . import pack, scenes, transcribe
+    from . import maintenance, moments, scenes, transcribe
     from . import project as P
     cfg = C.load(L.edit)
-    C.activate_tools(cfg)
-    transcribe.configure(cfg["asr"])
+    tools = C.load(None) if automatic else cfg
+    C.activate_tools(tools)
+    transcribe.configure(tools["asr"])
     vd = C.videos_dir(cfg, L.edit)
     videos = sorted(p for p in vd.iterdir() if p.is_file() and p.suffix.lower() in P.VIDEO_EXTS)
-    durs = {v: max(1.0, x["duration"]) for v, x in zip(videos, _probe_many(videos))}
+    L.app_state.mkdir(parents=True, exist_ok=True)
+    queue = maintenance.reconcile(L, retry_audio=not automatic)
+    jobs = queue.get("jobs", {})
+    todo = [v for v in videos if v.name in jobs]
+    failed_audio = []
+
+    def defer_until_changed():
+        _write_prep(L, dict(stage="incomplete", state="incomplete", run=os.environ.get("LOCALCUT_PREP_RUN"),
+                            fraction=0, done=0, total=len(todo), eta_s=0, warnings=[],
+                            waiting_for=maintenance.fingerprint(queue),
+                            note="Waiting for readable footage. Retry manually or finish copying the files."))
+
+    try:
+        probes = _probe_many(todo)
+        if automatic and any(info["duration"] <= 0 or not v.stat().st_size for v, info in zip(todo, probes)):
+            return defer_until_changed()
+        maintenance.reconcile(L, expected=queue, retry_audio=not automatic)
+    except (FileNotFoundError, maintenance.FootageChanging):
+        if automatic:
+            return defer_until_changed()
+        raise
+    durs = {v: max(1.0, x["duration"]) for v, x in zip(todo, probes)}
     total_media = sum(durs.values())
-    # measured on Apple Silicon: speech ≈ 4 s per minute of audio, shots ≈ 1/3 of real time
-    w_tr, w_sc = 4 / 60, 1 / 3
-    budget = total_media * (w_tr + w_sc) + 5
-    done_s = 0.0          # all finished work, including what earlier runs did (shown as progress)
-    done_now = 0.0        # work done by this run (used for the time estimate)
+    # Measured on Apple Silicon. Only charge the stages that need actual work.
+    weights = {"speech": 4 / 60, "shots": 1 / 3, "audio": 1 / 60}
+    budget = sum(durs[v] * weights[job] for v in todo for job in jobs[v.name]) + 5
+    done_s = 0.0
     started = time.time()
 
     smooth = {"eta": None}
 
-    prep_file = L.app_state / "prep.json"
-    prep_file.parent.mkdir(parents=True, exist_ok=True)
+    warnings = []
+    audio_failed = 0
 
     def emit(stage, file=None, done=0, total=0, note=None):
         frac = min(0.999, done_s / budget) if stage != "done" else 1.0
         elapsed = time.time() - started
         left = max(0.0, budget - done_s)
-        raw = left * (elapsed / done_now) if done_now > 1 else left
+        raw = left * (elapsed / done_s) if done_s > 1 else left
         prev = smooth["eta"]
         # smoothed, and never jumping up by much: a countdown people can trust
-        eta = 0 if stage == "done" else (raw if prev is None else min(prev + 5, 0.6 * prev + 0.4 * raw))
+        eta = 0 if stage in ("done", "incomplete") else (raw if prev is None else min(prev + 5, 0.6 * prev + 0.4 * raw))
         smooth["eta"] = eta
         line = {"stage": stage, "file": file, "done": done, "total": total, "fraction": round(frac, 4),
                 "eta_s": round(max(0, eta)), "note": note}
         print(json.dumps(line, ensure_ascii=False), flush=True)
-        if stage != "warning":     # the shared status (read by `localcut status --brief`, i.e. by Claude)
-            tmp = prep_file.with_suffix(".tmp")
-            tmp.write_text(json.dumps({**line, "state": "done" if stage == "done" else "running", "pid": os.getpid(),
-                                       "videos": len(videos), "updated": time.time()}), encoding="utf-8")
-            os.replace(tmp, prep_file)
+        if stage == "warning":
+            warnings.append(f"{file}: {note}" if file else note)
+        else:
+            state = stage if stage in ("done", "incomplete") else "running"
+            _write_prep(L, {**line, "state": state, "pid": os.getpid(), "videos": len(videos),
+                            "warnings": warnings[:10], "audio_failed": audio_failed,
+                            "run": os.environ.get("LOCALCUT_PREP_RUN")})
 
     base = L.analysis_root
-    emit("start", total=len(videos), note=f"{len(videos)} videos, {total_media / 60:.0f} min of footage")
-    for k, v in enumerate(videos):
-        emit("speech", v.name, k, len(videos))
-        cached = transcribe.transcript_path(base, v).exists()
+    emit("start", total=len(todo), note=f"{len(todo)} videos to update, {total_media / 60:.0f} min of footage")
+    if len({v.stem.casefold() for v in videos}) != len(videos):
+        emit("incomplete", note="Two clips share a base name. Use distinct names in your working copy before preparing.")
+        return
+    for stage, weight in weights.items():
+        batch = [v for v in todo if stage in jobs[v.name]]
+        for k, v in enumerate(batch):
+            emit(stage, v.name, k, len(batch))
+            try:
+                if stage == "speech":
+                    transcribe.transcribe_one(v, base, verbose=False)
+                elif stage == "shots":
+                    scenes.process_video(v, base, "adaptive", None, 0.6, 3)
+                else:
+                    _, warning = moments.prepare_audio(L, v)
+                    if warning:
+                        failed_audio.append(v.name)
+                        audio_failed += 1
+                        emit("warning", None, k, len(batch), note=warning)
+            except Exception as e:  # noqa: BLE001 — one bad file mustn't stop the rest
+                emit("warning", v.name, k, len(batch), note=f"{stage}: {e}")
+            done_s += durs[v] * weight
+        emit(stage, None, len(batch), len(batch))
+    packed = False
+    if queue.get("reading") or not automatic:
+        emit("reading", None, 0, 1)
         try:
-            transcribe.transcribe_one(v, base, verbose=False)
-        except Exception as e:                                      # noqa: BLE001 — one bad file mustn't stop the rest
-            emit("warning", v.name, k, len(videos), note=f"couldn't transcribe: {e}")
-        done_s += durs[v] * w_tr
-        done_now += 0 if cached else durs[v] * w_tr
-    emit("speech", None, len(videos), len(videos))
-    for k, v in enumerate(videos):
-        emit("shots", v.name, k, len(videos))
-        cached = (base / "scenes" / f"{v.stem}.json").exists()
-        try:
-            if not cached:
-                scenes.process_video(v, base, "adaptive", None, 0.6, 3)
-        except Exception as e:                                      # noqa: BLE001
-            emit("warning", v.name, k, len(videos), note=f"couldn't detect shots: {e}")
-        done_s += durs[v] * w_sc
-        done_now += 0 if cached else durs[v] * w_sc
-    emit("shots", None, len(videos), len(videos))
-    emit("reading", None, 0, 1)
-    scenes.pack_scenes(base)
-    try:
-        pack.main(["--edit-dir", str(L.edit)])
-    except SystemExit:
-        pass
-    emit("done", None, 1, 1, note="ready")
+            maintenance.pack_active(L, videos)
+            packed = True
+        except SystemExit as exc:
+            emit("warning", note=str(exc))
+    remaining = maintenance.reconcile(L, failed_audio=failed_audio, packed=packed)
+    if automatic and remaining.get("revisions") != queue.get("revisions"):
+        return defer_until_changed()
+    if remaining["action"] != "ready" or len(warnings) > audio_failed:
+        emit("incomplete", note="Some footage could not be prepared. Check the log and retry.")
+        return
+    emit("done", None, 1, 1, note=f"Ready, {audio_failed} sound scans unavailable" if audio_failed else "ready")
     if os.environ.get("LOCALCUT_NOTIFY"):               # the app may be closed: tell the user with a system notice
-        title = L.edit.parent.name.replace('"', "'")
+        title = json.dumps(L.edit.parent.name, ensure_ascii=False)
         subprocess.run(["osascript", "-e", f'display notification "Footage is ready to edit." with title "localcut" '
-                                           f'subtitle "{title}" sound name "Glass"'], capture_output=True)
+                                           f'subtitle {title} sound name "Glass"'], capture_output=True)
 
 
 # ---------------------------------------------------------------- project settings
@@ -983,6 +1126,24 @@ def _dispatch(method: str, a: dict):
         raise ValueError(f"not a localcut project: {L.edit}")
     cut = check_cut_name(a["cut"]) if a.get("cut") else (L.cut_names() or [DEFAULT_CUT])[0]
     body = a.get("body") or {}
+    if method == "taste":
+        from . import reflection, taste
+        result = taste.handle(L, body)
+        if result.get("recording"):
+            result["review"] = reflection.notebook(L)
+        return result
+    if method == "stories":
+        from . import story
+        return story.show(L, body["name"]) if body.get("name") else story.list_stories(L)
+    if method == "insights":
+        from . import insights
+        if body.get("id"):
+            row = insights.lookup(L, [body["id"]]).get(body["id"])
+            if not row or row["stale"]:
+                raise ValueError("This observation or source changed. Refresh the notebook.")
+            return row
+        return insights.search(L, query=body.get("query", ""), limit=40, offset=int(body.get("offset", 0)),
+                               include_stale=True)
     if method == "state":
         return state(L, cut)
     if method == "save":
@@ -1014,7 +1175,7 @@ def _dispatch(method: str, a: dict):
     raise ValueError(f"unknown method {method!r}")
 
 
-HEAVY = {"waveform", "inspect", "style_preview"}      # decode media: their own lane
+HEAVY = {"taste", "insights", "stories", "waveform", "inspect", "style_preview"}      # decode media: their own lane
 LIGHT = {"projects", "renders", "styles"}             # quick look-ups: never queue behind heavy work      # may touch many files / decode audio: never block edits
 
 
@@ -1085,12 +1246,27 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--edit-dir", type=Path, default=None)
     ap.add_argument("--cut", default=None)
     ap.add_argument("--source", default=None)
+    ap.add_argument("--run", help="only stop this preparation run (from prep.json)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="reconcile the local preparation queue without decoding")
+    mode.add_argument("--auto", action="store_true", help="only prepare missing work, respecting pause and skip")
+    mode.add_argument("--cancel", action="store_true", help="request cancellation of this project’s app ingest")
     args = ap.parse_args(argv)
+    if args.run and not args.cancel:
+        ap.error("--run requires --cancel")
+    if (args.auto or args.check or args.cancel) and args.cmd != "ingest":
+        ap.error("--auto, --check and --cancel require ingest")
     if args.cmd == "serve":
         return serve()
     if args.cmd == "ingest":
         import contextlib
         L = Layout(args.edit_dir.resolve() if args.edit_dir else find_edit_dir(Path.cwd()))
+        if args.check:
+            return _out(check_preparation(L))
+        if args.cancel:
+            return _out({"requested": request_cancel(L, args.run)})
+        if not os.environ.get("LOCALCUT_PREP_RUN"):
+            return supervise_ingest(L, automatic=args.auto)
         real = sys.stdout
         # progress lines go to stdout; anything the analysis tools print goes to stderr
         class Progress:
@@ -1104,8 +1280,11 @@ def main(argv: list[str] | None = None) -> None:
             k.setdefault("file", sys.stderr)
             return _print(*a, **k)
         builtins.print = progress_print
-        with contextlib.redirect_stdout(Progress()):
-            ingest_with_progress(L)
+        try:
+            with contextlib.redirect_stdout(Progress()):
+                ingest_with_progress(L, automatic=args.auto)
+        finally:
+            builtins.print = _print
         return
     try:
         if args.cmd == "projects":

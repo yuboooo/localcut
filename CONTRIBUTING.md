@@ -41,6 +41,25 @@ window snapshots into `<dir>`. Add one mode: `LOCALCUT_SELFTEST_READONLY` (never
 none, it loads the film, draws on a frame and stops. The modes live in `Debug.selftest` (`LocalcutApp.swift`);
 add one when you add an app feature an agent should be able to check.
 
+Use `LOCALCUT_SELFTEST_MAINTENANCE=1` on a disposable existing project with local clips. Check the
+trace on two opens, compare cut and cache checksums, and verify a stopped project stays paused.
+Check Preferences with an empty result and an outdated review. Self-tests never start the independent reviewer. Use isolated CLI fixtures for approval, cancellation,
+anonymization, stale output and budget tests. Do not send test data to a live provider.
+
+For preparation, run `LOCALCUT_SELFTEST_NEWPROJECT=1` on a throwaway folder of sample clips.
+Use `LOCALCUT_SELFTEST_NOPREP=1` to test opt-out or `LOCALCUT_SELFTEST_STOPPREP=1` with a sufficiently
+long clip to exercise stop and retry. The new-project test disables live agents and checks both composer
+message shapes without sending requests. Use a separate `LOCALCUT_HOME` for every test.
+
+Use `LOCALCUT_SELFTEST_PREP_REVIEW=1` on a disposable cut with two pending changes to check that preparation refresh preserves both review decisions.
+
+For the Editing Notebook use `LOCALCUT_SELFTEST_NOTEBOOK=Observations`, `Stories`, `Preferences`,
+`Review` or `Playback` with the selftest variables above and an isolated `LOCALCUT_HOME`. Seed a suggestion
+for Review and a local observation for Playback. The latter seeks without playing audio.
+
+When changing inspection or feedback, test missing streams, relocated media caches and reversals.
+Keep generated extracts private and exclude all personal examples from fixtures.
+
 ## Ground rules (please keep these)
 1. **Local-first, privacy-first.** No code path may upload footage, audio, transcripts or frames. New network
    access (model downloads, music) must be explicit, documented, and asked of the user by the agent.
