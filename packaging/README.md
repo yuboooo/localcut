@@ -8,6 +8,10 @@ uv pip compile pyproject.toml --python-version 3.12.12 --python-platform aarch64
 
 Write release notes in short paragraphs separated by a blank line. Put a short heading on the first line of each paragraph and its detail below. The generator escapes the text for older Sparkle windows. The native update panel and offline highlights share the same content.
 
+## Local isolation check
+
+Both preview and beta runs of `packaging/check-local.sh` require the host ffmpeg-full command to run, then deny the staged app and its children read access to /opt/homebrew and /usr/local using sandbox-exec. The check fails if the host command remains accessible. It exercises subtitle rendering, H.264 encoding, probing, zscale and app startup before creating the image. Missing sandbox support or a failed check stops the build. This test stays on the local Mac. Keep the separate clean-install and upgrade checks for distribution.
+
 ## Media tools
 
 The DMG includes the full ffmpeg-full programs and their native dependencies. Optional data such as OCR language files, Whisper weights and external plugins remains separate. Source users still install ffmpeg-full themselves. The tools use bundle-relative library paths. Keep any runtime-loaded libraries such as SDL3 in the dependency set. Verify the installed programs on a clean Mac without Homebrew.

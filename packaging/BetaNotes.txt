@@ -1,5 +1,5 @@
-A clearer update window
-See what changed, compare versions and check the download size before you install.
+Full FFmpeg included
+LocalCut now includes ffmpeg, ffprobe and ffplay. Use subtitles, HDR tools and video analysis without installing Homebrew.
 
-Progress you can follow
-Track the download, cancel it if needed and choose when to restart. Your update preference stays the same.
+Your existing setup
+Keep your current agent and models. LocalCut uses the bundled tools by default and respects a custom FFmpeg directory.

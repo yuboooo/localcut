@@ -15,6 +15,7 @@ git archive "$sha" | tar -xf - -C "$tmp"
     cd "$tmp"
     unset SPARKLE_PUBLIC_KEY SPARKLE_PRIVATE_KEY APPLE_P12_BASE64 APPLE_P12_PASSWORD \
         APPLE_AUTH_KEY_BASE64 APPLE_ISSUER_ID APPLE_KEY_ID
+    export LOCALCUT_ISOLATE_MEDIA=1
     unset LOCALCUT_BETA
     if [[ $# == 0 ]]; then
         packaging/build.sh
