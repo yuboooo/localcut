@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>LocalCut</title><item><title>LocalCut 0.7.0-beta.1</title><description>LocalCut for Apple Silicon now includes the film engine, Python runtime, command-line tools and agent skill. This beta checks a separate Sparkle feed at launch. Use Software Update to choose automatic installation or manual checks.
+
+Requires macOS 26 or later, FFmpeg with full codec support and Claude Code or Codex CLI. Speech models download separately. This test build has no Apple Developer ID signature or notarization. macOS may block it. Switch to the stable channel manually when a signed release becomes available.
+</description><sparkle:version>0.7.0b1</sparkle:version><sparkle:shortVersionString>0.7.0-beta.1</sparkle:shortVersionString><sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion><enclosure url="https://github.com/yuboooo/localcut/releases/download/v0.7.0-beta.1/LocalCut-0.7.0-beta.1-arm64.dmg" type="application/octet-stream" length="274110142" sparkle:edSignature="2dm/jusXTdPwSjZcaIhYgIZ5/rJk5swWv2souPqNbtyxz3rsN76pnvAFuXwF9vhFsK4iUIYhk22hvCrhf2IrDA=="></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: DE+5d+QdGhXjb6eeXfBXv3wfomAFepQd4cCAlhAuN4QK8dOfOmBOlgts/XpBNyVgXdM8rnAmK4ee6C8cYXr2CA==
+length: 1494
+-->
