@@ -1,11 +1,15 @@
-"""Generate a single stable Sparkle item. Sign the final XML separately."""
+"""Generate a single stable or beta Sparkle item. Sign the final XML separately."""
 from pathlib import Path
 import re
 import sys
 import xml.etree.ElementTree as ET
 
 image, signature, version = sys.argv[1:]
-assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-beta\.([1-9]\d{0,2}))?", version)
+if not match:
+    raise ValueError(version)
+base_version, beta = match.groups()
+build = f"{base_version}b{beta}" if beta else version
 path = Path(image)
 assert path.name == f"LocalCut-{version}-arm64.dmg"
 base = "https://github.com/yuboooo/localcut/releases"
@@ -16,9 +20,10 @@ channel = ET.SubElement(rss, "channel")
 ET.SubElement(channel, "title").text = "LocalCut"
 item = ET.SubElement(channel, "item")
 ET.SubElement(item, "title").text = f"LocalCut {version}"
-ET.SubElement(item, "description").text = Path("app/Resources/WhatsNew.txt").read_text()
-for field in ("version", "shortVersionString"):
-    ET.SubElement(item, f"{{{ns}}}{field}").text = version
+notes = Path("packaging/BetaNotes.txt" if beta else "app/Resources/WhatsNew.txt")
+ET.SubElement(item, "description").text = notes.read_text()
+ET.SubElement(item, f"{{{ns}}}version").text = build
+ET.SubElement(item, f"{{{ns}}}shortVersionString").text = version
 ET.SubElement(item, f"{{{ns}}}minimumSystemVersion").text = "26.0"
 ET.SubElement(item, "enclosure", {
     "url": f"{base}/download/v{version}/{path.name}",

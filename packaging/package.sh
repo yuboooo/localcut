@@ -28,7 +28,21 @@ seal() {
     codesign --force --timestamp --options runtime --sign "$identity" "$@"
 }
 
+key_args=(-f "$tmp/key")
+if [[ "$version" == *-beta.* ]]; then
+    [[ "${1:-preview}" == beta ]]
+else
+    [[ "${1:-preview}" != beta ]]
+fi
 case "${1:-preview}" in
+beta)
+    [[ ! -f "$tools/test-key" ]]
+    key_args=(--account dev.localcut.beta)
+    public=$("$tools/bin/generate_keys" --account dev.localcut.beta -p)
+    [[ "$public" == "$(cat packaging/beta-public.txt)" ]]
+    [[ "$(plutil -extract SUFeedURL raw "$app/Contents/Info.plist")" == https://raw.githubusercontent.com/yuboooo/localcut/beta-feed/appcast.xml ]]
+    codesign --force --sign - "$app"
+    ;;
 release)
     [[ "$GITHUB_ACTIONS" == true && "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
     [[ ! -f "$tools/test-key" ]]
@@ -72,7 +86,10 @@ preview)
     ;;
 *) exit 2 ;;
 esac
-[[ $(swift packaging/public.swift "$tmp/key") == "$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")" ]]
+if [[ "${1:-preview}" != beta ]]; then
+    public=$(swift packaging/public.swift "$tmp/key")
+fi
+[[ "$public" == "$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")" ]]
 stage="$tmp/Disk Image"
 mkdir "$stage"
 ditto "$app" "$stage/localcut.app"
@@ -87,8 +104,8 @@ if [[ "${1:-preview}" == release ]]; then
     spctl --assess --type open --context context:primary-signature "$dmg"
 fi
 hdiutil verify "$dmg"
-sig=$("$sign" -p -f "$tmp/key" "$dmg")
-"$sign" --verify -f "$tmp/key" "$dmg" "$sig"
+sig=$("$sign" -p "${key_args[@]}" "$dmg")
+"$sign" --verify "${key_args[@]}" "$dmg" "$sig"
 python3 packaging/feed.py "$dmg" "$sig" "$version"
-"$sign" -f "$tmp/key" "$feed"
-"$sign" --verify -f "$tmp/key" "$feed"
+"$sign" "${key_args[@]}" "$feed"
+"$sign" --verify "${key_args[@]}" "$feed"

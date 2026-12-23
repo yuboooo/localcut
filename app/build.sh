@@ -33,6 +33,15 @@ cp ../THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
 } > "$APP/Contents/Resources/Credits.html"
 VERSION=$(awk -F'"' '/^version = / {print $2; exit}' ../pyproject.toml)
 [[ -n "$VERSION" ]] || exit 1
+BUILD="$VERSION"
+FEED=https://github.com/yuboooo/localcut/releases/latest/download/appcast.xml
+if [[ -n "${LOCALCUT_BETA:-}" ]]; then
+  [[ -n "$LOCALCUT_SPARKLE_DIR" && "$LOCALCUT_BETA" == <1-255> ]] || exit 1
+  BUILD="${VERSION}b${LOCALCUT_BETA}"
+  VERSION="$VERSION-beta.$LOCALCUT_BETA"
+  FEED=https://raw.githubusercontent.com/yuboooo/localcut/beta-feed/appcast.xml
+  cp ../packaging/BetaNotes.txt "$APP/Contents/Resources/WhatsNew.txt"
+fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -44,7 +53,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -56,7 +65,7 @@ if [[ -n "${LOCALCUT_SPARKLE_DIR:-}" ]]; then
   ditto "$LOCALCUT_SPARKLE_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
   cp "$LOCALCUT_SPARKLE_DIR/LICENSE" "$APP/Contents/Resources/Sparkle-LICENSE.txt"
   plist="$APP/Contents/Info.plist"
-  plutil -insert SUFeedURL -string https://github.com/yuboooo/localcut/releases/latest/download/appcast.xml "$plist"
+  plutil -insert SUFeedURL -string "$FEED" "$plist"
   plutil -insert SUPublicEDKey -string "${SPARKLE_PUBLIC_KEY:?}" "$plist"
   plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
   plutil -insert SUAllowsAutomaticUpdates -bool YES "$plist"
