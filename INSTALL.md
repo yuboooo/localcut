@@ -2,6 +2,8 @@
 
 ## Prebuilt Mac app (when a signed DMG is available)
 
+For packaged updates, review the version and size, then choose Install Update. You can cancel the download before extraction starts. Finish active work before choosing Restart & Install. Change automatic installation only under Software Update. Older clients display the previous window until they upgrade.
+
 Use **Help → Check Setup…** to diagnose missing tools. After installing dependencies, choose Check Again. Restart the app if your shell search path changed. The agent check detects commands only. Speech recognition and subtitle timing are checked separately. Ready requires tokenizer files and complete local weight files. Missing models download on first transcription. If a download is incomplete, reconnect and retry before going offline. This file check does not run inference.
 
 Use Apple Silicon and macOS 26 or later. Install FFmpeg with `brew install ffmpeg-full` and sign in to Claude Code or Codex CLI. Allow space for speech models (about 6 GB downloaded on first use). Full Xcode, uv and a separate Python installation are unnecessary for this app.

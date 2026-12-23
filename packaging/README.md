@@ -6,6 +6,8 @@ Run `packaging/check-local.sh` from a clean Apple Silicon checkout with macOS 26
 uv pip compile pyproject.toml --python-version 3.12.12 --python-platform aarch64-apple-darwin --generate-hashes --no-annotate --no-header -o packaging/requirements.lock
 ```
 
+Write release notes in short paragraphs separated by a blank line. Put a short heading on the first line of each paragraph and its detail below. The generator escapes the text for older Sparkle windows. The native update panel and offline highlights share the same content.
+
 ## One-time production setup
 
 Restrict the GitHub Actions **release** environment to protected main. Store these as environment secrets. Use single-line base64 for binary files (`base64 -i FILE | tr -d '\n'`). Do not commit keys, put them in logs or share them in issues.

@@ -1,3 +1,5 @@
-LocalCut is now available as a precompiled Apple Silicon app. The disk image includes the film engine, Python runtime and agent tools.
+LocalCut for Apple Silicon
+The disk image includes the film engine, Python runtime and agent tools.
 
-In the packaged app, Sparkle handles signed updates. Choose Check for Updates or change your preferences under Software Update. Source installations keep their existing updater.
+Updates on your terms
+Review changes, follow download progress and decide when to restart. Change your preference under Software Update.

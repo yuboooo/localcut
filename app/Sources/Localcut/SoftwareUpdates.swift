@@ -97,7 +97,8 @@ final class SoftwareUpdates: ObservableObject {
     #if LOCALCUT_DMG
     static let shared = SoftwareUpdates()
     private let restartGuard = RestartGuard()
-    private lazy var sparkle = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: restartGuard, userDriverDelegate: nil)
+    private lazy var driver = UpdateDriver(hostBundle: .main, delegate: nil)
+    private lazy var updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: restartGuard)
     private var started = false
     private var checkObserver: NSKeyValueObservation?
     var shouldLaunch: Bool { true }
@@ -134,52 +135,62 @@ final class SoftwareUpdates: ObservableObject {
         return "Last checked: " + lastCheck.formatted(date: .abbreviated, time: .shortened)
     }
 
+    private lazy var highlights = UpdateWindow()
+
     func whatsNew() {
-        let alert = NSAlert()
-        alert.messageText = "What’s New in localcut " + version
-        if let url = Bundle.main.url(forResource: "WhatsNew", withExtension: "txt"),
-           let notes = try? String(contentsOf: url, encoding: .utf8) {
-            alert.informativeText = notes
-        }
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Release Notes ↗")
-        if alert.runModal() == .alertSecondButtonReturn,
-           let url = URL(string: "https://github.com/yuboooo/localcut/releases/tag/v" + version) {
-            NSWorkspace.shared.open(url)
-        }
+        let url = Bundle.main.url(forResource: "WhatsNew", withExtension: "txt")
+        let text = url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        let notes = ReleaseNote.read(text)
+        let done = { NSApp.stopModal() }
+        let tag = version
+        let view = UpdatePanel(title: "What’s new", subtitle: "LocalCut " + tag,
+                               message: notes.isEmpty ? "See the release notes for details." : "",
+                               notes: notes,
+                               link: .init("Release Notes ↗") {
+                                   done()
+                                   if let link = URL(string: "https://github.com/yuboooo/localcut/releases/tag/v" + tag) {
+                                       NSWorkspace.shared.open(link)
+                                   }
+                               }, primary: .init("Continue", done))
+        highlights.present(view)
+        NSApp.runModal(for: highlights)
+        highlights.hide()
     }
 
     #if LOCALCUT_DMG
     func probe() {
-        guard sparkle.updater.feedURL?.scheme == "https",
+        guard updater.feedURL?.scheme == "https",
               FileManager.default.isExecutableFile(atPath: Backend.executable) else { exit(1) }
     }
 
     private func configureSparkle() {
-        let updater = sparkle.updater
         updater.automaticallyChecksForUpdates = mode != "manual"
         updater.automaticallyDownloadsUpdates = mode == "automatic"
     }
 
-    private func startSparkle() {
-        guard !started else { return }
-        started = true
+    private func startSparkle() -> Bool {
+        guard !started else { return true }
         configureSparkle()
-        sparkle.startUpdater()
-        checkObserver = sparkle.updater.observe(\.lastUpdateCheckDate, options: [.initial, .new]) { [weak self] _, _ in
-            Task { @MainActor in self?.lastCheck = self?.sparkle.updater.lastUpdateCheckDate }
+        do { try updater.start() } catch {
+            NSAlert(error: error).runModal()
+            return false
         }
+        started = true
+        checkObserver = updater.observe(\.lastUpdateCheckDate, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in self?.lastCheck = self?.updater.lastUpdateCheckDate }
+        }
+        return true
     }
 
     func launch(store: Store) async {
-        startSparkle()
+        guard startSparkle() else { return }
         let defaults = UserDefaults.standard
         let previous = defaults.string(forKey: "lastPackagedVersion")
         defaults.set(version, forKey: "lastPackagedVersion")
-        if mode != "manual", sparkle.updater.canCheckForUpdates {
-            sparkle.updater.checkForUpdatesInBackground()
-        }
         if let previous, previous != version { whatsNew() }
+        if mode != "manual", updater.canCheckForUpdates {
+            updater.checkForUpdatesInBackground()
+        }
         if !defaults.bool(forKey: "didShowSetupV1"), store.newProject == nil {
             store.showSetup = true
             defaults.set(true, forKey: "didShowSetupV1")
@@ -187,8 +198,8 @@ final class SoftwareUpdates: ObservableObject {
     }
 
     func check(startup: Bool) async {
-        startSparkle()
-        sparkle.checkForUpdates(nil)
+        guard startSparkle() else { return }
+        updater.checkForUpdates()
     }
     #else
     private var interacted = false
@@ -291,11 +302,9 @@ struct UpdateProgress: View {
     @ObservedObject var updates: SoftwareUpdates
     var body: some View {
         VStack(spacing: 14) {
-            Text("Updating localcut to " + updates.target).font(.title2.bold())
-            ProgressView().progressViewStyle(.linear).frame(width: 320)
-            Text(updates.stage + "…").font(.headline)
-            Text("This may take a few minutes. Your project will open after restart.")
-                .foregroundStyle(.secondary)
+            UpdatePanel(title: "Updating LocalCut", subtitle: updates.target,
+                        message: updates.stage + "…", working: true,
+                        caption: "Your project will reopen after the update.")
         }
     }
 }
