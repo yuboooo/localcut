@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>LocalCut</title><item><title>LocalCut 0.7.0-beta.3</title><description>LocalCut Setup now checks the actual speech recognition and subtitle timing files separately. Open Help → Check Setup… to see which models are ready offline, missing or incomplete.
-
-LocalCut asks before installing updates by default. Previous automatic installations switch to Ask Before Installing once. Manual checks stay manual. You can opt back in under Software Update.
-
-This Apple Silicon beta requires macOS 26 or later. It has no Apple Developer ID signature or notarization.
-</description><sparkle:version>0.7.0b3</sparkle:version><sparkle:shortVersionString>0.7.0-beta.3</sparkle:shortVersionString><sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion><enclosure url="https://github.com/yuboooo/localcut/releases/download/v0.7.0-beta.3/LocalCut-0.7.0-beta.3-arm64.dmg" type="application/octet-stream" length="274057997" sparkle:edSignature="ESFQPzeq1xFIm4Fvin86w9olu6ypiS2XCTn+cLxxWjQlcNiNszEdwXbn5i8K9+OPzFEoo5DyAZNgZ/44m/17Cg=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: dSgRZaqHJQcpYX0fBylJMYUPpiDFYRgHnHVEobHnF+eSpqAz472XFTT5Pnw2v/lTaGSoQo9SrtttngKsatYOBg==
-length: 1457
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>LocalCut</title><item><title>LocalCut 0.7.0-beta.4</title><description>&lt;p&gt;&lt;strong&gt;A clearer update window&lt;/strong&gt;&lt;br&gt;See what changed, compare versions and check the download size before you install.&lt;/p&gt;&lt;p&gt;&lt;strong&gt;Progress you can follow&lt;/strong&gt;&lt;br&gt;Track the download, cancel it if needed and choose when to restart. Your update preference stays the same.&lt;/p&gt;&lt;p&gt;&lt;small&gt;Beta build · No Apple Developer ID signature or notarization&lt;/small&gt;&lt;/p&gt;</description><sparkle:version>0.7.0b4</sparkle:version><sparkle:shortVersionString>0.7.0-beta.4</sparkle:shortVersionString><sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion><enclosure url="https://github.com/yuboooo/localcut/releases/download/v0.7.0-beta.4/LocalCut-0.7.0-beta.4-arm64.dmg" type="application/octet-stream" length="274132801" sparkle:edSignature="HHwbN2+uIbaoct4874CfBf0jfcQ79NbZO1uffAH8w7yKsyqB65O8nCWEunyGmyWTvXTIHFpp2STZfwsjBWhNCA=="></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: zs0bX98wY/Nd4s6sK6+pJUT+fCr3Pvy6X+kni8JEW2YI+06d6H4lJ3mbR8VGkyaMYx5f7lzqgTUycXIz30EdAA==
+length: 1426
 -->
