@@ -9,6 +9,7 @@ roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P
 - [x] Keep one managed version after installed launch verification. Rebuild older releases on demand.
 - [x] Build and verify a standalone arm64 DMG and Sparkle feed locally on Apple Silicon.
 - [x] Show local dependency checks on first packaged launch and under Help.
+- [x] Check local speech weights and require fresh consent for automatic installs.
 - [ ] Sign and notarize the first production DMG and validate a live Sparkle upgrade.
 - [x] Separate project names from exports, restore the last version and scope story outlines.
 - [x] Keep preview and transport visible in narrow windows and reveal review details on demand.

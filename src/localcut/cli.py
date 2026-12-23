@@ -116,17 +116,14 @@ def doctor(_argv: list[str]) -> None:
         line(True, f"MLX device: {mx.default_device()}")
     except Exception as e:
         line(False, f"MLX not importable: {e}")
-    try:
-        from huggingface_hub import try_to_load_from_cache
-        for repo in (cfg["asr"]["model"], cfg["asr"]["aligner"]):
-            hit = try_to_load_from_cache(repo, "config.json")
-            if "--update" in _argv and not isinstance(hit, str):
-                print(f"  [optional] {repo} will download on first use")
-                continue
-            line(isinstance(hit, str), f"model cached: {repo}" + ("" if isinstance(hit, str) else
-                 " — downloads on first transcribe (or: hf download " + repo + ")"))
-    except Exception as e:
-        line(False, f"huggingface_hub: {e}")
+    from .speech_cache import model_status
+    for repo in (cfg["asr"]["model"], cfg["asr"]["aligner"]):
+        state = model_status(repo)
+        if "--update" in _argv and state != "ready":
+            print(f"  [optional] {repo}: {state}")
+            continue
+        line(state == "ready", f"model {repo}: {state}" + (
+            " — downloads on first transcription" if state == "missing" else ""))
     for mod in ("scenedetect", "cv2", "librosa", "jieba", "yaml"):
         try:
             importlib.import_module(mod)

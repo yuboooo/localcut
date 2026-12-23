@@ -1280,14 +1280,10 @@ def setup_status() -> dict:
         except (OSError, subprocess.SubprocessError):
             missing.append("a working FFmpeg installation")
     engine = C.engine_path(cfg)
-    try:
-        from huggingface_hub import try_to_load_from_cache
-        cached = all(isinstance(try_to_load_from_cache(cfg["asr"][k], "config.json"), str)
-                     for k in ("model", "aligner"))
-    except (ImportError, OSError, ValueError):
-        cached = None
+    from .speech_cache import model_status
+    speech = {k: model_status(cfg["asr"][k]) for k in ("model", "aligner")}
     return {"engine": bool(engine and os.access(engine, os.X_OK)),
-            "missing": missing, "cached": cached,
+            "missing": missing, "speech": speech, "cached": all(v == "ready" for v in speech.values()),
             "agents": [name for cmd, name in (("claude", "Claude Code"), ("codex", "Codex"))
                        if shutil.which(cmd)]}
 
