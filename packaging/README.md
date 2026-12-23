@@ -1,12 +1,22 @@
 # Apple Silicon distribution
 
-Run `packaging/check-local.sh` from a clean Apple Silicon checkout with macOS 26, Xcode and uv 0.11.8. It checks the current commit in a temporary directory and removes the preview files on exit. It builds the Swift app and engine, embeds Sparkle 2.11.0, CPython 3.12.12, pinned dependencies, presets and the agent skill, then moves a copy to a path with spaces, tests it and verifies a DMG and signed RSS feed. Preview keys are ephemeral. Never distribute these images. GitHub runs Linux tests and docs checks on pull requests and pushes to main. Mac distribution runs only on explicit dispatch. Leave publish unchecked for an optional hosted preview. A production run uses one Mac and repeats the smoke and signature checks on the actual release. Refresh the arm64 Python lock after dependency edits with:
+Run `packaging/check-local.sh` from a clean Apple Silicon checkout with macOS 26, Xcode, uv 0.11.8 and Homebrew ffmpeg-full (`brew install ffmpeg-full` on the build machine). It checks the current commit in a temporary directory and removes the preview files on exit. It builds the Swift app and engine, embeds Sparkle 2.11.0, CPython 3.12.12, pinned dependencies, presets and the agent skill, then moves a copy to a path with spaces, tests it and verifies a DMG and signed RSS feed. Preview keys are ephemeral. Never distribute these images. GitHub runs Linux tests and docs checks on pull requests and pushes to main. Mac distribution runs only on explicit dispatch. Leave publish unchecked for an optional hosted preview. A production run uses one Mac and repeats the smoke and signature checks on the actual release. Refresh the arm64 Python lock after dependency edits with:
 
 ```sh
 uv pip compile pyproject.toml --python-version 3.12.12 --python-platform aarch64-apple-darwin --generate-hashes --no-annotate --no-header -o packaging/requirements.lock
 ```
 
 Write release notes in short paragraphs separated by a blank line. Put a short heading on the first line of each paragraph and its detail below. The generator escapes the text for older Sparkle windows. The native update panel and offline highlights share the same content.
+
+## Local isolation check
+
+Both preview and beta runs of `packaging/check-local.sh` require the host ffmpeg-full command to run, then deny the staged app and its children read access to /opt/homebrew and /usr/local using sandbox-exec. The check fails if the host command remains accessible. It exercises subtitle rendering, H.264 encoding, probing, zscale and app startup before creating the image. Missing sandbox support or a failed check stops the build. This test stays on the local Mac. Keep the separate clean-install and upgrade checks for distribution.
+
+## Media tools
+
+The DMG includes the full ffmpeg-full programs and their native dependencies. Optional data such as OCR language files, Whisper weights and external plugins remains separate. Source users still install ffmpeg-full themselves. The tools use bundle-relative library paths. Keep any runtime-loaded libraries such as SDL3 in the dependency set. Verify the installed programs on a clean Mac without Homebrew.
+
+Before distributing a beta or production image, review the generated Resources/FFmpeg inventory and notices. Provide the corresponding source archives, patches and build instructions for the shipped versions alongside the release. A package manifest alone does not provide corresponding source. Recheck this inventory whenever the Homebrew build changes.
 
 ## One-time production setup
 

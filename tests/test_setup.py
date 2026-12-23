@@ -30,3 +30,19 @@ def test_setup_capabilities_and_timeout(monkeypatch):
         raise subprocess.TimeoutExpired("ffmpeg", 5)
     monkeypatch.setattr(api.subprocess, "run", timeout)
     assert api.setup_status()["missing"] == ["a working FFmpeg installation"]
+
+
+def test_packaged_media_tools(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALCUT_PACKAGED", "1")
+    monkeypatch.setattr(api.C, "REPO_ROOT", tmp_path / "Resources")
+    folder = tmp_path / "MacOS"
+    folder.mkdir()
+    monkeypatch.setattr(api.shutil, "which", lambda tool: "/usr/bin/" + tool)
+    for name in ("ffmpeg", "ffprobe"):
+        assert api.C.ffmpeg_dir(api.C.DEFAULTS) is None
+        path = folder / name
+        path.touch(mode=0o755)
+    assert api.C.ffmpeg_dir(api.C.DEFAULTS) == str(folder)
+    assert api.C.ffmpeg_dir({"tools": {"ffmpeg_dir": "/custom"}}) == "/custom"
+    (folder / "ffprobe").chmod(0o644)
+    assert api.C.ffmpeg_dir(api.C.DEFAULTS) is None

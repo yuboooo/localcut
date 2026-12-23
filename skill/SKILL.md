@@ -65,7 +65,8 @@ usually a symlink (`~/.claude/skills/localcut` or `~/.codex/skills/localcut`), s
 follow `<repo>/INSTALL.md` (`localcut doctor` says what is missing). Run commands from the project's edit dir or
 pass `--edit-dir`.
 
-Other tools you may call directly: ffmpeg / ffprobe are Homebrew's keg-only `ffmpeg-full` —
+In the packaged agent panel, use ffmpeg and ffprobe directly from PATH. Leave Homebrew alone.
+For source installs, ffmpeg / ffprobe are Homebrew's keg-only `ffmpeg-full` —
 `$(brew --prefix ffmpeg-full)/bin/ffprobe` (a plain `ffprobe` on PATH may lack libass / zscale); Python with PIL,
 numpy and the localcut package is `<repo>/.venv/bin/python`.
 

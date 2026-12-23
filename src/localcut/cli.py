@@ -100,7 +100,8 @@ def doctor(_argv: list[str]) -> None:
     line(platform.machine() == "arm64", f"Apple Silicon ({platform.machine()})")
     line(bool(mac) and int(mac.split(".")[0]) >= 26, f"macOS 26 or later (this Mac: {mac or 'not macOS'})")
     fdir = C.ffmpeg_dir(cfg)
-    line(bool(fdir), f"ffmpeg: {fdir or 'not found (brew install ffmpeg-full)'}")
+    hint = "reinstall LocalCut" if os.environ.get("LOCALCUT_PACKAGED") == "1" else "brew install ffmpeg-full"
+    line(bool(fdir), f"ffmpeg: {fdir}" if fdir else f"ffmpeg: not found ({hint})")
     if fdir:
         filters = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
         encs = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout

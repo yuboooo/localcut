@@ -7,6 +7,7 @@ roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P
 - [x] Live update stages, offline version and last check, What’s New on relaunch and managed build cleanup.
 - [x] Check each launch in parallel with opening a project, keep offline status and defer installs during use.
 - [x] Keep one managed version after installed launch verification. Rebuild older releases on demand.
+- [x] Bundle ffmpeg-full, ffprobe and ffplay in the Mac package and expose them to the agent.
 - [x] Build and verify a standalone arm64 DMG and Sparkle feed locally on Apple Silicon.
 - [x] Show local dependency checks on first packaged launch and under Help.
 - [x] Check local speech weights and require fresh consent for automatic installs.

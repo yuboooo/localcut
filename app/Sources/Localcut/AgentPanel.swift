@@ -136,7 +136,7 @@ final class AgentSession: NSObject, ObservableObject, LocalProcessTerminalViewDe
         trace("agent start \(kind.rawValue) fresh=\(fresh) size=\(Int(view.frame.width))x\(Int(view.frame.height)) cmd=\(cmd.prefix(80))")
         #if LOCALCUT_DMG
         // A login shell may reorder PATH and select an unrelated source installation.
-        let launch = "export PATH=" + shq(Backend.packagedBin) + ":\"$PATH\"; " + cmd
+        let launch = "export PATH=" + shq(Backend.packagedPath) + ":\"$PATH\"; " + cmd
         #else
         let launch = cmd
         #endif

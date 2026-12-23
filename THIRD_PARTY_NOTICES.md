@@ -67,4 +67,8 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## Packaged Mac builds
 
-[Sparkle](https://sparkle-project.org/) 2.11.0 provides automatic updates. Its full license and acknowledgements are in Contents/Resources/Sparkle-LICENSE.txt. The app includes CPython 3.12.12 and its standard library under the Python Software Foundation license (see Contents/Resources/python). Third-party Python distributions are listed with versions and hashes in packaging/requirements.lock. Their supplied license files and metadata live alongside them under python/lib/python3.12/site-packages. FFmpeg, agents and model weights are installed separately.
+[Sparkle](https://sparkle-project.org/) 2.11.0 provides automatic updates. Its full license and acknowledgements are in Contents/Resources/Sparkle-LICENSE.txt. The app includes CPython 3.12.12 and its standard library under the Python Software Foundation license (see Contents/Resources/python). Third-party Python distributions are listed with versions and hashes in packaging/requirements.lock. Their supplied license files and metadata live alongside them under python/lib/python3.12/site-packages. Agents and model weights are installed separately.
+
+## FFmpeg in packaged builds
+
+The [Homebrew ffmpeg-full](https://formulae.brew.sh/formula/ffmpeg-full) build of [FFmpeg](https://ffmpeg.org/) (GPL-3.0-or-later) includes ffmpeg, ffprobe and ffplay. LocalCut relocates and signs the executables and their shared libraries. See Contents/Resources/FFmpeg/packages.json for the exact components, versions, declared licenses and source locations. Each component directory contains Homebrew build instructions, SPDX metadata and upstream notices supplied with the formula. Third-party rights remain separate from LocalCut commercial licensing.

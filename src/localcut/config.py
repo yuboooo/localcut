@@ -32,7 +32,7 @@ USER_PREFERENCES = USER_DIR / "preferences.md"
 
 DEFAULTS: dict = {
     "tools": {
-        # "auto" prefers Homebrew's keg-only ffmpeg-full (libass + zimg + VideoToolbox), then PATH
+        # "auto" uses bundled tools in the Mac package, Homebrew then PATH in source installs
         "ffmpeg_dir": "auto",
         # the film engine (Swift, AVFoundation + Core Image; macOS 26) that draws the Mac app's preview and renders.
         # "auto": the app bundle's copy, then the repo build (app/.build/release), then PATH
@@ -193,6 +193,12 @@ def ffmpeg_dir(cfg: dict) -> str | None:
     d = cfg["tools"]["ffmpeg_dir"]
     if d and d != "auto":
         return str(Path(d).expanduser())
+    if os.environ.get("LOCALCUT_PACKAGED") == "1":
+        folder = REPO_ROOT.parent / "MacOS"
+        if all((folder / tool).is_file() and os.access(folder / tool, os.X_OK)
+               for tool in ("ffmpeg", "ffprobe")):
+            return str(folder)
+        return None
     for cand in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"):
         if Path(cand, "ffmpeg").exists():
             return cand
