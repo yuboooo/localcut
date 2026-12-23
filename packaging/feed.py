@@ -1,4 +1,5 @@
 """Generate a single stable or beta Sparkle item. Sign the final XML separately."""
+from html import escape
 from pathlib import Path
 import re
 import sys
@@ -21,7 +22,16 @@ ET.SubElement(channel, "title").text = "LocalCut"
 item = ET.SubElement(channel, "item")
 ET.SubElement(item, "title").text = f"LocalCut {version}"
 notes = Path("packaging/BetaNotes.txt" if beta else "app/Resources/WhatsNew.txt")
-ET.SubElement(item, "description").text = notes.read_text()
+# Standard Sparkle clients render this as HTML. The native panel reads the same
+# heading and body pairs as text, without executing remote markup.
+blocks = []
+for paragraph in notes.read_text().strip().split("\n\n"):
+    title, split, detail = escape(paragraph, quote=False).partition("\n")
+    body = f"<strong>{title}</strong><br>{detail}" if split else title
+    blocks.append(f"<p>{body}</p>")
+if beta:
+    blocks.append("<p><small>Beta build · No Apple Developer ID signature or notarization</small></p>")
+ET.SubElement(item, "description").text = "".join(blocks)
 ET.SubElement(item, f"{{{ns}}}version").text = build
 ET.SubElement(item, f"{{{ns}}}shortVersionString").text = version
 ET.SubElement(item, f"{{{ns}}}minimumSystemVersion").text = "26.0"

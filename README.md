@@ -387,6 +387,8 @@ Installation requires approval by default. On the first launch with this policy,
 
 The packaged app shows LocalCut Setup once. Reopen it from **Help → Check Setup…** to check the film engine, FFmpeg capabilities, agent commands and speech model cache. The check runs locally without installing software or signing in. Choose Continue to dismiss it at any time.
 
+The update window shows the version change, download size and highlights. Choose Install Update, Remind Me Later or Skip This Version. Cancel while downloading or review the restart prompt after preparation. Choosing Later at that point can still install the update on quit. Review highlights again under **Software Update → What’s New…**.
+
 The DMG uses [Sparkle](https://sparkle-project.org/) to check at launch and verify signed updates. In **Software Update**, choose whether to approve installs (default), install automatically or check manually. Automatic updates can finish on quit. Save your work before restarting. The packaged app downloads a full disk image without rebuilding locally.
 
 ### Source app updates

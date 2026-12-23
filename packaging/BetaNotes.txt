@@ -1,5 +1,5 @@
-LocalCut Setup now checks the actual speech recognition and subtitle timing files separately. Open Help → Check Setup… to see which models are ready offline, missing or incomplete.
+A clearer update window
+See what changed, compare versions and check the download size before you install.
 
-LocalCut asks before installing updates by default. Previous automatic installations switch to Ask Before Installing once. Manual checks stay manual. You can opt back in under Software Update.
-
-This Apple Silicon beta requires macOS 26 or later. It has no Apple Developer ID signature or notarization.
+Progress you can follow
+Track the download, cancel it if needed and choose when to restart. Your update preference stays the same.

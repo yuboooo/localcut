@@ -15,6 +15,8 @@ Use Help → Check Setup… or `localcut app setup` for an offline dependency re
 
 ## Software updates
 
+Review the update summary with the user and keep their installation preference. Choosing Later after preparation can still install on quit. Leave authorization dialogs to the user.
+
 In a packaged Mac app, use Software Update (Sparkle) exclusively. Leave the bundled CLI and skill inside the app. Do not run the source installer or updater. The following command instructions apply to source installations only.
 
 Inside the Mac app, leave launch checks and installation to the app. It checks in the background on every
