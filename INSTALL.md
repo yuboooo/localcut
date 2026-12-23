@@ -150,3 +150,7 @@ Remove `~/.claude/skills/localcut`, `$CODEX_HOME/skills/localcut` (default `~/.c
 next to it, `hooks.json.before-localcut`). The user area
 `~/.config/localcut/` holds the user's own styles and preferences — ask before deleting it. Models are in the
 Hugging Face cache (`~/.cache/huggingface/hub/models--Qwen--Qwen3-*`).
+
+## Opt-in GitHub betas
+
+Select the specific prerelease on GitHub Releases. Beta images are for testing on Apple Silicon with macOS 26 or later. They lack Developer ID signing and Apple notarization, so macOS may block launch. Only use a build you trust. Verify the downloaded image against its SHA256SUMS. Keep one installed copy by replacing your existing app in its current folder after quitting. Leave projects and source checkouts in place. Eject the image before opening the installed app. Beta updates use a separate signed feed. Switch back to stable by installing a signed stable DMG manually.

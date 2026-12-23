@@ -701,3 +701,7 @@ Versions up to and including 0.5.0 were published under MIT and stay available u
 Parts derived from video-use (© 2026 Browser Use, MIT) and SwiftTerm (MIT, in the Mac app) keep their notices —
 full texts in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models and dependencies keep their own licenses
 (table above).
+
+### Testing prereleases
+
+[GitHub prereleases](https://github.com/yuboooo/localcut/releases) use a separate Sparkle feed. These test builds have no Apple Developer ID signature or notarization. Read the [beta installation notes](INSTALL.md#opt-in-github-betas) before downloading.

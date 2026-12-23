@@ -1,0 +1,3 @@
+LocalCut for Apple Silicon now includes the film engine, Python runtime, command-line tools and agent skill. This beta checks a separate Sparkle feed at launch. Use Software Update to choose automatic installation or manual checks.
+
+Requires macOS 26 or later, FFmpeg with full codec support and Claude Code or Codex CLI. Speech models download separately. This test build has no Apple Developer ID signature or notarization. macOS may block it. Switch to the stable channel manually when a signed release becomes available.

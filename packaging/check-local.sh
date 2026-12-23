@@ -15,7 +15,25 @@ git archive "$sha" | tar -xf - -C "$tmp"
     cd "$tmp"
     unset SPARKLE_PUBLIC_KEY SPARKLE_PRIVATE_KEY APPLE_P12_BASE64 APPLE_P12_PASSWORD \
         APPLE_AUTH_KEY_BASE64 APPLE_ISSUER_ID APPLE_KEY_ID
-    packaging/build.sh
-    packaging/package.sh preview
+    unset LOCALCUT_BETA
+    if [[ $# == 0 ]]; then
+        packaging/build.sh
+        packaging/package.sh preview
+    else
+        [[ $# == 2 && "$1" == --beta && "$2" =~ ^[1-9][0-9]{0,2}$ && "$2" -le 255 ]]
+        export LOCALCUT_BETA="$2"
+        SPARKLE_PUBLIC_KEY=$(cat packaging/beta-public.txt)
+        export SPARKLE_PUBLIC_KEY
+        packaging/build.sh
+        packaging/package.sh beta
+    fi
 )
+if [[ $# != 0 ]]; then
+    dest="app/build/beta-$2-$sha"
+    mkdir -p app/build
+    mkdir "$dest"
+    cp "$tmp"/app/build/LocalCut-*-arm64.dmg "$tmp/app/build/appcast.xml" "$dest/"
+    (cd "$dest" && shasum -a 256 *.dmg > SHA256SUMS)
+    echo "Beta assets in $dest"
+fi
 echo "Mac package checks passed for $sha"
