@@ -27,7 +27,7 @@ enum Backend {
         env["PATH"] = [env["PATH"] ?? "", "\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
             .filter { !$0.isEmpty }.joined(separator: ":")
         #if LOCALCUT_DMG
-        env["PATH"] = packagedBin + ":" + (env["PATH"] ?? "")
+        env["PATH"] = packagedPath + ":" + (env["PATH"] ?? "")
         #endif
         env["PYTHONUNBUFFERED"] = "1"
         return env
@@ -35,6 +35,7 @@ enum Backend {
 
     #if LOCALCUT_DMG
     static let packagedBin = Bundle.main.resourceURL!.appendingPathComponent("bin").path
+    static let packagedPath = packagedBin + ":" + Bundle.main.executableURL!.deletingLastPathComponent().path
     #endif
 
     static var executable: String {

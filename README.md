@@ -82,7 +82,7 @@ editing. In the app, the live preview is the draft. An edit request alone never 
 
 ## Install
 
-For the prebuilt Mac app, look for the arm64 DMG on [Releases](https://github.com/yuboooo/localcut/releases/latest). It includes Python and the film engine. Install FFmpeg and your agent separately. See [installation and migration](INSTALL.md) before switching from source. Until a signed DMG is available, use the source instructions below.
+For the prebuilt Mac app, look for the arm64 DMG on [Releases](https://github.com/yuboooo/localcut/releases/latest). It includes Python, the film engine and the full Homebrew FFmpeg build. Install and sign in to your editing agent separately. See [installation and migration](INSTALL.md) before switching from source. Until a signed DMG is available, use the source instructions below.
 
 ### Source requirements
 - Apple Silicon Mac (M1 or later) with **macOS 26** or later — the film engine is built on the macOS 26 SDK.
@@ -385,7 +385,7 @@ Naming rules:
 
 Installation requires approval by default. On the first launch with this policy, previous automatic installs switch to Ask Before Installing. Manual checks stay manual. You can opt back in under Software Update.
 
-The packaged app shows LocalCut Setup once. Reopen it from **Help → Check Setup…** to check the film engine, FFmpeg capabilities, agent commands and speech model cache. The check runs locally without installing software or signing in. Choose Continue to dismiss it at any time.
+The packaged app uses its own ffmpeg, ffprobe and ffplay. Set `tools.ffmpeg_dir` to override the backend tools. The packaged app shows LocalCut Setup once. Reopen it from **Help → Check Setup…** to check the film engine, FFmpeg capabilities, agent commands and speech model cache. The check runs locally without installing software or signing in. Choose Continue to dismiss it at any time.
 
 The update window shows the version change, download size and highlights. Choose Install Update, Remind Me Later or Skip This Version. Cancel while downloading or review the restart prompt after preparation. Choosing Later at that point can still install the update on quit. Review highlights again under **Software Update → What’s New…**.
 
@@ -637,7 +637,7 @@ Packaged builds include [Sparkle](https://sparkle-project.org/), CPython and the
 | [PySceneDetect](https://github.com/Breakthrough/PySceneDetect) | BSD-3-Clause | Shot detection. |
 | [librosa](https://github.com/librosa/librosa) | ISC | Beat / downbeat / section analysis, spectrograms. |
 | [jieba](https://github.com/fxsjy/jieba) | MIT | Chinese word segmentation (character timestamps → words). |
-| [FFmpeg](https://ffmpeg.org) (Homebrew `ffmpeg-full`) | LGPL/GPL | Analysis (audio, frames, contact sheets), libass subtitle images, colour-LUT baking, loudness normalization, covers. Called as an external program. Rendering itself is the film engine (Apple frameworks). |
+| [FFmpeg](https://ffmpeg.org) (Homebrew `ffmpeg-full`, bundled in the DMG with [dependency notices](THIRD_PARTY_NOTICES.md)) | GPL-3.0-or-later | Analysis (audio, frames, contact sheets), libass subtitle images, colour-LUT baking, loudness normalization, covers. Called as an external program. Rendering itself is the film engine (Apple frameworks). |
 | NumPy, Pillow, OpenCV, Matplotlib, PyYAML, huggingface_hub | BSD / HPND / Apache-2.0 / PSF / MIT | Numerics, images, plotting, config, model download. |
 
 Ideas (no code copied) came from [nateherkai/herk-edit-kit](https://github.com/nateherkai/herk-edit-kit)

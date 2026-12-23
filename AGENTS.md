@@ -32,7 +32,7 @@
   of project text and media. Rebuild notebook evidence only when the packet digest matches. A model response must never approve a preference or touch a cut.
 
 ## Distribution
-Packaged builds use LOCALCUT_DMG and Sparkle. Keep source checkout detection and updates out of that path. Read packaging/README.md before changing signing or releasing. Keep private keys out of builds and tests.
+Packaged builds use LOCALCUT_DMG, Sparkle and bundled ffmpeg-full. Keep Homebrew discovery in source installs. Keep source checkout detection and updates out of that path. Read packaging/README.md before changing signing or releasing. Keep private keys out of builds and tests.
 
 ## Source releases
 Keep update policy in SoftwareUpdates and distribution behind UpdateProvider. The source provider calls

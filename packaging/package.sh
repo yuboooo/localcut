@@ -73,6 +73,9 @@ release)
     while IFS='|' read -r path kind; do
         if [[ "$kind" == *Mach-O* && "$kind" != *object* ]]; then seal "$path"; fi
     done < "$tmp/types"
+    for binary in "$app"/Contents/Frameworks/*.dylib "$app"/Contents/MacOS/{ffmpeg,ffprobe,ffplay}; do
+        seal "$binary"
+    done
     seal "$app/Contents/MacOS/localcut-engine"
     framework="$app/Contents/Frameworks/Sparkle.framework"
     nested="$framework/Versions/B"

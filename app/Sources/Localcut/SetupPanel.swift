@@ -38,6 +38,14 @@ struct SetupPanel: View {
         }
     }
 
+    private var ffmpegHelp: String {
+        #if LOCALCUT_DMG
+        return "Check your FFmpeg override or reinstall LocalCut."
+        #else
+        return "Run brew install ffmpeg-full in Terminal."
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             LocalCutBanner(title: "LocalCut Setup", subtitle: "Editing tools and offline models")
@@ -45,7 +53,7 @@ struct SetupPanel: View {
                 if let s = status {
                     row("Python & film engine", s.engine ? "Ready" : "Film engine unavailable. Reinstall LocalCut.", s.engine)
                     row("FFmpeg", s.missing.isEmpty ? "Subtitles, HDR and VideoToolbox are supported." :
-                        "Missing " + s.missing.joined(separator: ", ") + ". Run brew install ffmpeg-full in Terminal.", s.missing.isEmpty)
+                        "Missing " + s.missing.joined(separator: ", ") + ". " + ffmpegHelp, s.missing.isEmpty)
                     row("Editing agent", s.agents.isEmpty ? "Install Claude Code or Codex CLI and sign in." :
                         s.agents.joined(separator: " and ") + " detected. Sign in before editing.", !s.agents.isEmpty)
                     speechRow("Speech recognition", s.speech.model)
