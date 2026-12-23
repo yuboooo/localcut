@@ -177,6 +177,10 @@ final class SoftwareUpdates: ObservableObject {
             sparkle.updater.checkForUpdatesInBackground()
         }
         if let previous, previous != version { whatsNew() }
+        if !defaults.bool(forKey: "didShowSetupV1"), store.newProject == nil {
+            store.showSetup = true
+            defaults.set(true, forKey: "didShowSetupV1")
+        }
     }
 
     func check(startup: Bool) async {

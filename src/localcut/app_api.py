@@ -1,5 +1,6 @@
 """JSON interface for the native Mac app (`localcut app …`). Everything here prints one JSON object to stdout.
 
+    localcut app setup                            offline dependency report for the setup panel
     localcut app projects                         registered projects
     localcut app state   [--cut C]                project and output defaults, cut list, its plan (output timeline + `film`: the film
                                                   plan the engine previews / exports, see film.py), thumbnails, hints
@@ -1260,9 +1261,40 @@ def serve() -> None:
 # ---------------------------------------------------------------- CLI
 
 
+def setup_status() -> dict:
+    """Offline checks only. Never launch an agent or download weights here."""
+    cfg = C.load(None)
+    folder = C.ffmpeg_dir(cfg)
+    missing = []
+    if not folder or not all(shutil.which(tool, path=folder) for tool in ("ffmpeg", "ffprobe")):
+        missing.append("ffmpeg and ffprobe")
+    else:
+        try:
+            def capabilities(flag):
+                return subprocess.run([str(Path(folder) / "ffmpeg"), "-hide_banner", flag],
+                                      capture_output=True, text=True, check=True, timeout=5).stdout.split()
+            filters = capabilities("-filters")
+            encoders = capabilities("-encoders")
+            missing.extend(f for f in ("subtitles", "ass", "zscale") if f not in filters)
+            missing.extend(e for e in ("h264_videotoolbox", "hevc_videotoolbox") if e not in encoders)
+        except (OSError, subprocess.SubprocessError):
+            missing.append("a working FFmpeg installation")
+    engine = C.engine_path(cfg)
+    try:
+        from huggingface_hub import try_to_load_from_cache
+        cached = all(isinstance(try_to_load_from_cache(cfg["asr"][k], "config.json"), str)
+                     for k in ("model", "aligner"))
+    except (ImportError, OSError, ValueError):
+        cached = None
+    return {"engine": bool(engine and os.access(engine, os.X_OK)),
+            "missing": missing, "cached": cached,
+            "agents": [name for cmd, name in (("claude", "Claude Code"), ("codex", "Codex"))
+                       if shutil.which(cmd)]}
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localcut app")
-    ap.add_argument("cmd", choices=["projects", "state", "save", "preview", "renders",
+    ap.add_argument("cmd", choices=["setup", "projects", "state", "save", "preview", "renders",
                                     "resolve", "context", "waveform", "serve", "ingest"])
     ap.add_argument("--edit-dir", type=Path, default=None)
     ap.add_argument("--cut", default=None)
@@ -1277,6 +1309,8 @@ def main(argv: list[str] | None = None) -> None:
         ap.error("--run requires --cancel")
     if (args.auto or args.check or args.cancel) and args.cmd != "ingest":
         ap.error("--auto, --check and --cancel require ingest")
+    if args.cmd == "setup":
+        return _out(setup_status())
     if args.cmd == "serve":
         return serve()
     if args.cmd == "ingest":

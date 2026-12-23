@@ -9,6 +9,10 @@ description: Local-first, conversation-driven video editing on Apple Silicon. Tr
 > animation and anti-pattern sections are adapted from it; tooling, workflow, memory and styles are localcut's.
 > See the repository README for what was taken and what changed.
 
+## Setup
+
+Use Help → Check Setup… or `localcut app setup` for an offline dependency report. Command detection does not verify sign-in. Model downloads are optional until transcription.
+
 ## Software updates
 
 In a packaged Mac app, use Software Update (Sparkle) exclusively. Leave the bundled CLI and skill inside the app. Do not run the source installer or updater. The following command instructions apply to source installations only.

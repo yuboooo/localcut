@@ -383,6 +383,8 @@ Naming rules:
 
 ## Mac app
 
+The packaged app shows LocalCut Setup once. Reopen it from **Help → Check Setup…** to check the film engine, FFmpeg capabilities, agent commands and speech model cache. The check runs locally without installing software or signing in. Choose Continue to dismiss it at any time.
+
 The DMG uses [Sparkle](https://sparkle-project.org/) to check at launch and verify signed updates. In **Software Update**, choose whether to approve installs (default), install automatically or check manually. Automatic updates can finish on quit. Save your work before restarting. The packaged app downloads a full disk image without rebuilding locally.
 
 ### Source app updates

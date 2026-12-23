@@ -6,6 +6,7 @@ export HOME="$2" LOCALCUT_HOME="$2/config" PATH=/usr/bin:/bin
 mkdir -p "$HOME"
 cli="$res/bin/localcut"
 "$cli" --help > /dev/null
+"$cli" app setup | "$res/python/bin/python3.12" -IB -c 'import json, sys; assert json.load(sys.stdin)["engine"]'
 "$cli" app projects | grep '"projects"'
 if "$cli" update --check 2>"$HOME/error"; then exit 1; fi
 grep 'packaged Mac app' "$HOME/error"
