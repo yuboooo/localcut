@@ -4,7 +4,11 @@ private struct SetupStatus: Decodable {
     let engine: Bool
     let missing: [String]
     let agents: [String]
-    let cached: Bool?
+    struct Speech: Decodable {
+        let model: String
+        let aligner: String
+    }
+    let speech: Speech
 }
 
 struct SetupPanel: View {
@@ -25,6 +29,15 @@ struct SetupPanel: View {
         }
     }
 
+    private func speechRow(_ title: String, _ state: String) -> some View {
+        switch state {
+        case "ready": return row(title, "Downloaded. Ready for offline use.", true)
+        case "missing": return row(title, "Not downloaded. Downloads on first transcription.", nil)
+        case "incomplete": return row(title, "Incomplete download. Re-download missing files before offline use.", false)
+        default: return row(title, "Could not check local files. Check permissions and try again.", nil)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("LocalCut Setup").font(.title.bold())
@@ -34,8 +47,8 @@ struct SetupPanel: View {
                     "Missing " + s.missing.joined(separator: ", ") + ". Run brew install ffmpeg-full in Terminal.", s.missing.isEmpty)
                 row("Editing agent", s.agents.isEmpty ? "Install Claude Code or Codex CLI and sign in." :
                     s.agents.joined(separator: " and ") + " detected. Sign in before editing.", !s.agents.isEmpty)
-                row("Speech models", s.cached == true ? "Both model configurations are cached. Missing files download on first use." :
-                    (s.cached == nil ? "Cache status unknown. " : "") + "Allow about 6 GB for the first transcription.", nil)
+                speechRow("Speech recognition", s.speech.model)
+                speechRow("Subtitle timing", s.speech.aligner)
             } else if let failure {
                 row("Check unavailable", failure, false)
             } else {

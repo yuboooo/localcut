@@ -11,7 +11,7 @@ description: Local-first, conversation-driven video editing on Apple Silicon. Tr
 
 ## Setup
 
-Use Help → Check Setup… or `localcut app setup` for an offline dependency report. Command detection does not verify sign-in. Model downloads are optional until transcription.
+Use Help → Check Setup… or `localcut app setup` for an offline dependency report. Command detection does not verify sign-in. Read speech.model and speech.aligner separately. Missing models download on first transcription. Incomplete files require repair before offline use. Updates ask before installing unless the user explicitly opts in.
 
 ## Software updates
 

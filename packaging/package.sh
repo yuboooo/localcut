@@ -21,6 +21,8 @@ cleanup() {
     rm -rf "$tmp"
 }
 trap cleanup EXIT
+swiftc app/Sources/Localcut/UpdatePreference.swift tests/UpdatePreferenceTests.swift -o "$tmp/check-preferences"
+"$tmp/check-preferences"
 
 notarize() {
     local file="$1"

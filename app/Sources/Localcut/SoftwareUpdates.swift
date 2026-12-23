@@ -112,7 +112,10 @@ final class SoftwareUpdates: ObservableObject {
     @Published var target = ""
     @Published var busy = false
     @Published var installing = false
-    @Published var mode = UserDefaults.standard.string(forKey: "updateMode") ?? "ask" {
+    @Published var mode: String = {
+        if CommandLine.arguments.contains("--update-probe") { return "ask" }
+        return UpdatePreference.initialMode(.standard)
+    }() {
         didSet {
             UserDefaults.standard.set(mode, forKey: "updateMode")
             UserDefaults.standard.removeObject(forKey: "approvedUpdate")

@@ -68,6 +68,7 @@ if [[ -n "${LOCALCUT_SPARKLE_DIR:-}" ]]; then
   plutil -insert SUFeedURL -string "$FEED" "$plist"
   plutil -insert SUPublicEDKey -string "${SPARKLE_PUBLIC_KEY:?}" "$plist"
   plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
+  plutil -insert SUAutomaticallyUpdate -bool NO "$plist"
   plutil -insert SUAllowsAutomaticUpdates -bool YES "$plist"
   plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"
   plutil -insert SURequireSignedFeed -bool YES "$plist"
