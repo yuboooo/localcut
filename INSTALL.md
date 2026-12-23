@@ -2,6 +2,8 @@
 
 ## Prebuilt Mac app (when a signed DMG is available)
 
+Use **Help → Check Setup…** to diagnose missing tools. After installing dependencies, choose Check Again. Restart the app if your shell search path changed. The agent check detects commands only. Cached model configurations do not guarantee complete weights.
+
 Use Apple Silicon and macOS 26 or later. Install FFmpeg with `brew install ffmpeg-full` and sign in to Claude Code or Codex CLI. Allow space for speech models (about 6 GB downloaded on first use). Full Xcode, uv and a separate Python installation are unnecessary for this app.
 
 Download the arm64 DMG from [Latest](https://github.com/yuboooo/localcut/releases/latest), open it and drag localcut into Applications. Eject the image and launch the installed copy. Use Software Update for Sparkle checks and installs. The built-in agent panel gets the bundled command and skill. External terminal installations remain separate.

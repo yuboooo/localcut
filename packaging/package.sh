@@ -10,9 +10,14 @@ version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.pli
 dmg="$out/LocalCut-$version-arm64.dmg"
 feed="$out/appcast.xml"
 tmp=$(mktemp -d)
+tmp=$(realpath "$tmp")
 keychain="$tmp/build.keychain-db"
 cleanup() {
     if [[ -e "$keychain" ]]; then security delete-keychain "$keychain"; fi
+    if [[ -d "$tmp/Disk Image/localcut.app" ]]; then
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+            -u "$tmp/Disk Image/localcut.app" >/dev/null 2>&1 || true
+    fi
     rm -rf "$tmp"
 }
 trap cleanup EXIT

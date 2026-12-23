@@ -38,6 +38,7 @@
     localcut style new <name> [--from <reference videos…>]   create / learn a user style
     localcut grade <in> -o <out>         apply a grade to a clip
     localcut open [folder]               open the localcut Mac app on a project
+    localcut app setup                   check local tools without downloading models
     localcut app serve                   the Mac app's backend (JSON lines; see app_api.py for every method)
 
 Most commands take --edit-dir (default: current directory).

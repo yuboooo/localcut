@@ -51,6 +51,7 @@ struct LocalcutApp: App {
                         .keyboardShortcut("i", modifiers: [.command, .option])
                 }
                 CommandGroup(replacing: .help) {
+                    Button("Check Setup…") { AppDelegate.shared?.store.showSetup = true }
                     Button("Keyboard Shortcuts") { AppDelegate.shared?.store.showShortcuts = true }
                         .keyboardShortcut("/", modifiers: .command)
                 }
@@ -204,6 +205,7 @@ struct RootView: View {
         .overlay { if let title = store.opening { OpeningCard(title: title, engine: store.engine) } }
         .frame(minWidth: 960, minHeight: 640)
         .sheet(item: $store.newProject) { info in NewProjectSheet(info: info).environmentObject(store) }
+        .sheet(isPresented: $store.showSetup) { SetupPanel() }
         .sheet(isPresented: $store.showShortcuts) { ShortcutsPanel() }
         .task {
             guard !started else { return }
