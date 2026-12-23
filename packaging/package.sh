@@ -33,7 +33,7 @@ seal() {
     codesign --force --timestamp --options runtime --sign "$identity" "$@"
 }
 
-key_args=(-f "$tmp/key")
+key_source="$tmp/key"
 if [[ "$version" == *-beta.* ]]; then
     [[ "${1:-preview}" == beta ]]
 else
@@ -42,9 +42,8 @@ fi
 case "${1:-preview}" in
 beta)
     [[ ! -f "$tools/test-key" ]]
-    key_args=(--account dev.localcut.beta)
-    public=$("$tools/bin/generate_keys" --account dev.localcut.beta -p)
-    [[ "$public" == "$(cat packaging/beta-public.txt)" ]]
+    key_source=beta
+    public=$(cat packaging/beta-public.txt)
     [[ "$(plutil -extract SUFeedURL raw "$app/Contents/Info.plist")" == https://raw.githubusercontent.com/yuboooo/localcut/beta-feed/appcast.xml ]]
     codesign --force --sign - "$app"
     ;;
@@ -109,8 +108,15 @@ if [[ "${1:-preview}" == release ]]; then
     spctl --assess --type open --context context:primary-signature "$dmg"
 fi
 hdiutil verify "$dmg"
-sig=$("$sign" -p "${key_args[@]}" "$dmg")
-"$sign" --verify "${key_args[@]}" "$dmg" "$sig"
-python3 packaging/feed.py "$dmg" "$sig" "$version"
-"$sign" "${key_args[@]}" "$feed"
-"$sign" --verify "${key_args[@]}" "$feed"
+if [[ "${1:-preview}" == release ]]; then
+    sig=$("$sign" -p -f "$tmp/key" "$dmg")
+    "$sign" --verify -f "$tmp/key" "$dmg" "$sig"
+    python3 packaging/feed.py "$dmg" "$sig" "$version"
+    "$sign" -f "$tmp/key" "$feed"
+    "$sign" --verify -f "$tmp/key" "$feed"
+else
+    swift packaging/sign.swift "$key_source" "$public" "$sign" "$dmg" "$feed" "$version"
+    if [[ "${1:-preview}" == preview ]]; then
+        "$sign" --verify -f "$tmp/key" "$feed"
+    fi
+fi
