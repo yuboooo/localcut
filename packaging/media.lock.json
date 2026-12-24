@@ -1,0 +1,326 @@
+{
+  "aom": [
+    "3.15.3",
+    "39acbc6e2fc0c0e02623a314fc1247153288cd4c30d8945e45e4629da963f784"
+  ],
+  "aribb24": [
+    "1.0.4",
+    "4f5a5fb9f91e28f11bbf33dda14a54b36510cecc834a29f0ba28d980a57760fc"
+  ],
+  "brotli": [
+    "1.2.1",
+    "7b92f3978056e44ac3f4bb6f5fc1ec31278a6b5972706236e8988e7c255cb3d4"
+  ],
+  "cjson": [
+    "1.7.19",
+    "02864d4e743d0b31edf050ab99325b77cbd34bde4a0fee2258c4903fb7cac621"
+  ],
+  "dav1d": [
+    "1.5.5",
+    "fb6c682102acf636d05f80ce535e9dbc3963d3940051c27fb1c51dd526b4a125"
+  ],
+  "ffmpeg-full": [
+    "9.1",
+    "9191e0476e423db9d9009cf3e11aec638e5b1895692e7a7e85b52ebca788d02d"
+  ],
+  "fontconfig": [
+    "2.18.4",
+    "cec32d9ebf57d27a1c7e7b306d6fa3fdbbaeccfeec06d14ab5a6d46662b1820b"
+  ],
+  "freetype": [
+    "2.15.0",
+    "74ee3577ff475f019e379070f89dca205e9d90742fe18623722ea455482a4d05"
+  ],
+  "fribidi": [
+    "1.0.18",
+    "a6b2601a1cfa7c14ecc0b98a2018a5ec1b11a8ca939918442b770964abf601ca"
+  ],
+  "gettext": [
+    "1.0",
+    "98a116d35792ccd730360ffc8c0d8fc5799b2282b96bb7696192c573f064a331"
+  ],
+  "ggml": [
+    "1.1.1",
+    "191b33f51795633f257c317a6ba10d9ce852e20db0a823e93e636ad56ca80fa3"
+  ],
+  "giflib": [
+    "6.1.3",
+    "cfd0ce71b021f10c57fe01270b77703a82c56032afd078a48d7ad48c603ae0de"
+  ],
+  "glib": [
+    "2.90.2",
+    "dd40f39cd7e7f58755022628bd75ff0a38fc18b92090339a99251f006cec2c15"
+  ],
+  "gmp": [
+    "6.3.0",
+    "6683d73d6677d28e1e8d1b92d6ebfbc068c1d33e19b79114a22a648a99ba5991"
+  ],
+  "gnutls": [
+    "3.8.14",
+    "0f91625c5ac8e6d4542de6eb8b484fa78074dc9b23c01afa7471cd08f2d9791f"
+  ],
+  "graphite2": [
+    "1.3.15",
+    "bcbf8282acc59c6ed6a0c9a7cf076935735c21de1495bb4e22c3d6bf32f31ee0"
+  ],
+  "harfbuzz": [
+    "15.2.0",
+    "2ff0502456c4f74bed13cba420f13e25e4ddf511f91259958eeda940df48475e"
+  ],
+  "highway": [
+    "1.4.0",
+    "bf5268ae192ebd188db4892567d45eedfa42ed1d1d41665c8822e7934ccf9a9c"
+  ],
+  "jpeg-turbo": [
+    "3.2.1",
+    "802413c7772789ae8c9d0444042e9a766bcff1beae3919ea5716022aa9dafce7"
+  ],
+  "jpeg-xl": [
+    "0.13.0",
+    "e11d2fe169633d3d6a5efeb8fc3ceb253eb310c48af5c1dad619556ad5f400d8"
+  ],
+  "lame": [
+    "4.0",
+    "552d24d56ff0d3255e9a3519a368d0ce45de86b5b2967b338209c1a22cd12969"
+  ],
+  "leptonica": [
+    "1.87.0",
+    "305a35821bb0d618e614c791e7fcd9e58e92b08d5763b4b4e1dbdcf69619d034"
+  ],
+  "libarchive": [
+    "3.8.11",
+    "93fd0ff4cb92c465817383520120baae8d404fb1c97e7bd1c48ed2d23687ab4e"
+  ],
+  "libass": [
+    "0.17.5_1",
+    "b893a0f114554c1b9ea3e046d8102d59c6cf98106936da144835310cab2878f3"
+  ],
+  "libb2": [
+    "0.98.1",
+    "cc4304b760722128b914944f85788795f1f02de3072d1fd8e921b836b508776f"
+  ],
+  "libbluray": [
+    "1.5.0",
+    "90d5839c5058c8fc7a1b5504a75c350bdd4ee65617a47c02c80d992fd3bba70c"
+  ],
+  "libidn2": [
+    "2.3.8",
+    "1eb02bfa40ec00b7ea64d8608fcf2115069d99de5a35eb3e2b3ac444a695ea46"
+  ],
+  "libogg": [
+    "1.3.6",
+    "2423ff6b931f0393cd314052a7328a61fdd6f1d8519b65c4dff5ab560f82c52d"
+  ],
+  "libomp": [
+    "23.1.7",
+    "fb1add8ed517bc2a4af1e2e370f88dadb1fb89e453d9869bb875e9a9b2134ad5"
+  ],
+  "libplacebo": [
+    "7.387.0",
+    "a96048b194f3423ef6fc5c888fa349ea70979fb3135719b8c5290889ff6e44cd"
+  ],
+  "libpng": [
+    "1.6.59",
+    "6461c4dde6a693b559c531357b32126bd649ab67f53db5a5b70c25a5c12de4f1"
+  ],
+  "librist": [
+    "0.2.20",
+    "eb3efefc1292c5e105f3fa8e585d229a5cd9b853f97603acbbe26445faafe342"
+  ],
+  "libsamplerate": [
+    "0.2.2",
+    "d51907988e3ab62f6e49ddd1253a723fd5964b78a0361453e8d9b75a2106b4e7"
+  ],
+  "libsodium": [
+    "1.0.22",
+    "b231db8b0f993cb764b57560b69f484efe059ec87e47887505aa2d5872cc5a01"
+  ],
+  "libsoxr": [
+    "0.1.3",
+    "164c5e70f213a0cdd5b9a764da773e79bc35753efc54d46e0710aee172de3640"
+  ],
+  "libssh": [
+    "0.12.2_1",
+    "69507118740589ed52f4b4328694eeed6a07166527e001f0d43f9c6a86b09d1f"
+  ],
+  "libtasn1": [
+    "4.21.0",
+    "973e0fd7d529808f53fa9ae281020bcbcc750a1dff60e5e5bc37c0da274cca5e"
+  ],
+  "libtiff": [
+    "4.7.2",
+    "e971adc15ce3387a9c68a10ff1cf431755faf0e86b9d3a6daf668efc2f6f31d8"
+  ],
+  "libudfread": [
+    "1.2.0",
+    "a563689c17ca21d204a228773ec9380b5b0880bd3b0ab322170f8596be7f844a"
+  ],
+  "libunibreak": [
+    "8.0.1",
+    "840390fa9037b1a870aa8c703a8040c137b2699eb80a59f207b1548b4e2d7a04"
+  ],
+  "libunistring": [
+    "1.5",
+    "5001abe192babcfaf0f97ad322e2e59958d0d991de3da9f2e941b24924b8a2b8"
+  ],
+  "libvidstab": [
+    "1.1.2",
+    "1499410c829a5312dd38682273c2778295491d91432d4b7eb6cb6e52250c35f4"
+  ],
+  "libvmaf": [
+    "3.2.1",
+    "d3cf35724639ceb6d9d92ee25a7fa4953f7ff952dc4be90aa83eb006910248b4"
+  ],
+  "libvorbis": [
+    "1.3.7",
+    "c28d1e0b461a4cf6f5aee72e664ac6f5f6f3efaab44f15b91924f08474cfafe1"
+  ],
+  "libvpx": [
+    "1.17.0",
+    "dd7924c0a05fa5f840f17ab9f5fac72d8672d75b2a7d44dbbf811274f70d17d6"
+  ],
+  "libx11": [
+    "1.8.14",
+    "fdc6503c67fb5814bf7de665629b8dbda0807eda7b07d3c2668807768b4ae103"
+  ],
+  "libxau": [
+    "1.0.12",
+    "e8a5fedbd9e5c49f10006171decc5b1e56c48fbd4267e7668f813e47c0da984f"
+  ],
+  "libxcb": [
+    "1.17.0",
+    "cce8d9e12c3f0b2fdbffbb3f7ba02f7e25cf3fa495b3e759d34a6264599543b3"
+  ],
+  "libxdmcp": [
+    "1.1.5",
+    "b09a915dae5b45371a86f20a4ccce13c16c7a8eadc843b665e91bc5b2d2143ce"
+  ],
+  "little-cms2": [
+    "2.20",
+    "e04ebf2fc43c8ea39680a2255da8b6a7060ee38e5e1f159c8182c6344dd4c679"
+  ],
+  "lz4": [
+    "1.11.1",
+    "69c0c38e660f81b36bbd165a77d7619d2b8b6b175bf670a4840aaaaddd86a520"
+  ],
+  "mpg123": [
+    "1.33.7",
+    "80869bcfed43252f222be16fd652b8e691cb4a144778681853ed76e1d45a7143"
+  ],
+  "nettle": [
+    "4.0",
+    "01050aa13ce3825fc1b81f1a3c5994a165301b9d5223a9fb9015d122bde5ca3e"
+  ],
+  "opencore-amr": [
+    "0.1.6",
+    "48a7944b5baf1d23777ff16d0f1b44ba3fb1872728e578e245993019895b0075"
+  ],
+  "openjpeg": [
+    "2.5.4_1",
+    "5f2c17c1be495ddc03d00c721b7144f63e9f5098cbee3147cb67610f3875a516"
+  ],
+  "openssl@4": [
+    "4.1.1",
+    "5113ce59c9aa7434c1bc3fd30e0c6d8d37454e345d1dba5fbe2d0492a88fc8b9"
+  ],
+  "opus": [
+    "1.6.1",
+    "85d6f1e885117016478e468f92033f648d9bab05210708fe195cacefe5be8266"
+  ],
+  "p11-kit": [
+    "0.26.6",
+    "5d529f086a87a2d2e6dc22b48e43502943cbd900bc2e3350a32b1337078eabb2"
+  ],
+  "pcre2": [
+    "10.49",
+    "0ec47d18c50f5770db2b3f07b5b85644284cc6ee8e07e23b11d2727e95932b77"
+  ],
+  "qrencode": [
+    "4.1.1_1",
+    "8f2cb82a0924e1d5b2ce0f5edbc59884bfb35b5ab8a7dae5a7b3f362679e278a"
+  ],
+  "rav1e": [
+    "0.8.1",
+    "61118a13d9f434197f16808350136c7aafc898526937e3ce2917566e77c2672b"
+  ],
+  "rubberband": [
+    "4.0.0",
+    "5ac29718f68b181de61e81dd42bc85cc74cb1fc4ed5fdca541a94224bc43feaa"
+  ],
+  "sdl2-compat": [
+    "2.32.74",
+    "0051ded084f7a73374bffe09df4cd6a0e70ccee6b3337a5843c152111bc01c28"
+  ],
+  "sdl3": [
+    "3.4.22",
+    "5182bf06d7f654fb53beac1902c8e681a7d4929243d6f0d4ec71e806813896e1"
+  ],
+  "shaderc": [
+    "2026.5",
+    "30d5ab5629449818562e3b09e75e545978a2111ec7074e3b9fc3af2e44a89d62"
+  ],
+  "snappy": [
+    "1.3.1",
+    "0b5ff66b47727b8af0cc62797ff3bd88632be5a6de6d03786a706114d8883488"
+  ],
+  "speex": [
+    "1.2.1",
+    "885ccb79dee4ad080d2c5ee20ab55569b0dfee064535a537568dd78adff88dcb"
+  ],
+  "srt": [
+    "1.5.7_1",
+    "49961e6bb35fb555930142ccea104dacd22cc0d4de367741f6539ebe83a3624b"
+  ],
+  "svt-av1": [
+    "4.3.0",
+    "99c39895e407e8a344ceb3d4139b102cab2c35e1b380051b19b3896ad82975bc"
+  ],
+  "tesseract": [
+    "5.5.5",
+    "14d926e272b15e66c191a55f51a142b5bee5c4174dea1ad5f37bbd37468ee850"
+  ],
+  "theora": [
+    "1.2.0",
+    "0474983a6d3f2982c2b34586f12c58d5363ed4e67e6642686d295a4c62533d6e"
+  ],
+  "vulkan-loader": [
+    "1.4.363.0",
+    "4b99cecb4fe7115a6faf770cfa9e8f14426c24baa6e4566e2473fe5beedad5af"
+  ],
+  "webp": [
+    "1.6.0",
+    "3f5c1ccc592312b2170bc1ea673f902aa65fc479aa9a4c308ff0b1b1a35315fe"
+  ],
+  "whisper.cpp": [
+    "1.9.6",
+    "0e028d24f8e0a5d7bf7f8167d81d6034458228dbe75fc17e1a1ed1e07390efa4"
+  ],
+  "x264": [
+    "r3222",
+    "a613d44ead5d3999270970f41283eadfad8001061faf063945def6b8fb5145f4"
+  ],
+  "x265": [
+    "4.3",
+    "18e89a5822e2f4f91f919c5bf2fbac31433a561c48174fc15e13b4911a1232ac"
+  ],
+  "xvid": [
+    "1.3.7",
+    "e7e300ab7d6f6872713f63145b650c66d0d9841a691eb44c4ab3adf06ce57f33"
+  ],
+  "xz": [
+    "5.8.4",
+    "c2724c0db0398134694b8366d30d14f4de376115fb54c559c331d5fd0474af76"
+  ],
+  "zeromq": [
+    "4.3.5_2",
+    "03990812828803732fe5253d9940e1a769012068f9af165804d2dd30255aa3c4"
+  ],
+  "zimg": [
+    "3.0.6",
+    "ee8314ce01c48102e3f977540d6095a444ceb8bce71f1868199c47cad4ce12e4"
+  ],
+  "zstd": [
+    "1.6.0",
+    "7c49194de54641895c5c965446472552d4619e30170eb8fd9d10eef223919730"
+  ]
+}

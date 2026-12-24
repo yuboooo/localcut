@@ -1265,25 +1265,34 @@ def setup_status() -> dict:
     """Offline checks only. Never launch an agent or download weights here."""
     cfg = C.load(None)
     folder = C.ffmpeg_dir(cfg)
+    media_error = None
     missing = []
     if not folder or not all(shutil.which(tool, path=folder) for tool in ("ffmpeg", "ffprobe")):
         missing.append("ffmpeg and ffprobe")
     else:
         try:
-            def capabilities(flag):
-                return subprocess.run([str(Path(folder) / "ffmpeg"), "-hide_banner", flag],
-                                      capture_output=True, text=True, check=True, timeout=5).stdout.split()
-            filters = capabilities("-filters")
-            encoders = capabilities("-encoders")
+            def capabilities(tool, flag):
+                # macOS may spend several seconds validating libraries on first launch.
+                return subprocess.run([str(Path(folder) / tool), "-hide_banner", flag],
+                                      capture_output=True, text=True, check=True, timeout=20).stdout.split()
+            filters = capabilities("ffmpeg", "-filters")
+            encoders = capabilities("ffmpeg", "-encoders")
+            capabilities("ffprobe", "-version")
             missing.extend(f for f in ("subtitles", "ass", "zscale") if f not in filters)
             missing.extend(e for e in ("h264_videotoolbox", "hevc_videotoolbox") if e not in encoders)
-        except (OSError, subprocess.SubprocessError):
-            missing.append("a working FFmpeg installation")
+        except subprocess.TimeoutExpired:
+            media_error = "Media tool check timed out. Choose Check Again."
+        except (OSError, subprocess.SubprocessError) as exc:
+            detail = getattr(exc, "stderr", "") or ""
+            if "dyld" in detail or "Library not loaded" in detail:
+                media_error = "macOS could not load a media library. Check for a LocalCut update."
+            else:
+                media_error = "Media tools were found but could not run."
     engine = C.engine_path(cfg)
     from .speech_cache import model_status
     speech = {k: model_status(cfg["asr"][k]) for k in ("model", "aligner")}
     return {"engine": bool(engine and os.access(engine, os.X_OK)),
-            "missing": missing, "speech": speech, "cached": all(v == "ready" for v in speech.values()),
+            "mediaError": media_error, "missing": missing, "speech": speech, "cached": all(v == "ready" for v in speech.values()),
             "agents": [name for cmd, name in (("claude", "Claude Code"), ("codex", "Codex"))
                        if shutil.which(cmd)]}
 

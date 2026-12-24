@@ -35,7 +35,7 @@ done
     "$bin/ffmpeg" -v error -i probe.mp4 -vf zscale=w=160:h=90 -frames:v 1 scaled.png
     test -s scaled.png
 )
-"$cli" app setup | "$res/python/bin/python3.12" -IB -c 'import json, sys; s=json.load(sys.stdin); assert s["engine"] and not s["missing"] and set(s["speech"]) == {"model", "aligner"}'
+"$cli" app setup | "$res/python/bin/python3.12" -IB -c 'import json, sys; s=json.load(sys.stdin); assert s["engine"] and not s["missing"] and not s["mediaError"] and set(s["speech"]) == {"model", "aligner"}'
 "$cli" app projects | grep '"projects"'
 if "$cli" update --check 2>"$HOME/error"; then exit 1; fi
 grep 'packaged Mac app' "$HOME/error"

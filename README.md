@@ -385,7 +385,7 @@ Naming rules:
 
 Installation requires approval by default. On the first launch with this policy, previous automatic installs switch to Ask Before Installing. Manual checks stay manual. You can opt back in under Software Update.
 
-The packaged app uses its own ffmpeg, ffprobe and ffplay. Set `tools.ffmpeg_dir` to override the backend tools. The packaged app shows LocalCut Setup once. Reopen it from **Help → Check Setup…** to check the film engine, FFmpeg capabilities, agent commands and speech model cache. The check runs locally without installing software or signing in. Choose Continue to dismiss it at any time.
+The packaged app uses its own ffmpeg, ffprobe and ffplay. For macOS 26, use Beta 6 or newer. Beta 5 included libraries built for macOS 27. Set `tools.ffmpeg_dir` to override the backend tools. The packaged app shows LocalCut Setup once. Reopen it from **Help → Check Setup…** to check the film engine, FFmpeg capabilities, agent commands and speech model cache. The check runs locally without installing software or signing in. Choose Continue to dismiss it at any time.
 
 The update window shows the version change, download size and highlights. Choose Install Update, Remind Me Later or Skip This Version. Cancel while downloading or review the restart prompt after preparation. Choosing Later at that point can still install the update on quit. Review highlights again under **Software Update → What’s New…**.
 

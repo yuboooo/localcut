@@ -3,6 +3,7 @@ import SwiftUI
 private struct SetupStatus: Decodable {
     let engine: Bool
     let missing: [String]
+    let mediaError: String?
     let agents: [String]
     struct Speech: Decodable {
         let model: String
@@ -52,8 +53,12 @@ struct SetupPanel: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let s = status {
                     row("Python & film engine", s.engine ? "Ready" : "Film engine unavailable. Reinstall LocalCut.", s.engine)
-                    row("FFmpeg", s.missing.isEmpty ? "Subtitles, HDR and VideoToolbox are supported." :
-                        "Missing " + s.missing.joined(separator: ", ") + ". " + ffmpegHelp, s.missing.isEmpty)
+                    if let error = s.mediaError {
+                        row("FFmpeg", error, false)
+                    } else {
+                        row("FFmpeg", s.missing.isEmpty ? "Subtitles, HDR and VideoToolbox are supported." :
+                            "Missing " + s.missing.joined(separator: ", ") + ". " + ffmpegHelp, s.missing.isEmpty)
+                    }
                     row("Editing agent", s.agents.isEmpty ? "Install Claude Code or Codex CLI and sign in." :
                         s.agents.joined(separator: " and ") + " detected. Sign in before editing.", !s.agents.isEmpty)
                     speechRow("Speech recognition", s.speech.model)
