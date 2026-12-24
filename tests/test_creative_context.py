@@ -112,3 +112,27 @@ def test_long_confirmation_is_not_cut_mid_condition(film):
                                    reason="private case", batches=[batch]))["items"]
     taste.handle(film, dict(action="confirm", id=item["id"], revision=1))
     assert brief(film)["confirmed"] == dict(total=1, items=[], full="localcut taste active")
+
+
+def test_localcore_link_only_for_exact_registration(film, tmp_path, monkeypatch):
+    home = tmp_path / "fixture-home"
+    monkeypatch.setenv("HOME", str(home))
+    root = home / ".local/share/localcore"
+    index = root / "projects/movie/INDEX.md"
+    index.parent.mkdir(parents=True)
+    index.write_text("private notes")
+    registry = root / "registry.json"
+    for folder in [film.edit, film.edit.parent]:
+        registry.write_text(json.dumps({"movie": str(folder)}))
+        data = brief(film)
+        assert data["localcore"] == {"project":"movie", "map":"localcore context movie --map"}
+        assert "private notes" not in str(data) and str(home) not in str(data)
+    for raw in ["broken", "[]", json.dumps({"movie":str(film.edit.parent.parent)}),
+                json.dumps({"bad id":str(film.edit)}), json.dumps({"movie":str(film.edit),"alias":str(film.edit)})]:
+        registry.write_text(raw)
+        assert "localcore" not in brief(film)
+    registry.write_text(json.dumps({"movie": str(film.edit)}))
+    index.unlink()
+    assert "localcore" not in brief(film)
+    index.symlink_to(film.project_md)
+    assert "localcore" not in brief(film)

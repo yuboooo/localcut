@@ -575,18 +575,18 @@ final class Store: ObservableObject {
         lastContextWrite = Date()
         let t = engine.time
         var shot: [String: Any]? = nil
-        if let r = state?.plan?.ranges.first(where: { t >= $0.t && t < $0.t + $0.dur }) {
+        if let r = plan?.shot(at: t) {
             shot = ["index": r.i, "number": r.i + 1, "label": r.label, "source": r.source,
-                    "source_time": ((r.start + (t - r.t) * r.speed) * 1000).rounded() / 1000,
+                    "source_time": (min(r.end, r.start + (t - r.t) * r.speed) * 1000).rounded() / 1000,
                     "in": r.start, "out": r.end,
                     "subtitles": r.subs.map { ["zh": $0.zh, "en": $0.en] }]
         }
         var ctx: [String: Any] = ["cut": cut, "cut_list": "cuts/\(cut).yaml", "edit_dir": editDir,
-                                  "playhead": (t * 100).rounded() / 100, "film_length": state?.plan?.total ?? 0,
+                                  "playhead": (t * 100).rounded() / 100, "film_length": plan?.total ?? 0,
                                   "updated": ISO8601DateFormatter().string(from: Date()),
                                   "review_pending": reviewing]
         if let shot { ctx["shot"] = shot }
-        if let sel = selection { ctx["selected_shot"] = sel + 1 }
+        if let sel = selection, plan?.ranges.indices.contains(sel) == true { ctx["selected_shot"] = sel + 1 }
         if let drawing { ctx["drawing"] = drawing; lastDrawing = drawing } else if let d = lastDrawing { ctx["drawing"] = d }
         let dir = "\(editDir)/work/app"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -802,7 +802,7 @@ final class Store: ObservableObject {
     }
 
     func segmentIndex(at t: Double) -> Int? {
-        plan?.ranges.first(where: { t >= $0.t && t < $0.t + $0.dur })?.i
+        plan?.shot(at: t)?.i
     }
 
     // MARK: AI

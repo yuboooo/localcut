@@ -31,6 +31,10 @@
   routes. `reflection.py` is metered and opt-in. Test it with fixtures only. Keep provider input free
   of project text and media. Rebuild notebook evidence only when the packet digest matches. A model response must never approve a preference or touch a cut.
 
+The optional LocalCore link in the brief is read-only. Only expose an exact
+project match. Never run external tools from the brief, read note bodies there,
+or mirror notebook preferences into Markdown. Test using synthetic homes.
+
 ## Distribution
 Packaged builds use LOCALCUT_DMG, Sparkle and bundled ffmpeg-full. Keep Homebrew discovery in source installs. Keep source checkout detection and updates out of that path. Read packaging/README.md before changing signing or releasing. Keep private keys out of builds and tests.
 

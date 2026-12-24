@@ -327,6 +327,8 @@ segments:
   quiet_music: true              # hold the music bed down (e.g. to hear wildlife)
 ```
 
+Preview and export use the source orientation for phone footage. Check older projects for manually rotated overlays before removing any workaround. At the end of playback, the last shot remains the current shot.
+
 To keep a speaker's voice while showing another shot, add `cutaways` to the speaking segment.
 
 ```yaml
@@ -622,6 +624,15 @@ wording and context, and counts from up to 20 recent changes if recording is ena
 rolling window. The snapshot omits transcripts, raw feedback, pending suggestions and media. Long preference
 lists point to `localcut taste active`. The agent may read additional project material for your request.
 Your agent provider can receive this context. Review shared preference wording before confirming it.
+
+**Optional LocalCore memory.** Register this film's folder or its edit directory
+in LocalCore and run `localcore backup` to build its Markdown index. The brief
+includes a matching project ID and map command only. It never starts LocalCore or
+copies notes into the film. An agent can follow the map to read relevant notes.
+`localcore edit ID` can read confirmed preferences live via the installed
+`localcut taste active` command. Change or forget them in Editing Notebook.
+No separate preference copy is maintained. Without a matching index the brief
+works as before.
 
 Claude Code gets a session hook. Without the optional Codex hook, the editor attaches the snapshot directly
 to its Codex request. The optional `$CODEX_HOME/hooks.json` hook (default `~/.codex/hooks.json`) also runs for

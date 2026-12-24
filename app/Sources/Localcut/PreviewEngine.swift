@@ -49,7 +49,8 @@ final class PreviewEngine {
         let t = max(0, playerTime - lead)
         time = t
         let seg = segmentStarts.first(where: { t >= $0.t && t < $0.end })?.i
-        if seg != currentSegment { currentSegment = seg }
+        let active = seg ?? segmentStarts.last.flatMap { abs(t - $0.end) < 0.001 ? $0.i : nil }
+        if active != currentSegment { currentSegment = active }
     }
 
     /// Playhead updates for the current item (restarted whenever the item changes).

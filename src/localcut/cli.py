@@ -17,7 +17,7 @@
     localcut sheet [--cut C]             plan → cut sheet (markdown)
     localcut export fcpxml [--cut C]     plan → DaVinci Resolve / FCP timeline
     localcut status                      cuts, renders (current / outdated / verified / exported), comments, disk use
-    localcut status --brief              a compact project map for the agent, including confirmed preferences
+    localcut status --brief              a compact project map for the agent, including confirmed preferences and an optional LocalCore link
     localcut deliver [--cut C]           newest verified final (or --render NAME) → exports/<project>-<C>-v<NNN>.mp4 + .fcpxml
     localcut clean [--renders] [--yes]   free disk (regenerable clips, proxies, temp; superseded drafts)
     localcut cover <video> --at T ...    a cover option → covers/ (pick it in the app; deliver embeds it)

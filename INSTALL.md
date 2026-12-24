@@ -1,5 +1,10 @@
 # INSTALL — instructions for an AI agent (and for humans)
 
+Optional LocalCore integration requires no additional installer steps. For discovery,
+register the exact film directory or edit directory with LocalCore and build its
+index. For live preference reads, make the matching LocalCut CLI available at
+`~/.local/bin/localcut`. The Mac app can be used independently.
+
 ## Prebuilt Mac app (when a signed DMG is available)
 
 For packaged updates, review the version and size, then choose Install Update. You can cancel the download before extraction starts. Finish active work before choosing Restart & Install. Change automatic installation only under Software Update. Older clients display the previous window until they upgrade.
