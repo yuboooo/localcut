@@ -155,7 +155,11 @@ public final class FilmComposer: @unchecked Sendable {
                     throw EngineError.composition("Missing cutaway video in shot \(i + 1)")
                 }
                 let at = start + CMTime(seconds: clip.t, preferredTimescale: ts)
-                let until = start + CMTime(seconds: clip.t + (clip.end - clip.start), preferredTimescale: ts)
+                // The parent uses rounded EDL seconds, the insert uses exact frame boundaries.
+                // Clip a single conversion tick at the right edge before deriving BOTH ranges.
+                let requestedEnd = start + CMTime(seconds: clip.t + (clip.end - clip.start), preferredTimescale: ts)
+                let tick = CMTime(value: 1, timescale: ts)
+                let until = requestedEnd > end && requestedEnd - end <= tick ? end : requestedEnd
                 let duration = until - at
                 let target = CMTimeRange(start: at, duration: duration)
                 let source = CMTimeRange(start: CMTime(seconds: clip.start, preferredTimescale: ts), duration: duration)

@@ -1,5 +1,5 @@
-Keep the conversation going
-Ask the editor to show another shot while keeping the original voice. Native cutaways play directly from your footage at the project frame rate, without exporting still frames or splitting the dialogue.
+Keep the preview in sync
+A cutaway ending exactly at a shot boundary could fail to load because of a tiny timing difference. You can now keep the cut where you placed it.
 
-Precise picture edits
-Choose an in point and duration for each insert. The original picture returns in the gaps. Subtitles and music ducking stay with the speaker, and FCPXML exports link to the original video.
+Retry without reopening
+If a new preview fails, LocalCut stops the previous version and shows the error. Fix the edit or reconnect the footage and choose Retry Preview.

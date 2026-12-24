@@ -146,6 +146,8 @@ Use the current project brief if supplied. For an existing project without a fre
   source times and relevant drawing to resolve them. An empty project may have no playhead context.
   Use the active cut from the brief, or the initial `cuts/main.yaml` on a new default project.
   Apply the requested edit to `cuts/<cut>.yaml`.
+  If the preview reports a load failure, check the source and planned timing. Correct any invalid edit,
+  then use Retry Preview. Keep valid frame-aligned cutaways flush with the end of the shot.
   For a picture change over continuous speech, use native `cutaways` on the dialogue shot.
   Reference original footage directly. Never extract PNG sequences or separate audio for this.
   Check both edges after planning, especially when a shot can move to a beat. Gaps reveal the original picture.

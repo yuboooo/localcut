@@ -16,6 +16,7 @@ struct AVPlayerViewRep: NSViewRepresentable {
 
 /// The film as it will be exported (LocalcutEngine draws every frame: picture, colour, graphics, subtitles).
 struct PlayerStage: View {
+    @EnvironmentObject private var store: Store
     let engine: PreviewEngine
     let plan: Plan?
     let canvas: CanvasSize
@@ -29,7 +30,20 @@ struct PlayerStage: View {
             let fitted = fitSize(geo.size)
             ZStack {
                 Color.black
-                AVPlayerViewRep(player: engine.player)
+                if let message = engine.loadError ?? (plan == nil ? store.state?.problems.first : nil) {
+                    VStack(spacing: 10) {
+                        Label("Preview unavailable", systemImage: "exclamationmark.triangle")
+                            .font(.headline)
+                        Text(message).font(.callout).multilineTextAlignment(.center).lineLimit(4)
+                        Button("Retry Preview") {
+                            Task { await store.reloadKeepingPlace() }
+                        }
+                        .disabled(engine.building || store.saving)
+                    }
+                    .foregroundStyle(.white).padding()
+                } else {
+                    AVPlayerViewRep(player: engine.player)
+                }
                 // graphics, subtitles and captions are part of every frame (LocalcutEngine) — exactly as exported
                 ZStack {
                     if drawing.active { DrawingCanvas(state: $drawing) }

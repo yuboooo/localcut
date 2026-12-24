@@ -20,6 +20,8 @@ final class PreviewEngine {
     /// playing at 2× while Space is held (shown as a badge on the picture)
     var fast = false
     var building = false
+    private(set) var loadError: String?
+    @ObservationIgnored private var itemObservation: NSKeyValueObservation?
     /// While a project opens: source files prepared so far / in total.
     var loadDone = 0
     var loadTotal = 0
@@ -61,21 +63,45 @@ final class PreviewEngine {
         }
     }
 
+    /// Never leave a previous revision playable under a new script. Keep the edit
+    /// position on failure so a successful retry can return to the same place.
+    private func clearItem(error: String?, position: Double) {
+        timeTask?.cancel()
+        timeTask = nil
+        itemObservation = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        isPlaying = false
+        fast = false
+        building = false
+        loadDone = 0
+        loadTotal = 0
+        segmentStarts = []
+        currentSegment = nil
+        duration = 0
+        lead = 0
+        time = position
+        loadError = error
+    }
+
     /// Rebuild for a plan; keeps the playhead where it was (or at `seekTo`).
     func load(plan: Plan?, seekTo: Double? = nil, autoplay: Bool = false) async {
         generation += 1
         let gen = generation
+        let keep = seekTo ?? time
         guard let plan, let film = plan.film, !film.ranges.isEmpty else {
-            player.replaceCurrentItem(with: nil); duration = 0; return
+            let missing = plan?.ranges.isEmpty == false
+            clearItem(error: missing ? "Could not prepare this edit." : nil, position: missing ? keep : 0)
+            return
         }
+        loadError = nil
         building = true
         let tLoad = Date()
-        defer { if gen == generation { building = false }; trace("engine: load \(film.ranges.count) shots in \(Int(Date().timeIntervalSince(tLoad) * 1000)) ms") }
-        let keep = seekTo ?? time
+        defer { if gen == generation { building = false } }
         let wasPlaying = autoplay || player.rate != 0
         let built: FilmComposer.Built
         do {
-            built = try await composer.build(film) { done, total in
+            built = try await composer.build(film) { [weak self] done, total in
                 Task { @MainActor [weak self] in
                     guard let self, gen == self.generation else { return }
                     self.loadTotal = done >= total ? 0 : total
@@ -83,7 +109,9 @@ final class PreviewEngine {
                 }
             }
         } catch {
+            guard gen == generation else { return }
             trace("engine: \(error)")
+            clearItem(error: String(describing: error), position: keep)
             return
         }
         guard gen == generation else { return }
@@ -91,6 +119,13 @@ final class PreviewEngine {
         item.videoComposition = built.videoComposition
         item.audioMix = built.audioMix
         item.audioTimePitchAlgorithm = .spectral
+        itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor [weak self] in
+                guard let self, gen == self.generation, self.player.currentItem === item else { return }
+                self.clearItem(error: item.error?.localizedDescription ?? "Playback failed.", position: self.time)
+            }
+        }
         player.replaceCurrentItem(with: item)
         // film ranges are the plan's ranges in the same order
         lead = built.lead
@@ -101,14 +136,20 @@ final class PreviewEngine {
         loadTotal = 0
         await player.seek(to: CMTime(seconds: playerTime(min(keep, max(0, duration - 0.05))), preferredTimescale: 600),
                           toleranceBefore: .zero, toleranceAfter: .zero)
+        guard gen == generation, player.currentItem === item else { return }
         setTime(player.currentTime().seconds)
+        trace("engine: loaded \(film.ranges.count) shots in \(Int(Date().timeIntervalSince(tLoad) * 1000)) ms")
         if wasPlaying { player.play() }
     }
 
     // MARK: transport
-    func toggle() { player.rate == 0 ? player.play() : player.pause() }
+    func toggle() {
+        guard player.currentItem != nil else { return }
+        player.rate == 0 ? player.play() : player.pause()
+    }
     /// Hold Space: 2× (starting playback if paused); release: back to 1×, still playing.
     func setFast(_ on: Bool) {
+        guard player.currentItem != nil else { return }
         fast = on
         if on { player.rate = 2 } else if player.rate != 0 { player.rate = 1 }
     }
@@ -116,6 +157,7 @@ final class PreviewEngine {
     private func playerTime(_ t: Double) -> Double { t <= 0.0005 ? 0 : t + lead }
 
     func seek(_ t: Double, play: Bool = false) {
+        guard player.currentItem != nil else { return }
         player.seek(to: CMTime(seconds: playerTime(max(0, t)), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         if play { player.play() }
     }
