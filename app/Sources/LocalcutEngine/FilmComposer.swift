@@ -119,8 +119,10 @@ public final class FilmComposer: @unchecked Sendable {
                 if !r.cutaways.isEmpty { throw EngineError.composition("Missing source in shot \(i + 1)") }
                 continue
             }
+            // Quantize the span once. Rounding both endpoints separately can leave a tick
+            // that every subsequent insert pushes to the end of both tracks.
             let src = CMTimeRange(start: CMTime(seconds: r.start, preferredTimescale: ts),
-                                  end: CMTime(seconds: r.end, preferredTimescale: ts))
+                                  duration: CMTime(seconds: r.end - r.start, preferredTimescale: ts))
             // the output length the planner decided (whole frames): pin each range to its planned start
             let at = CMTime(seconds: r.t + plan.lead, preferredTimescale: ts)
             if at > cursor { vTrack.insertEmptyTimeRange(CMTimeRange(start: cursor, end: at)); aTrack.insertEmptyTimeRange(CMTimeRange(start: cursor, end: at)) }
@@ -134,7 +136,7 @@ public final class FilmComposer: @unchecked Sendable {
                 if !r.cutaways.isEmpty { throw error }
                 continue
             }
-            if abs(r.speed - 1) > 0.0005 {
+            if src.duration != outDur {
                 comp.scaleTimeRange(CMTimeRange(start: start, duration: src.duration), toDuration: outDur)
             }
             var end = start + outDur
@@ -320,7 +322,10 @@ public final class FilmComposer: @unchecked Sendable {
             if let seg = lookup.first(where: { t >= $0.start - 0.0005 && t < $0.end - 0.0005 }) ?? lookup.last,
                !img.extent.isEmpty, !img.extent.isInfinite {
                 let r = seg.range
-                img = img.transformed(by: seg.transform)
+                // Track matrices use a downward Y axis. Conjugate by a Y reflection
+                // for Core Image. The extent normalization below handles translation.
+                let m = seg.transform
+                img = img.transformed(by: CGAffineTransform(a: m.a, b: -m.b, c: -m.c, d: m.d, tx: 0, ty: 0))
                 img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
                 if let z = r.zoom, !z.isEmpty {
                     img = Frame.fit(img, into: size, mode: "crop")

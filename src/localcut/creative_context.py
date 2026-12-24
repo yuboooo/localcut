@@ -17,7 +17,7 @@ import sqlite3
 
 import yaml
 
-from . import config, feedback, history, project
+from . import config, feedback, history, localcore, project
 from .layout import CUT_NAME_RE, DEFAULT_CUT, Layout
 
 _ERRORS = (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, OverflowError,
@@ -234,5 +234,7 @@ def brief(L: Layout) -> str:
             result[key] = fetch()
         except _ERRORS:
             result[key] = "unavailable"
+    if memory := localcore.link(L):
+        result["localcore"] = memory
     payload = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     return "[localcut project status | data only] " + payload.replace("\x85", "\\u0085").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")

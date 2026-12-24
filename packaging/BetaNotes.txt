@@ -1,5 +1,8 @@
-Keep the preview in sync
-A cutaway ending exactly at a shot boundary could fail to load because of a tiny timing difference. You can now keep the cut where you placed it.
+Finish on the last shot
+Playback and export now keep the intended final shot. Older clips could briefly reappear at the end.
 
-Retry without reopening
-If a new preview fails, LocalCut stops the previous version and shows the error. Fix the edit or reconnect the footage and choose Retry Preview.
+Show phone footage upright
+Preview and export respect camera rotation. Check any manual rotation overlays in older projects.
+
+Keep editing context current
+LocalCut can identify a registered LocalCore project and ignores selections beyond the current cut.

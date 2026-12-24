@@ -144,6 +144,11 @@ Use the current project brief if supplied. For an existing project without a fre
 - **Inside the Mac app** (`LOCALCUT_APP=1`, Claude Code or Codex), check `work/app/context.json` for
   the active cut and for references like "here", "this shot" or a drawing. Use the playhead, selected shot,
   source times and relevant drawing to resolve them. An empty project may have no playhead context.
+  Check the current cut before trusting a saved selection. If selection and playhead disagree,
+  use an explicit user reference or match the source and in/out points across versions. Ask if ambiguous.
+  For a registered LocalCore project, consult `localcore edit ID` and refresh a stale snapshot with
+  `localcore sync ID`. Record explicit corrections under the existing project key, keep experiments
+  separate and verify the write. Leave preference approval to LocalCut.
   Use the active cut from the brief, or the initial `cuts/main.yaml` on a new default project.
   Apply the requested edit to `cuts/<cut>.yaml`.
   If the preview reports a load failure, check the source and planned timing. Correct any invalid edit,

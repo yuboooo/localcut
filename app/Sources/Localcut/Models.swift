@@ -62,6 +62,14 @@ struct Plan: Decodable {
     var total: Double
     /// The film as LocalcutEngine renders it (film.py) — the preview plays exactly this; exports render exactly this.
     var film: FilmPlan?
+
+    func shot(at time: Double) -> PlanRange? {
+        if let match = ranges.first(where: { time >= $0.t && time < $0.t + $0.dur }) { return match }
+        // The player stops at the exclusive end. Plan totals are rounded to milliseconds.
+        guard let last = ranges.last, time >= last.t, abs(time - total) <= 0.001,
+              abs(time - (last.t + last.dur)) <= 0.001 else { return nil }
+        return last
+    }
 }
 
 struct PlanRange: Decodable, Identifiable {

@@ -218,7 +218,7 @@ def main(cmd: str, argv: list[str], edit: Path, fcpxml_args=None) -> None:
     if cmd == "clean":
         ap.add_argument("--yes", action="store_true", help="actually do it (default: dry run)")
     if cmd == "status":
-        ap.add_argument("--brief", action="store_true", help="compact project context for an agent (data only)")
+        ap.add_argument("--brief", action="store_true", help="compact project context with optional LocalCore index reference (data only)")
         ap.add_argument("--quiet-outside", action="store_true",
                         help="print nothing (and succeed) when not inside a localcut project — for global agent hooks")
     args = ap.parse_args(argv)
