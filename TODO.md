@@ -3,6 +3,7 @@
 Contributions welcome — pick an item, open an issue to discuss, then a PR. Items are grouped by theme and
 roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P3** = later / ideas.
 
+- [x] Handle cutaway rounding at shot edges and clear stale previews with an in-place retry.
 - [x] Native picture-only cutaways with continuous dialogue in preview, render and FCPXML.
 - [x] Stabilize project title alignment when restoring the editor after launch or an update.
 - [x] Check stable GitHub releases at startup, approve once or opt into automatic source updates, and roll back.

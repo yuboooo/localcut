@@ -398,6 +398,8 @@ Naming rules:
 
 ## Mac app
 
+If a preview fails to load, playback stops. Check the message over the picture, correct the edit or reconnect the footage, then choose **Retry Preview**.
+
 Cutaways play inside their parent shot in preview and export. Review them as a change to that shot.
 
 Installation requires approval by default. On the first launch with this policy, previous automatic installs switch to Ask Before Installing. Manual checks stay manual. You can opt back in under Software Update.

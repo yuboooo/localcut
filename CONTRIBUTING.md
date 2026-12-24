@@ -15,6 +15,8 @@ docs, bug reports and test footage (license-clean) are all welcome.
 - **Improve docs** — README, INSTALL (written for agents), SKILL.md (the agent's operating manual), AGENTS.md
   (for agents working on this repo).
 
+On macOS run `tests/preview-reload.sh` to exercise cutaway timing and preview recovery with a temporary silent clip.
+
 ## Publishing updates
 
 Use [Mac distribution](packaging/README.md) for stable releases with both the signed disk image and Sparkle feed. Source clients use the same tag.
