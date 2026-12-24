@@ -20,7 +20,7 @@ def test_setup_capabilities_and_timeout(monkeypatch):
     monkeypatch.setattr(api.C, "engine_path", lambda _: "/bin/sh")
     monkeypatch.setattr(api.shutil, "which", lambda cmd, **kw: None if cmd == "claude" else cmd)
     def run(args, **kw):
-        assert args[0] == "/tools/ffmpeg" and kw["timeout"] == 5
+        assert args[0] in ("/tools/ffmpeg", "/tools/ffprobe") and kw["timeout"] == 20
         return SimpleNamespace(stdout="ass subtitles h264_videotoolbox hevc_videotoolbox")
     monkeypatch.setattr(api.subprocess, "run", run)
     result = api.setup_status()
@@ -29,7 +29,16 @@ def test_setup_capabilities_and_timeout(monkeypatch):
     def timeout(*a, **kw):
         raise subprocess.TimeoutExpired("ffmpeg", 5)
     monkeypatch.setattr(api.subprocess, "run", timeout)
-    assert api.setup_status()["missing"] == ["a working FFmpeg installation"]
+    result = api.setup_status()
+    assert not result["missing"] and "timed out" in result["mediaError"]
+
+    def broken_probe(args, **kw):
+        if args[0].endswith("ffprobe"):
+            raise subprocess.CalledProcessError(1, args, stderr="dyld: Library not loaded")
+        return run(args, **kw)
+    monkeypatch.setattr(api.subprocess, "run", broken_probe)
+    result = api.setup_status()
+    assert not result["missing"] and "library" in result["mediaError"]
 
 
 def test_packaged_media_tools(tmp_path, monkeypatch):
