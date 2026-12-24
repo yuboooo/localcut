@@ -6,7 +6,7 @@ re-encoded), so every cut can be trimmed further by hand in Resolve.
 What is exported
   - every EDL range as a clip on the main track, in order, frame-accurate
     (cut points snapped to the nearest frame of the sequence rate)
-  - EDL overlays (animations) as connected clips on track V2
+  - cutaways as video-only connected clips, with graphics above them
   - the clip name carries the beat ("HOOK", "SHOT 3"...), the note carries
     the EDL "reason"
 What is NOT exported (do it in Resolve, or use the film from `localcut render`)
@@ -236,7 +236,24 @@ def build(edl: dict, edl_dir: Path, name: str, fps: str | None,
         offset += dur
     total = offset
 
-    # ---- overlays → connected clips on lane 1, attached to the spine clip they start in
+    # Connected video-only clips reuse the original asset, including its timecode.
+    graphics_lane = 1
+    for parent, r in zip(spine, ranges):
+        for clip in r.get("cutaways", []):
+            graphics_lane = 2
+            src = sources[clip["source"]]
+            aid = asset_for(src, clip["source"])
+            at = snap(clip["at"], seq_rate)
+            end = snap(clip["at"] + (clip["end"] - clip["start"]), seq_rate)
+            if end <= at or end > parent["dur"]:
+                raise SystemExit(f"Cutaway outside {parent['name']} at {seq_rate} fps")
+            origin = 0 if parent["speed"] != 1 or parent["hold"] else parent["start"] + parent["src"].tc_start
+            start = src.tc_start + snap(clip["start"], src.rate)
+            parent["lanes"].append(
+                f'            <asset-clip ref="{aid}" lane="1" srcEnable="video" name={quoteattr(src.path.stem)} '
+                f'offset="{t(origin + at)}" start="{t(start)}" duration="{t(end - at)}"/>')
+
+    # ---- graphics above the picture
     for j, ov in enumerate(edl.get("overlays") or []):
         ov_path = resolve_path(ov["file"], edl_dir)
         if not ov_path.exists():
@@ -252,7 +269,7 @@ def build(edl: dict, edl_dir: Path, name: str, fps: str | None,
             odur = min(odur, Fraction(int(osrc.duration * seq_rate), 1) / seq_rate)
         parent = next((c for c in spine if c["offset"] <= t0 < c["offset"] + c["dur"]), spine[-1])
         parent["lanes"].append(
-            f'            <asset-clip ref="{oid}" lane="1" name={quoteattr("overlay " + ov_path.stem)} '
+            f'            <asset-clip ref="{oid}" lane="{graphics_lane}" name={quoteattr("overlay " + ov_path.stem)} '
             f'offset="{t(parent["start"] + parent["src"].tc_start + (t0 - parent["offset"]))}" '
             f'start="{t(osrc.tc_start)}" duration="{t(odur)}" format="{fmt_ids[(osrc.width, osrc.height, osrc.rate)]}" '
             f'audioRole="effects"/>')

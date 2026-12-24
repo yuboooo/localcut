@@ -92,7 +92,8 @@ public final class FilmComposer: @unchecked Sendable {
     }
 
     public func build(_ plan: FilmPlan, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> Built {
-        await prepare(plan.ranges.compactMap { $0.path }, progress: progress)
+        let pictures = plan.ranges.flatMap { [$0] + $0.cutaways }
+        await prepare(pictures.compactMap { $0.path }, progress: progress)
         if let m = plan.music?.path { await prepare([m]) }          // a replaced music file is opened again
         let comp = AVMutableComposition()
         guard let vTrack = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
@@ -108,12 +109,16 @@ public final class FilmComposer: @unchecked Sendable {
             cursor = lead
         }
         var segs: [(range: CMTimeRange, index: Int)] = []
+        var inserts: [(time: CMTimeRange, clip: FilmRange)] = []
         var gains: [(CMTimeRange, Float)] = []
 
         for (i, r) in plan.ranges.enumerated() {
             guard let path = r.path else { continue }
             let info = lock.withLock { tracks[path] }
-            guard let v = info?.video else { continue }
+            guard let v = info?.video else {
+                if !r.cutaways.isEmpty { throw EngineError.composition("Missing source in shot \(i + 1)") }
+                continue
+            }
             let src = CMTimeRange(start: CMTime(seconds: r.start, preferredTimescale: ts),
                                   end: CMTime(seconds: r.end, preferredTimescale: ts))
             // the output length the planner decided (whole frames): pin each range to its planned start
@@ -125,7 +130,10 @@ public final class FilmComposer: @unchecked Sendable {
                 try vTrack.insertTimeRange(src, of: v, at: start)
                 if !r.mute, let au = info?.audio { try aTrack.insertTimeRange(src, of: au, at: start) }
                 else { aTrack.insertEmptyTimeRange(CMTimeRange(start: start, duration: src.duration)) }
-            } catch { continue }
+            } catch {
+                if !r.cutaways.isEmpty { throw error }
+                continue
+            }
             if abs(r.speed - 1) > 0.0005 {
                 comp.scaleTimeRange(CMTimeRange(start: start, duration: src.duration), toDuration: outDur)
             }
@@ -139,6 +147,28 @@ public final class FilmComposer: @unchecked Sendable {
                     end = end + hold
                 }
             }
+            // Replace only the picture after retiming the parent. Equal-length edits leave
+            // the audio, its edge ramps, the playhead and all following shots untouched.
+            var previous = start
+            for clip in r.cutaways {
+                guard let path = clip.path, let video = lock.withLock({ tracks[path]?.video }) else {
+                    throw EngineError.composition("Missing cutaway video in shot \(i + 1)")
+                }
+                let at = start + CMTime(seconds: clip.t, preferredTimescale: ts)
+                let until = start + CMTime(seconds: clip.t + (clip.end - clip.start), preferredTimescale: ts)
+                let duration = until - at
+                let target = CMTimeRange(start: at, duration: duration)
+                let source = CMTimeRange(start: CMTime(seconds: clip.start, preferredTimescale: ts), duration: duration)
+                let available = try await video.load(.timeRange)
+                guard at >= previous, duration > .zero, target.end <= end,
+                      source.start >= available.start, source.end <= available.end else {
+                    throw EngineError.composition("Invalid cutaway in shot \(i + 1): \(path)")
+                }
+                vTrack.removeTimeRange(target)
+                try vTrack.insertTimeRange(source, of: video, at: at)
+                inserts.append((target, clip))
+                previous = target.end
+            }
             segs.append((CMTimeRange(start: start, end: end), i))
             gains.append((CMTimeRange(start: start, end: end), r.mute ? 0 : Float(pow(10, r.gain_db / 20))))
             cursor = end
@@ -149,7 +179,7 @@ public final class FilmComposer: @unchecked Sendable {
         audioMix.inputParameters = mixParameters(plan, comp: comp, source: aTrack, gains: gains, total: cursor.seconds)
             + (await musicParameters(plan, comp: comp, total: cursor.seconds - plan.lead))
 
-        let vc = try await videoComposition(plan, comp: comp, segs: segs)
+        let vc = try await videoComposition(plan, comp: comp, segs: segs, inserts: inserts)
         return Built(composition: comp, videoComposition: vc, audioMix: audioMix,
                      segments: segs.map { ($0.range.start.seconds, $0.range.end.seconds, $0.index) },
                      duration: cursor.seconds, lead: plan.lead)
@@ -247,7 +277,8 @@ public final class FilmComposer: @unchecked Sendable {
     // MARK: picture
 
     private func videoComposition(_ plan: FilmPlan, comp: AVMutableComposition,
-                                  segs: [(range: CMTimeRange, index: Int)]) async throws -> AVVideoComposition {
+                                  segs: [(range: CMTimeRange, index: Int)],
+                                  inserts: [(time: CMTimeRange, clip: FilmRange)]) async throws -> AVVideoComposition {
         let size = plan.size
         let info = lock.withLock { tracks }
         struct Seg: Sendable {
@@ -255,7 +286,12 @@ public final class FilmComposer: @unchecked Sendable {
             let transform: CGAffineTransform
             let range: FilmRange
         }
-        let lookup: [Seg] = segs.map { s in
+        // Prefer a visible insert over the underlying shot. Keep the original shot's
+        // zoom clock running while hidden, and give each insert its own local clock.
+        let lookup: [Seg] = inserts.map { s in
+            Seg(start: s.time.start.seconds, end: s.time.end.seconds, rel0: s.time.start.seconds,
+                transform: s.clip.path.flatMap { info[$0]?.transform } ?? .identity, range: s.clip)
+        } + segs.map { s in
             let r = plan.ranges[s.index]
             return Seg(start: s.range.start.seconds, end: s.range.end.seconds, rel0: s.range.start.seconds,
                        transform: r.path.flatMap { info[$0]?.transform } ?? .identity, range: r)
@@ -264,7 +300,7 @@ public final class FilmComposer: @unchecked Sendable {
         var backdrops: [String: CIImage] = [:]
         for w in Set(plan.ranges.compactMap { $0.window?.frame }) { backdrops[w] = images.canvasImage(w, size: size) }
         var luts: [String: CIFilter] = [:]
-        for l in Set(plan.ranges.compactMap { $0.lut }) { if let f = LUT.filter(path: l) { luts[l] = f } }
+        for l in Set(lookup.compactMap { $0.range.lut }) { if let f = LUT.filter(path: l) { luts[l] = f } }
         let overlays = plan.overlays, captions = plan.captions, images = self.images
         let lead = plan.lead, intro = plan.intro
         // the cover, whole, on black at the canvas size (fitted like any picture of another shape)

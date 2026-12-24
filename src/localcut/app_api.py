@@ -291,6 +291,7 @@ def _inputs(L: Layout, cut: str, cfg: dict, plan: dict | None) -> list[str]:
     if film.get("intro"):
         paths.append(Path(film["intro"]["cover"]))
     for r in film.get("ranges", []):
+        paths.extend(Path(c["path"]) for c in r.get("cutaways", []))
         if r.get("window"):
             paths.append(Path(r["window"]["frame"]))
     out, seen = [], set()

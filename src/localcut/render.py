@@ -2,7 +2,7 @@
 
 `localcut-engine` (Swift: AVFoundation + Core Image + VideoToolbox, built from app/) draws the film plan from
 `film.film_plan` — the exact plan and code the Mac app previews, so the export matches the preview frame for frame:
-picture, colour (a 3D LUT baked from the grade) and grain / denoise / sharpening, zoom / window shots, graphics,
+picture with video-only cutaways over continuous source sound, colour (a 3D LUT baked from the grade) and grain / denoise / sharpening, zoom / window shots, graphics,
 subtitles, gain and fades, the music bed with ducking. The plan is kept next to the EDL as `film.json`. ffmpeg then
 only normalizes loudness (two-pass loudnorm, the video stream is copied).
 

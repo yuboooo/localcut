@@ -146,6 +146,9 @@ Use the current project brief if supplied. For an existing project without a fre
   source times and relevant drawing to resolve them. An empty project may have no playhead context.
   Use the active cut from the brief, or the initial `cuts/main.yaml` on a new default project.
   Apply the requested edit to `cuts/<cut>.yaml`.
+  For a picture change over continuous speech, use native `cutaways` on the dialogue shot.
+  Reference original footage directly. Never extract PNG sequences or separate audio for this.
+  Check both edges after planning, especially when a shot can move to a beat. Gaps reveal the original picture.
   The app shows per-shot changes for review against `work/app/accepted-<cut>.json`. The live preview is
   the draft. Render or export in the app only when requested. Graphics go in as `overlays` (PNG frames under
   `work/overlays/<name>/`). Keep replies concise unless more detail helps. The preview is the export (one film engine):
@@ -214,6 +217,9 @@ segments:
   label: "intro — greeting"       # shows in cut sheet, FCPXML, verify
   subs: [[214.0, 214.8, "大家好！", "Hi everyone!"]]   # [src_t0, src_t1, Chinese, English]; "" allowed
   captions: [{style: Title, text: "Line 1\\N{\\fs32}Line 2", at: 0.3, dur: 3.6, fade: [500, 400]}]
+  # cutaways: [{src: "0043", in: 5.0, at: 0.2, dur: 1.0, fit: crop}]
+  # Picture only, normal speed. in is source seconds. at/dur are output seconds within this shot.
+  # Keep inserts ordered and disjoint. Optional grade, fit and zoom apply to the insert.
   # optional: max_out, anchor (start on a bar), bars (exactly N bars), speed, gain_db (−∞…+24, applied as
   #           is with no limiter: measure the range's peak first and keep peak + gain under 0 dBFS), mute, hold (freeze s),
   #           fit: blur|black|crop (orientation mismatch; prefer a matching-orientation shot when one exists), grade (preset or raw filter), quiet_music (duck music to quiet_db — one level for the whole project, [music] quiet_db),

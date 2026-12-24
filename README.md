@@ -327,6 +327,21 @@ segments:
   quiet_music: true              # hold the music bed down (e.g. to hear wildlife)
 ```
 
+To keep a speaker's voice while showing another shot, add `cutaways` to the speaking segment.
+
+```yaml
+  cutaways:
+    - {src: "0043", in: 5.0, at: 0.0, dur: 0.8, fit: crop}
+    - {src: "0042", in: 8.0, at: 1.0, dur: 0.5}
+```
+
+Each insert plays at normal speed. `in` is source time. `at` and `dur` are output seconds relative
+to the parent, including any speed change or hold. Both edges snap to project frames. List inserts
+in order, without overlaps, within the planned shot and the available media. Gaps show the parent.
+The optional `grade` (defaults to the cut's grade), `fit` and `zoom` apply to the insert alone.
+The original audio, subtitles, music ducking and shot duration stay intact. Graphics sit above the picture.
+FCPXML uses video-only connected clips referencing the originals. Grade and zoom stay local to LocalCut.
+
 Other fields: `speed`, `mute`, `hold` (freeze last frame, s), `bars` (b-roll of exactly N bars), `grade`
 (preset name or raw ffmpeg filter), `overlays` — graphics on top of the segment:
 `[{file: work/overlays/<name>, at: 0.5, dur: 2.0, fps: 30}]` (`file` is a PNG or a folder of PNG frames
@@ -382,6 +397,8 @@ Naming rules:
   Set `[project] name` for the name used in `exports/`; the default is the footage folder's name.
 
 ## Mac app
+
+Cutaways play inside their parent shot in preview and export. Review them as a change to that shot.
 
 Installation requires approval by default. On the first launch with this policy, previous automatic installs switch to Ask Before Installing. Manual checks stay manual. You can opt back in under Software Update.
 

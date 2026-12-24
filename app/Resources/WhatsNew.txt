@@ -1,5 +1,5 @@
-LocalCut for Apple Silicon
-The disk image includes the film engine, Python runtime and agent tools.
+Keep the conversation going
+Ask the editor to show another shot while keeping the original voice. Native cutaways play directly from your footage at the project frame rate, without exporting still frames or splitting the dialogue.
 
-Updates on your terms
-Review changes, follow download progress and decide when to restart. Change your preference under Software Update.
+Precise picture edits
+Choose an in point and duration for each insert. The original picture returns in the gaps. Subtitles and music ducking stay with the speaker, and FCPXML exports link to the original video.

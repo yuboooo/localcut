@@ -1,5 +1,5 @@
-Steadier project titles
-The editor now waits for the toolbar to settle before showing the project title. Small rounding changes no longer move it back and forth when reopening a project.
+Keep the conversation going
+Ask the editor to show another shot while keeping the original voice. Native cutaways play directly from your footage at the project frame rate, without exporting still frames or splitting the dialogue.
 
-After updating
-Dismiss What’s New and check the project name above the preview. You can still drag the script divider to change the layout.
+Precise picture edits
+Choose an in point and duration for each insert. The original picture returns in the gaps. Subtitles and music ducking stay with the speaker, and FCPXML exports link to the original video.

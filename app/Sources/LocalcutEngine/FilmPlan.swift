@@ -46,6 +46,8 @@ public struct FilmPlan: Decodable, Sendable, Equatable {
 }
 
 public struct FilmRange: Decodable, Sendable, Equatable {
+    /// Picture-only inserts. Each t is local to this shot, in output seconds.
+    public var cutaways: [FilmRange]
     public var path: String?
     /// source seconds
     public var start: Double
@@ -70,9 +72,10 @@ public struct FilmRange: Decodable, Sendable, Equatable {
     /// ["vignette", angle] (pixel sizes at 1920 wide)
     public var spatial: [FilmOp]
 
-    enum K: String, CodingKey { case path, start, end, speed, hold, t, fit, zoom, window, mute, gain_db, quiet, lut, grain, spatial }
+    enum K: String, CodingKey { case cutaways, path, start, end, speed, hold, t, fit, zoom, window, mute, gain_db, quiet, lut, grain, spatial }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
+        cutaways = try c.decodeIfPresent([FilmRange].self, forKey: .cutaways) ?? []
         path = try c.decodeIfPresent(String.self, forKey: .path)
         start = try c.decode(Double.self, forKey: .start); end = try c.decode(Double.self, forKey: .end)
         speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1
