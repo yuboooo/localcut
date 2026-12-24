@@ -21,6 +21,7 @@ Segment fields (times are SOURCE seconds):
   quiet_music: true → music bed held at music.quiet_db under this segment
   subs:     [[src_t0, src_t1, "<Chinese>", "<English>"], ...]
   captions: [{style, text, at (s from segment start), dur, fade: [in_ms, out_ms]}]
+  cutaways: [{src, in, at, dur}] — picture only, at/dur in segment output seconds
   overlays: [{file, at, dur, fps}] — graphics on top of this segment: a transparent PNG, or a folder of
             PNG frames (0001.png, 0002.png, … at fps). file is relative to the edit dir.
   label:    free text (shows up in cut sheets, FCPXML clip names, logs)
@@ -121,6 +122,66 @@ def nearest(grid: list[float], t: float, lo: float, hi: float) -> float | None:
 
 
 # ---------------------------------------------------------------- planning
+
+
+@functools.lru_cache(maxsize=512)
+def _video_duration(path: Path, mtime_ns: int) -> Fraction:
+    """Read video metadata once per file revision, including on interactive replans."""
+    import subprocess
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                            "-show_entries", "stream=duration", "-of", "csv=p=0", str(path)],
+                           text=True, capture_output=True)
+    if probe.returncode:
+        raise SystemExit(f"Cannot read cutaway {path.name}: {probe.stderr.strip()}")
+    try:
+        return Fraction(probe.stdout.strip().split(",")[0])
+    except (ValueError, ZeroDivisionError):
+        raise SystemExit(f"Cannot determine cutaway video duration for {path.name}") from None
+
+
+def _cutaways(items, parent, fps, files, grades, default_grade, shot):
+    """Resolve after beat/anchor edits. Snap both boundaries, never accumulate rounded lengths."""
+    prefix = f"Shot {shot} cutaways"
+    if not isinstance(items, list):
+        raise SystemExit(f"{prefix}: expected a list")
+    length = (parent["end"] - parent["start"]) / parent.get("speed", 1) + parent.get("hold_end", 0)
+    limit = round(length * fps)
+    clips = []
+    previous = 0
+    for item in items:
+        required = {"src", "in", "at", "dur"}
+        if not isinstance(item, dict) or not required <= item.keys() or item.keys() - required - {"grade", "fit", "zoom"}:
+            raise SystemExit(f"{prefix}: use src, in, at, dur and optionally grade, fit, zoom")
+        try:
+            start, at, dur = (Fraction(str(item[k])) for k in ("in", "at", "dur"))
+        except (ValueError, ZeroDivisionError):
+            raise SystemExit(f"{prefix}: expected numeric in, at and dur") from None
+        first, last = round(at * fps), round((at + dur) * fps)
+        if min(start, at) < 0 or first < previous or last <= first or last > limit:
+            raise SystemExit(f"{prefix}: use ordered, non-overlapping ranges within the shot (at least one frame)")
+        if item.get("fit") not in (None, "crop", "blur", "black"):
+            raise SystemExit(f"{prefix}: invalid fit")
+        if "zoom" in item:
+            keys = item["zoom"]
+            if not isinstance(keys, list) or not all(
+                isinstance(k, list) and len(k) == 4 and all(isinstance(v, (float, int)) for v in k)
+                and 0 <= k[0] <= float(dur) and 0 <= k[1] <= 1 and 0 <= k[2] <= 1 and k[3] >= 1
+                for k in keys
+            ):
+                raise SystemExit(f"{prefix}: zoom expects [time, cx, cy, scale] keyframes")
+        path = resolve_source(files, item["src"])
+        end = start + (last - first) / fps
+        if end > _video_duration(path, path.stat().st_mtime_ns):
+            raise SystemExit(f"{prefix}: exceeds {path.name} video duration")
+        grade = item.get("grade", default_grade)
+        clip = {"source": path.stem, "start": float(start), "end": float(end), "at": float(first / fps),
+                "grade": grades.get(grade, item.get("grade", ""))}
+        for key in ("fit", "zoom"):
+            if key in item:
+                clip[key] = item[key]
+        clips.append(clip)
+        previous = last
+    return clips
 
 
 def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans/main/subs.ass",
@@ -261,10 +322,16 @@ def plan(cut: dict, cfg: dict, edit_dir: Path, subtitles_name: str = "work/plans
         for r in ranges:
             r.pop("_quiet", None)
 
+    used = {r["source"] for r in ranges}
+    for i, (s, r) in enumerate(zip(segs, ranges), 1):
+        if "cutaways" in s:
+            r["cutaways"] = _cutaways(s["cutaways"], r, fps, files, grades, default_grade, i)
+            used.update(c["source"] for c in r["cutaways"])
+
     edl = {
         "version": 1,
         "cut": cut_name,
-        "sources": {p.stem: str(p) for p in files if p.stem in {r["source"] for r in ranges}},
+        "sources": {p.stem: str(p) for p in files if p.stem in used},
         "ranges": ranges,
         "grade": grades.get(default_grade, ""),
         "overlays": overlays,

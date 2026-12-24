@@ -3,6 +3,7 @@
 Contributions welcome — pick an item, open an issue to discuss, then a PR. Items are grouped by theme and
 roughly ordered by value within each group. **P1** = next up, **P2** = soon, **P3** = later / ideas.
 
+- [x] Native picture-only cutaways with continuous dialogue in preview, render and FCPXML.
 - [x] Stabilize project title alignment when restoring the editor after launch or an update.
 - [x] Check stable GitHub releases at startup, approve once or opt into automatic source updates, and roll back.
 - [x] Live update stages, offline version and last check, What’s New on relaunch and managed build cleanup.

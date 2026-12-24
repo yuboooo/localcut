@@ -103,7 +103,8 @@ def diff(base: list[Seg], new: list[Seg]) -> list[dict]:
         rest = [k for k in set(b) | set(s) if k not in TIMING and b.get(k) != s.get(k)]
         if rest:
             kinds.append("edited")
-            names = {"subs": "Subtitles", "captions": "Titles", "overlays": "Graphics", "grade": "Look", "label": "Name",
+            names = {"subs": "Subtitles", "captions": "Titles", "cutaways": "Cutaways",
+                     "overlays": "Graphics", "grade": "Look", "label": "Name",
                      "gain_db": "Volume", "mute": "Sound", "fit": "Framing", "quiet_music": "Music"}
             details.append(", ".join(sorted({names.get(k, k.capitalize()) for k in rest})) + " changed")
         if kinds:

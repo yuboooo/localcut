@@ -181,7 +181,8 @@ def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/100
     """strict: raise when subtitles can't be drawn (renders); otherwise the film plays without them (the preview)."""
     from . import caption_images
     ranges, skipped, spans = [], set(), []
-    for r in edl["ranges"]:
+
+    def picture(r, out_t):
         sp = float(r.get("speed", 1.0))
         src = edl["sources"].get(r["source"])
         path = str(Path(src) if Path(src).is_absolute() else (L.edit / src).resolve()) if src else None
@@ -189,12 +190,8 @@ def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/100
                               float(r["start"]), float(r["end"]))
         _, grain, _ = split_grade(grade)
         spatial, unsupported = spatial_ops(grade)
-        skipped |= set(unsupported)
-        out_t = float(r["_t"])
-        for s in r.get("subs", []):                        # speech → duck the music under it
-            spans.append([round(out_t + (float(s[0]) - r["start"]) / sp, 3),
-                          round(out_t + (float(s[1]) - r["start"]) / sp, 3)])
-        ranges.append({
+        skipped.update(unsupported)
+        return {
             "path": path,
             "start": float(r["start"]), "end": float(r["end"]), "speed": sp,
             "hold": float(r.get("hold_end", 0.0)), "t": out_t,
@@ -202,7 +199,18 @@ def film_plan(L: Layout, edl: dict, size: tuple[int, int], fps: str = "30000/100
             "mute": bool(r.get("mute")), "gain_db": float(r.get("gain_db", 0.0)),
             "quiet": bool(r.get("_quiet")), "lut": lut_for(L, grade), "grain": grain,
             "spatial": spatial,
-        })
+        }
+
+    for r in edl["ranges"]:
+        sp = float(r.get("speed", 1.0))
+        out_t = float(r["_t"])
+        for s in r.get("subs", []):                        # speech → duck the music under it
+            spans.append([round(out_t + (float(s[0]) - r["start"]) / sp, 3),
+                          round(out_t + (float(s[1]) - r["start"]) / sp, 3)])
+        shot = picture(r, out_t)
+        if r.get("cutaways"):
+            shot["cutaways"] = [picture({**c, "mute": True}, c["at"]) for c in r["cutaways"]]
+        ranges.append(shot)
     overlays = []
     for o in edl.get("overlays", []):
         f = Path(o["file"])
