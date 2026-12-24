@@ -15,7 +15,8 @@ struct EditorView: View {
     @State private var showScript = true
     private let previewInset: CGFloat = 16
     @State private var scriptWidth: CGFloat = 288
-    @State private var titleOrigin: CGFloat = 0
+    @State private var titleOrigin: CGFloat?
+    @State private var titleReady = false
     private var scriptVisible: Bool { showScript && !(narrow && showClaude) }
     @State private var pps: Double = 14                  // timeline zoom (pixels per second)
     @FocusState private var playerFocused: Bool
@@ -198,9 +199,17 @@ struct EditorView: View {
         ToolbarItem(placement: .navigation) {
             HStack(spacing: 0) {
                 ProjectMenu(compact: narrow)
-                    .padding(.leading, scriptVisible ? max(0, scriptWidth + 1 + previewInset - titleOrigin) : 6)
+                    .padding(.leading, scriptVisible ? max(0, scriptWidth + 1 + previewInset - (titleOrigin ?? 0)) : 6)
             }
             .background(TitleOrigin(x: $titleOrigin))
+            // Keep the menu in layout while AppKit resolves the initial toolbar inset.
+            .opacity(titleReady || !scriptVisible ? 1 : 0)
+            .allowsHitTesting(titleReady || !scriptVisible)
+            .task(id: titleOrigin) {
+                guard !titleReady, titleOrigin != nil else { return }
+                try? await Task.sleep(for: .milliseconds(50))
+                if !Task.isCancelled { titleReady = true }
+            }
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .status) { PrepStatus() }
         ToolbarSpacer(.flexible, placement: .primaryAction)
@@ -256,21 +265,33 @@ struct EditorView: View {
 /// Toolbar items live outside the split view's coordinate space. Measure the system
 /// inset in window points so the title follows the divider even in full screen.
 private struct TitleOrigin: NSViewRepresentable {
-    @Binding var x: CGFloat
+    @Binding var x: CGFloat?
 
     final class Probe: NSView {
         var report: ((CGFloat) -> Void)?
+        private var pending = false
+
         override func layout() {
             super.layout()
-            guard window != nil else { return }
-            let left = convert(bounds, to: nil).minX
-            DispatchQueue.main.async { [weak self] in self?.report?(left) }
+            guard !pending, window != nil else { return }
+            pending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                pending = false
+                guard window != nil else { return }
+                report?(convert(bounds, to: nil).minX)
+            }
         }
     }
 
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {
-        view.report = { if x != $0 { x = $0 } }
+        view.report = { left in
+            // Changing the padding can move the toolbar item by half a point.
+            // Feeding that rounding back into padding makes it oscillate.
+            if let x, abs(left - x) < 1 { return }
+            x = left
+        }
     }
 }
 

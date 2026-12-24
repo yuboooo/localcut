@@ -1,5 +1,5 @@
-Media tools for macOS 26
-This update replaces the FFmpeg libraries in Beta 5 with compatible builds. You can keep your current macOS version and use LocalCut without installing Homebrew.
+Steadier project titles
+The editor now waits for the toolbar to settle before showing the project title. Small rounding changes no longer move it back and forth when reopening a project.
 
-Clearer setup checks
-Check Setup now tests both ffmpeg and ffprobe and distinguishes missing files from startup errors and timeouts.
+After updating
+Dismiss What’s New and check the project name above the preview. You can still drag the script divider to change the layout.
