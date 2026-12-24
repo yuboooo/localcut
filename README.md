@@ -540,7 +540,7 @@ The Editing Notebook header shows the project name on every tab. Story titles de
 Stories shows the current version and shared outlines. Choose **All versions** for other cuts.
 Existing unlinked outlines stay shared. A story title never sets the project name.
 
-Click the project title above the preview to switch versions or open another project.
+The project title appears once the initial toolbar layout settles and follows the script divider. Click the title above the preview to switch versions or open another project.
 Hover for the full folder name. Click the alert count beside Script to read project warnings. Toggle Script with ⌃⌘S and the agent with ⌥⌘I.
 In a narrow window the two panels share space, so you can keep watching the film.
 Start typing below the film to reveal the conversation. Open the book for Editing Notebook,
